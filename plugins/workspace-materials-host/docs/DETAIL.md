@@ -6,7 +6,8 @@
 
 | 能力 | 落在哪个文件 | 对外形态 |
 |---|---|---|
-| CLI 发现、批处理、导出、前台控制信道 | `vectorcraft-bridge.ts` | `materials.vc.*`、`materials.export`、`materials.status` |
+| CLI 发现、前台控制信道、状态与前台文档读取、打开 GUI | `vectorcraft-session.ts` | `materials.status` 的状态与前台部分 |
+| 批处理执行、A3 新建、画板渲染、导出与结果解析 | `vectorcraft-bridge.ts` | `materials.vc.*`、`materials.export`、`materials.status` |
 | `.vectorcraft` 解析、信息头命令生成 | `vectorcraft-parser.ts` | 被上面各处复用 |
 | 项目 / 页面 sidecar / 物料目录 / 设置 | `store.ts` | `materials.projects.*`、`materials.catalog.*` |
 | 文件监听与前台轮询 | `watcher.ts` | 只发 `emitInvalidate('materials', …)` |

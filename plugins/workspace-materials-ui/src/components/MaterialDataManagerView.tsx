@@ -1,16 +1,5 @@
 import * as React from 'react'
-import {
-  ArrowLeft,
-  ArrowRightLeft,
-  CheckSquare,
-  FilePlus2,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Search,
-  Square,
-  Trash2,
-} from 'lucide-react'
+import { ArrowLeft, RotateCcw } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -27,12 +16,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -45,24 +28,13 @@ import type {
   MaterialOptionItem,
   MaterialTemplateItem,
 } from '../types.js'
-
-const CATEGORY_LABELS: Record<MaterialFieldCategory, string> = {
-  title: '常用标题',
-  material: '材质',
-  craft: '工艺',
-  size: '尺寸',
-  quantity: '数量',
-  note: '备注',
-}
-
-const ALL_CATEGORIES: readonly MaterialFieldCategory[] = [
-  'material',
-  'craft',
-  'size',
-  'quantity',
-  'note',
-  'title',
-]
+import {
+  ALL_CATEGORIES,
+  CATEGORY_LABELS,
+  MaterialDataToolbar,
+  MaterialOptionTable,
+  MaterialTemplateTable,
+} from './materials/MaterialDataManagerSections.js'
 
 export function MaterialDataManagerView(): React.ReactElement {
   const {
@@ -326,363 +298,51 @@ export function MaterialDataManagerView(): React.ReactElement {
       </header>
 
       {/* 二级切换与筛选工具条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={subTab} onValueChange={v => setSubTab(v as 'options' | 'templates')}>
-            <TabsList className="h-7">
-              <TabsTrigger value="options" data-lf-data-tab-options="" className="text-xs">
-                快捷字段选项表 ({currentOptions.length})
-              </TabsTrigger>
-              <TabsTrigger value="templates" data-lf-data-tab-templates="" className="text-xs">
-                物料模板表 ({currentTemplates.length})
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          {subTab === 'options' ? (
-            <div className="flex flex-wrap items-center gap-1">
-              <Button
-                type="button"
-                variant={categoryFilter === 'all' ? 'secondary' : 'ghost'}
-                size="sm"
-                className="h-6 px-2 text-[11px]"
-                onClick={() => setCategoryFilter('all')}
-              >
-                全部
-              </Button>
-              {ALL_CATEGORIES.map(cat => (
-                <Button
-                  key={cat}
-                  type="button"
-                  variant={categoryFilter === cat ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => setCategoryFilter(cat)}
-                >
-                  {CATEGORY_LABELS[cat]}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative w-52">
-            <Search
-              size={13}
-              className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="搜索物料数据..."
-              className="h-7 pl-7 text-xs"
-            />
-          </div>
-
-          {subTab === 'options' ? (
-            <>
-              {selectedOptionIds.size > 0 ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => void handleBatchDeleteOptions()}
-                >
-                  <Trash2 size={12} className="mr-1" />
-                  批量删除 ({selectedOptionIds.size})
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-lf-data-add-option=""
-                className="h-7 text-xs"
-                onClick={openAddOption}
-              >
-                <Plus size={12} className="mr-1" />
-                新增选项
-              </Button>
-            </>
-          ) : (
-            <>
-              {selectedTemplateIds.size > 0 ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => void handleBatchDeleteTemplates()}
-                >
-                  <Trash2 size={12} className="mr-1" />
-                  批量删除 ({selectedTemplateIds.size})
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-lf-data-add-template=""
-                className="h-7 text-xs"
-                onClick={openAddTemplate}
-              >
-                <Plus size={12} className="mr-1" />
-                新增模板
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
+      <MaterialDataToolbar
+        subTab={subTab}
+        setSubTab={setSubTab}
+        optionCount={currentOptions.length}
+        templateCount={currentTemplates.length}
+        categoryFilter={categoryFilter}
+        setCategoryFilter={setCategoryFilter}
+        query={query}
+        setQuery={setQuery}
+        selectedOptionCount={selectedOptionIds.size}
+        selectedTemplateCount={selectedTemplateIds.size}
+        onBatchDeleteOptions={handleBatchDeleteOptions}
+        onBatchDeleteTemplates={handleBatchDeleteTemplates}
+        openAddOption={openAddOption}
+        openAddTemplate={openAddTemplate}
+      />
 
       {/* 数据表格区 */}
       <div className="flex-1 overflow-auto p-4">
         {subTab === 'options' ? (
-          <div className="rounded-md border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">
-                    <button
-                      type="button"
-                      aria-label="全选选项"
-                      onClick={() => {
-                        if (selectedOptionIds.size === filteredOptions.length) {
-                          setSelectedOptionIds(new Set())
-                        } else {
-                          setSelectedOptionIds(new Set(filteredOptions.map(o => o.id)))
-                        }
-                      }}
-                      className="flex items-center justify-center text-muted-foreground"
-                    >
-                      {filteredOptions.length > 0 &&
-                      selectedOptionIds.size === filteredOptions.length ? (
-                        <CheckSquare size={14} className="text-primary" />
-                      ) : (
-                        <Square size={14} />
-                      )}
-                    </button>
-                  </TableHead>
-                  <TableHead className="w-24 text-xs">分类</TableHead>
-                  <TableHead className="text-xs">快捷值</TableHead>
-                  <TableHead className="text-xs">说明备注</TableHead>
-                  <TableHead className="w-44 text-right text-xs">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredOptions.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
-                      {scope === 'project'
-                        ? '当前项目暂无自定义选项，可从默认数据复制或点击「新增选项」'
-                        : '暂无匹配选项'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredOptions.map(item => (
-                    <TableRow key={item.id} data-lf-option-row={item.id}>
-                      <TableCell>
-                        <button
-                          type="button"
-                          onClick={() => toggleOptionSelect(item.id)}
-                          aria-label={`选择 ${item.value}`}
-                          className="flex items-center justify-center text-muted-foreground"
-                        >
-                          {selectedOptionIds.has(item.id) ? (
-                            <CheckSquare size={14} className="text-primary" />
-                          ) : (
-                            <Square size={14} />
-                          )}
-                        </button>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-[10px]">
-                          {CATEGORY_LABELS[item.category]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs font-medium">{item.value}</TableCell>
-                      <TableCell className="max-w-xs truncate text-xs text-muted-foreground">
-                        {item.description || '—'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          {activeProject ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-1.5 text-[11px]"
-                              title={scope === 'default' ? '复制到当前项目' : '提升为全局默认'}
-                              onClick={() =>
-                                void copyOption(
-                                  item.id,
-                                  scope,
-                                  scope === 'default' ? 'project' : 'default',
-                                )
-                              }
-                            >
-                              <ArrowRightLeft size={11} className="mr-1" />
-                              {scope === 'default' ? '复制到项目' : '设为默认'}
-                            </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-6 w-6"
-                            title="编辑"
-                            onClick={() => openEditOption(item)}
-                          >
-                            <Pencil size={12} />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-6 w-6 text-destructive hover:text-destructive"
-                            title="删除"
-                            onClick={() => void deleteOptions(scope, [item.id])}
-                          >
-                            <Trash2 size={12} />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <MaterialOptionTable
+            options={filteredOptions}
+            selectedIds={selectedOptionIds}
+            setSelectedIds={setSelectedOptionIds}
+            scope={scope}
+            activeProject={activeProject}
+            copyOption={copyOption}
+            deleteOptions={deleteOptions}
+            openEditOption={openEditOption}
+            toggleOptionSelect={toggleOptionSelect}
+          />
         ) : (
-          <div className="rounded-md border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">
-                    <button
-                      type="button"
-                      aria-label="全选模板"
-                      onClick={() => {
-                        if (selectedTemplateIds.size === filteredTemplates.length) {
-                          setSelectedTemplateIds(new Set())
-                        } else {
-                          setSelectedTemplateIds(new Set(filteredTemplates.map(t => t.id)))
-                        }
-                      }}
-                      className="flex items-center justify-center text-muted-foreground"
-                    >
-                      {filteredTemplates.length > 0 &&
-                      selectedTemplateIds.size === filteredTemplates.length ? (
-                        <CheckSquare size={14} className="text-primary" />
-                      ) : (
-                        <Square size={14} />
-                      )}
-                    </button>
-                  </TableHead>
-                  <TableHead className="text-xs">模板名称</TableHead>
-                  <TableHead className="text-xs">默认标题</TableHead>
-                  <TableHead className="text-xs">材质</TableHead>
-                  <TableHead className="text-xs">工艺</TableHead>
-                  <TableHead className="text-xs">尺寸</TableHead>
-                  <TableHead className="text-xs">数量</TableHead>
-                  <TableHead className="text-xs">备注</TableHead>
-                  <TableHead className="w-52 text-right text-xs">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTemplates.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="py-8 text-center text-xs text-muted-foreground">
-                      {scope === 'project'
-                        ? '当前项目暂无自定义模板，可从默认数据复制或点击「新增模板」'
-                        : '暂无匹配模板'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredTemplates.map(tpl => (
-                    <TableRow key={tpl.id} data-lf-template-row={tpl.id}>
-                      <TableCell>
-                        <button
-                          type="button"
-                          onClick={() => toggleTemplateSelect(tpl.id)}
-                          aria-label={`选择模板 ${tpl.name}`}
-                          className="flex items-center justify-center text-muted-foreground"
-                        >
-                          {selectedTemplateIds.has(tpl.id) ? (
-                            <CheckSquare size={14} className="text-primary" />
-                          ) : (
-                            <Square size={14} />
-                          )}
-                        </button>
-                      </TableCell>
-                      <TableCell className="text-xs font-semibold">{tpl.name}</TableCell>
-                      <TableCell className="text-xs">{tpl.title || '—'}</TableCell>
-                      <TableCell className="text-xs">{tpl.material || '—'}</TableCell>
-                      <TableCell className="text-xs">{tpl.craft || '—'}</TableCell>
-                      <TableCell className="text-xs">{tpl.size || '—'}</TableCell>
-                      <TableCell className="text-xs">{tpl.quantity || '—'}</TableCell>
-                      <TableCell className="max-w-44 truncate text-xs text-muted-foreground">
-                        {tpl.note || '—'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          {projectFiles.length > 0 ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-6 px-1.5 text-[11px]"
-                              title="用此模板在项目首个文件新建一页"
-                              onClick={() => void handleQuickAddPageWithTemplate(tpl)}
-                            >
-                              <FilePlus2 size={11} className="mr-1" />
-                              加页
-                            </Button>
-                          ) : null}
-                          {activeProject ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-1.5 text-[11px]"
-                              onClick={() =>
-                                void copyTemplate(
-                                  tpl.id,
-                                  scope,
-                                  scope === 'default' ? 'project' : 'default',
-                                )
-                              }
-                            >
-                              {scope === 'default' ? '复制到项目' : '设为默认'}
-                            </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-6 w-6"
-                            onClick={() => openEditTemplate(tpl)}
-                          >
-                            <Pencil size={12} />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-6 w-6 text-destructive hover:text-destructive"
-                            onClick={() => void deleteTemplates(scope, [tpl.id])}
-                          >
-                            <Trash2 size={12} />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <MaterialTemplateTable
+            templates={filteredTemplates}
+            selectedIds={selectedTemplateIds}
+            setSelectedIds={setSelectedTemplateIds}
+            scope={scope}
+            activeProject={activeProject}
+            projectFileCount={projectFiles.length}
+            copyTemplate={copyTemplate}
+            deleteTemplates={deleteTemplates}
+            openEditTemplate={openEditTemplate}
+            toggleTemplateSelect={toggleTemplateSelect}
+            onQuickAddPageWithTemplate={handleQuickAddPageWithTemplate}
+          />
         )}
       </div>
 

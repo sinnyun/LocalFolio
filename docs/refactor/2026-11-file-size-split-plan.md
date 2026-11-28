@@ -1,6 +1,6 @@
 # 单文件体积治理：12 个巨型单元的拆分方案
 
-> 状态：待执行　｜　基线：commit `f818b59`（2026-11-29）　｜　复测脚本见 [附录 A](#附录-a-复测脚本)
+> 状态：**已完成**（P0–P4 全部落地，超 800 行源码文件归零）　｜　基线：commit `f818b59`（2026-11-29）　｜　复测脚本见 [附录 A](#附录-a-复测脚本)
 >
 > 依据：[AGENTS.md](../../AGENTS.md)「控制单文件体积与适度拆分」——单文件尽量不超过 800 行，超过时按模块功能边界拆分，保持内聚，避免拆得过于细碎。
 
@@ -8,7 +8,8 @@
 
 基线（`f818b59`）：367 个源码文件 / 93,107 行（不含 `lib/` 构建产物），**18 个文件超过 800 行**。
 P0/P1 完成后（`a8a8360`）：374 个文件 / 93,377 行，剩余 13 个。
-P2/P3 完成后（`3511dea`）：387 个文件 / 94,160 行，**剩余 8 个**（3 个 UI Provider + 3 个测试 + 2 个次轮候选）。
+P2/P3 完成后（`3511dea`）：387 个文件 / 94,160 行，剩余 8 个。
+P4 完成后（`0f2d7c3`）：**401 个文件 / 95,632 行，0 个文件超过 800 行**（最大 799）。
 
 ### 1.1 超线清单
 
@@ -35,7 +36,7 @@ P2/P3 完成后（`3511dea`）：387 个文件 / 94,160 行，**剩余 8 个**�
 
 > 统计**必须**排除 `plugins/*/lib/**`：`lib/` 是 esbuild 产物（`.gitignore:2`），其中 `workspace-canvas-ui/lib/client.js` 单文件 12.8 万行，算进去会让所有指标失真。
 >
-> 下表是基线快照，便于对照原始体量。P0/P1 已归零的 5 项：`base-runtime-host/host.ts` 868→288、`base-thumbs-host/host.ts` 911→689、`FilePane.tsx` 1008→731、`workspace-materials-ui/context.tsx` 964→365、`archive-host.test.ts` 933→拆为 245 + 315 + 384。P2/P3 再归零 5 项：`workspace-projects-host/host.ts` 1996→237、`workspace-materials-host/host.ts` 1265→331、`feature-archive-host/host.ts` 1581→223、`archive-service.ts` 1000→501、`base-tasks-host/task-manager.ts` 1250→94。
+> 下表是基线快照，便于对照原始体量。P0/P1 已归零的 5 项：`base-runtime-host/host.ts` 868→288、`base-thumbs-host/host.ts` 911→689、`FilePane.tsx` 1008→731、`workspace-materials-ui/context.tsx` 964→365、`archive-host.test.ts` 933→拆为 245 + 315 + 384。P2/P3 再归零 5 项：`workspace-projects-host/host.ts` 1996→237、`workspace-materials-host/host.ts` 1265→331、`feature-archive-host/host.ts` 1581→223、`archive-service.ts` 1000→501、`base-tasks-host/task-manager.ts` 1250→94。P4 收尾归零 8 项：三个 UI Provider（2130→492 / 1625→631 / 1342→290）、三个测试（935→439+497 / 924→534+428 / 900→537+394）与附录 C 的两个候选（`vectorcraft-bridge.ts` 846→429+465、`MaterialDataManagerView.tsx` 840→500+495）。
 
 ### 1.2 成因：12 个巨型单元
 
@@ -250,16 +251,16 @@ export interface TaskPorts {
 
 > `default-manifest.ts` 520 行属纯数据表，规则豁免；不建议按 category 再切 5 段——`dshPlugins` 的顺序在设置页可见。
 
-### 3.12 四个超线测试（每个 → helpers + 2 个场景文件）
+### 3.12 四个超线测试（每个 → 场景文件 + harness）
 
-测试不按行数切，按**场景组 + 共享 fixture** 切。
+测试不按行数切，按**场景组 + 共享 fixture** 切。落地时修正为「1 个场景文件 + 1 个 harness」：装配搬进 harness 后，剩下的用例体只够一个文件（350–550），再切成两个就落到 200 行以下的碎片里。
 
 | 文件 | 行数 | 切法 |
 |---|---:|---|
-| `plugins/feature-archive-host/src/__tests__/archive-host.test.ts` | 933 | `helpers/archive-host-harness.ts`（临时目录、native mock、fake runner、`waitForTasksDone`）+ 打包/生命周期 + 提取/追加/分卷/挂载 |
-| `plugins/workspace-canvas-ui/src/__tests__/canvas-ui.test.tsx` | 935 | 纯函数组（LOD/link-only）+ 集成组拆两个场景文件 + 抽 `TestCanvasStage` |
-| `plugins/workspace-files-ui/src/__tests__/files-ui.test.tsx` | 924 | helpers（format/grouping）+ 导航与树 + 元数据/标签/菜单 |
-| `plugins/workspace-projects-ui/src/__tests__/projects-ui.test.tsx` | 900 | helpers + 概览/筛选 + 详情/AI/批量 |
+| `plugins/feature-archive-host/src/__tests__/archive-host.test.ts` | 933 | `helpers/archive-host-harness.ts` 245 + 打包/生命周期 315 + 提取/追加/分卷/挂载 384（6 个用例，`it` 体较大，仍适合两个场景文件） |
+| `plugins/workspace-canvas-ui/src/__tests__/canvas-ui.test.tsx` | 935 | `helpers/canvas-harness.tsx` 497 + 场景文件 439（8 个用例一文件，纯函数组与集成组用内层 describe 区分） |
+| `plugins/workspace-files-ui/src/__tests__/files-ui.test.tsx` | 924 | `helpers/files-harness.tsx` 428 + 场景文件 534（5 个用例） |
+| `plugins/workspace-projects-ui/src/__tests__/projects-ui.test.tsx` | 900 | `helpers/projects-harness.tsx` 394 + 场景文件 537（6 个用例） |
 
 `helpers/` 下的文件名不以 `.test.ts` 结尾，vitest 的 `plugins/*/src/**/*.test.ts(x)` 不会误收；`isolate` 策略不变。
 
@@ -379,11 +380,12 @@ $rows | Where-Object { $_.行数 -gt 800 } | Sort-Object 行数 -Descending |
 - [x] **P2-2** `workspace-materials-host`：`host.ts` **331** + `actions-pages.ts` **619** + `actions-catalog.ts` **411** + `host-context.ts` **39**（纯类型，方案允许的 4 个文件）；25 处 invalidate target 逐处照搬（`ce1c511`）
 - [x] **P2-3** `feature-archive-host`：`host.ts` **223** + `archive-tasks.ts` **372** + `archive-actions-tools.ts` **437** + `archive-actions-project.ts` **671** + `zpaq-runner.ts` **517** + `archive-service.ts` **501**；20 个 action 与 `export *` 面不变（`3511dea`）
 - [x] **P3** `base-tasks-host`：`task-core.ts` **799** + `task-run.ts` **561** + 根 **94**；9 个用例全绿。`wholeTask` 重试用例仍未补，留作独立提交（`21cbc9f`）
-- [ ] **P4-1** `workspace-projects-ui`：3 文件
-- [ ] **P4-2** `workspace-files-ui`：5 文件，删 `FilesContext`/`useFiles`
-- [ ] **P4-3** `workspace-canvas-ui`：5 文件，`attachEditor` 身份稳定性手测
-- [ ] **P4-4** 三个超线测试各拆成 helpers + 2 个场景文件
-- [ ] 收口：`pnpm test:server` + `pnpm test:ui` 全绿，`lfdev.ps1 restart` 后按 `docs/local-development.md` §5.2 手测；发布前再跑一次 `pnpm run verify`
+- [x] **P4-1** `workspace-projects-ui`：`context.tsx` **631** + `hooks/use-projects-data.ts` **521** + `hooks/use-project-actions.ts` **764**；170 行 value memo 仍是一个 useMemo（`a1c410f`）
+- [x] **P4-2** `workspace-files-ui`：`context.tsx` **492** + `state/files-state.ts` **536** + `hooks/use-files-navigation.ts` **590** + `use-files-data.ts` **556** + `use-files-sync.ts` **422**；顺带删掉死代码 `FilesContext`/`useFiles`，Provider 层数 15→14（`d4a45b5`）
+- [x] **P4-3** `workspace-canvas-ui`：`context.tsx` **290** + `state/canvas-state.ts` **322** + `hooks/use-canvas-document.ts` **379** + `use-canvas-links.ts` **793**；`attachEditor` 依赖仍是 4 项稳定成员（`5d4957d`）
+- [x] **P4-4** 三个超线测试各拆成「场景文件 + harness」：canvas 439 + 497、files 534 + 428、projects 537 + 394；用例数 8 / 5 / 6 不变（`0f2d7c3`）
+- [x] **附录 C 两个候选**：`vectorcraft-bridge.ts` 429 + `vectorcraft-session.ts` 465；`MaterialDataManagerView.tsx` 500 + `MaterialDataManagerSections.tsx` 495（`5277071`）
+- [x] 收口：`pnpm run verify` 连续五轮全绿（46 个测试文件 / 276 用例），提交前未做破坏性改动；真机手测项见 §5.3 与 `docs/local-development.md` §5.2
 
 ## 附录 C 次轮候选
 

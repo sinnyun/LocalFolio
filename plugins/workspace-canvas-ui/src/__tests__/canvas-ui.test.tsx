@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { FolioUiHost } from '@folio/base-ui-kit/client'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import {
   AssetRecordType,
   PageRecordType,
@@ -10,38 +8,32 @@ import {
   createTLStore,
   defaultBindingUtils,
   defaultShapeUtils,
-  type Editor,
   type TLAsset,
   type TLImageAsset,
   type TLPageId,
 } from 'tldraw'
-import { FrameWorkbench } from '../../../base-frame-ui/src/frame/FrameWorkbench.js'
-import { createFolioFrameService } from '../../../base-frame-ui/src/frame/service.js'
-import { frameStore } from '../../../base-frame-ui/src/frame/store.js'
 import {
-  CANVAS_APP_ID,
-  CANVAS_WORKSPACE_ID,
-  LinkedImagesPanel,
-  LocalImagePickerDialog,
   buildBrokenLinkSvgDataUrl,
   buildFolioLinkSrc,
   buildProxyUrl,
   buildSelfHostedAssetUrls,
+  bytesToBase64,
   chooseLodTier,
   computeCanvasImageGeometry,
-  createCanvasApp,
   createFolioAssetStore,
   extractLocalPathsFromText,
   importFileViaHost,
   isDroppedImageFile,
   resolveDroppedFilePath,
   stripInlineImagesFromSnapshot,
-  bytesToBase64,
-  useCanvas,
-  type BoardDocument,
-  type BoardMeta,
-  type LinkedImageInspectResult,
 } from '../client.js'
+import {
+  existingFiles,
+  lastImportedChunks,
+  mountCanvas,
+  setupCanvasHarness,
+  teardownCanvasHarness,
+} from './helpers/canvas-harness.js'
 
 describe('LOD & link-only pure helpers', () => {
   it('computes capped geometry and stepped LOD tiers up to 2048px', () => {
@@ -302,435 +294,8 @@ describe('LOD & link-only pure helpers', () => {
 })
 
 describe('@folio/workspace-canvas-ui integration', () => {
-  let boardsState: BoardMeta[]
-  let docsState: Record<string, BoardDocument>
-  let existingFiles: Set<string>
-  let nextPickImage: string | null
-  let nextPickFolder: string | null
-  let importSessions: Map<string, { fileName: string; chunks: string[] }>
-  let lastImportedChunks: string[]
-  let importSeq: number
-
-  function createMockEditor(boardId: string): Editor {
-    const records = new Map<string, Record<string, unknown>>()
-    const docStore =
-      ((docsState[boardId]?.snapshot?.document as { store?: Record<string, Record<string, unknown>> })
-        ?.store ?? {})
-    for (const [k, v] of Object.entries(docStore)) {
-      records.set(k, JSON.parse(JSON.stringify(v)) as Record<string, unknown>)
-    }
-
-    const syncToDoc = () => {
-      docsState[boardId] = {
-        version: 1,
-        id: boardId,
-        snapshot: {
-          document: {
-            store: Object.fromEntries(records.entries()),
-            schema: { schemaVersion: 2, sequences: {} },
-          },
-        },
-        updatedAt: Date.now(),
-      }
-    }
-
-    return {
-      store: {
-        allRecords: () => Array.from(records.values()),
-        serialize: () => Object.fromEntries(records.entries()),
-        getSnapshot: () => ({
-          document: {
-            store: Object.fromEntries(records.entries()),
-            schema: { schemaVersion: 2, sequences: {} },
-          },
-          session: { version: 0, currentPageId: 'page:page', pageStates: [] },
-        }),
-      },
-      getAsset: (id: string) => records.get(id),
-      getCurrentPageShapes: () =>
-        Array.from(records.values()).filter(r => r.typeName === 'shape'),
-      createAssets: (assets: Array<{ id: string }>) => {
-        for (const a of assets) records.set(a.id, JSON.parse(JSON.stringify(a)))
-        syncToDoc()
-      },
-      createShapes: (shapes: Array<{ id: string; type: string; x: number; y: number; props: Record<string, unknown> }>) => {
-        for (const s of shapes) {
-          records.set(s.id, { ...s, typeName: 'shape' })
-        }
-        syncToDoc()
-      },
-      updateAssets: (assets: Array<{ id: string }>) => {
-        for (const a of assets) records.set(a.id, JSON.parse(JSON.stringify(a)))
-        syncToDoc()
-      },
-      updateShapes: (shapes: Array<{ id: string; props?: Record<string, unknown> }>) => {
-        for (const s of shapes) {
-          const prev = records.get(s.id)
-          if (prev) {
-            records.set(s.id, {
-              ...prev,
-              props: { ...(prev.props as Record<string, unknown>), ...(s.props ?? {}) },
-            })
-          }
-        }
-        syncToDoc()
-      },
-      run: (fn: () => void) => fn(),
-      select: vi.fn(),
-      zoomToSelection: vi.fn(),
-      getViewportPageBounds: () => ({ center: { x: 200, y: 200 } }),
-    } as unknown as Editor
-  }
-
-  function TestCanvasStage(): React.ReactElement {
-    const {
-      activeBoardId,
-      activeDoc,
-      linkedImages,
-      brokenCount,
-      relinkPanelOpen,
-      setRelinkPanelOpen,
-      setRelinkFilter,
-      attachEditor,
-      importDroppedFiles,
-    } = useCanvas()
-
-    const [attachedBoardId, setAttachedBoardId] = React.useState<string | null>(null)
-    React.useEffect(() => {
-      if (!activeDoc || activeDoc.id !== activeBoardId) return
-      const editor = createMockEditor(activeBoardId)
-      attachEditor(editor)
-      setAttachedBoardId(activeBoardId)
-      return () => {
-        attachEditor(null)
-        setAttachedBoardId(null)
-      }
-    }, [activeBoardId, activeDoc?.id, attachEditor])
-
-    return (
-      <div
-        data-lf-canvas-stage=""
-        onKeyDown={e => {
-          if (e.key === 'Escape' && relinkPanelOpen) {
-            e.preventDefault()
-            setRelinkPanelOpen(false)
-          }
-        }}
-      >
-        <div data-lf-mock-tldraw={activeBoardId}>
-          <span data-lf-mock-attached-editor={attachedBoardId ?? ''} />
-          <button
-            type="button"
-            data-lf-canvas-links-pill=""
-            onClick={() => {
-              if (brokenCount > 0) setRelinkFilter('missing')
-              setRelinkPanelOpen(!relinkPanelOpen)
-            }}
-          >
-            {brokenCount > 0
-              ? `${brokenCount} 张图片已移动 · 重新链接`
-              : `图片链接 (${linkedImages.length})`}
-          </button>
-          <button
-            type="button"
-            data-lf-test-drop-import=""
-            onClick={() => {
-              const bytes = new Uint8Array([137, 80, 78, 71])
-              const dropped = {
-                name: '拖入的截图.png',
-                type: 'image/png',
-                size: bytes.length,
-                slice: (start: number, end: number) => ({
-                  arrayBuffer: async () => bytes.slice(start, end).buffer,
-                }),
-              } as unknown as File
-              void importDroppedFiles([dropped])
-            }}
-          >
-            drop-image
-          </button>
-        </div>
-        <LinkedImagesPanel />
-        <LocalImagePickerDialog />
-      </div>
-    )
-  }
-
-  beforeEach(() => {
-    localStorage.clear()
-    existingFiles = new Set(['D:\\Moved\\poster.png'])
-    nextPickImage = 'D:\\Moved\\poster.png'
-    nextPickFolder = 'D:\\Moved'
-    importSessions = new Map()
-    lastImportedChunks = []
-    importSeq = 0
-
-    const now = Date.now()
-    boardsState = [
-      {
-        id: 'board-1',
-        title: '主画板',
-        createdAt: now - 5000,
-        updatedAt: now - 1000,
-        imageCount: 1,
-        brokenCount: 1,
-      },
-      {
-        id: 'board-2',
-        title: '灵感草稿',
-        createdAt: now - 10000,
-        updatedAt: now - 2000,
-        imageCount: 0,
-        brokenCount: 0,
-      },
-    ]
-
-    docsState = {
-      'board-1': {
-        version: 1,
-        id: 'board-1',
-        updatedAt: now - 1000,
-        snapshot: {
-          document: {
-            store: {
-              'asset:broken-1': {
-                id: 'asset:broken-1',
-                typeName: 'asset',
-                type: 'image',
-                props: {
-                  name: 'poster.png',
-                  src: buildFolioLinkSrc('link-broken-1'),
-                  w: 1600,
-                  h: 1200,
-                  mimeType: 'image/png',
-                  isAnimated: false,
-                  fileSize: 88000,
-                },
-                meta: {
-                  folioLink: true,
-                  linkId: 'link-broken-1',
-                  localPath: 'D:\\OldFolder\\poster.png',
-                  fileName: 'poster.png',
-                  fileSize: 88000,
-                  mtimeMs: 123456,
-                  naturalWidth: 3200,
-                  naturalHeight: 2400,
-                  mime: 'image/png',
-                  relinkRev: 0,
-                },
-              },
-              'shape:img-1': {
-                id: 'shape:img-1',
-                typeName: 'shape',
-                type: 'image',
-                x: 100,
-                y: 100,
-                props: {
-                  assetId: 'asset:broken-1',
-                  w: 400,
-                  h: 300,
-                },
-              },
-            },
-            schema: { schemaVersion: 2, sequences: {} },
-          },
-        },
-      },
-      'board-2': {
-        version: 1,
-        id: 'board-2',
-        updatedAt: now - 2000,
-        snapshot: {
-          document: { store: {}, schema: { schemaVersion: 2, sequences: {} } },
-        },
-      },
-    }
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input)
-        const actionId = decodeURIComponent(url.split('/lf/rpc/')[1] ?? '')
-        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
-
-        const ok = (data: unknown) =>
-          new Response(JSON.stringify({ ok: true, data }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          })
-
-        switch (actionId) {
-          case 'canvas.boards.list':
-            return ok({ boards: boardsState })
-          case 'canvas.boards.get':
-            return ok(docsState[String(body.id)])
-          case 'canvas.boards.create': {
-            const created: BoardMeta = {
-              id: 'board-3',
-              title: String(body.title || '未命名画板 3'),
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-              imageCount: 0,
-              brokenCount: 0,
-            }
-            boardsState = [created, ...boardsState]
-            docsState[created.id] = {
-              version: 1,
-              id: created.id,
-              updatedAt: created.updatedAt,
-              snapshot: { document: { store: {}, schema: { schemaVersion: 2, sequences: {} } } },
-            }
-            return ok({ board: created })
-          }
-          case 'canvas.boards.rename': {
-            boardsState = boardsState.map(b =>
-              b.id === body.id ? { ...b, title: String(body.title) } : b,
-            )
-            return ok({ board: boardsState.find(b => b.id === body.id) })
-          }
-          case 'canvas.boards.save': {
-            const id = String(body.id)
-            boardsState = boardsState.map(b =>
-              b.id === id
-                ? { ...b, brokenCount: Number(body.brokenCount ?? 0), updatedAt: Date.now() }
-                : b,
-            )
-            return ok({
-              meta: boardsState.find(b => b.id === id),
-              updatedAt: Date.now(),
-              strippedInlineCount: 0,
-            })
-          }
-          case 'canvas.links.importBegin': {
-            importSeq += 1
-            const importId = `import-${importSeq}`
-            importSessions.set(importId, {
-              fileName: String(body.fileName ?? 'import.png'),
-              chunks: [],
-            })
-            return ok({ importId, chunkBytes: 1024 * 1024, maxBytes: 128 * 1024 * 1024 })
-          }
-          case 'canvas.links.importChunk': {
-            const session = importSessions.get(String(body.importId))
-            if (!session) {
-              return new Response(
-                JSON.stringify({
-                  ok: false,
-                  error: { code: 'import_session_missing', message: '导入会话不存在' },
-                }),
-                { status: 404, headers: { 'content-type': 'application/json' } },
-              )
-            }
-            session.chunks.push(String(body.data ?? ''))
-            return ok({ receivedBytes: session.chunks.join('').length })
-          }
-          case 'canvas.links.importFinish': {
-            const importId = String(body.importId)
-            const session = importSessions.get(importId)
-            importSessions.delete(importId)
-            lastImportedChunks = session?.chunks ?? []
-            const importedPath = `C:\\Folio\\imports\\${importSeq}\\${session?.fileName ?? 'import.png'}`
-            existingFiles.add(importedPath)
-            return ok({
-              item: {
-                path: importedPath,
-                exists: true,
-                fileName: session?.fileName ?? 'import.png',
-                ext: '.png',
-                mime: 'image/png',
-                size: 4,
-                mtimeMs: Date.now(),
-                naturalWidth: 1200,
-                naturalHeight: 800,
-                isImage: true,
-              },
-            })
-          }
-          case 'canvas.links.importAbort': {
-            importSessions.delete(String(body.importId))
-            return ok({ aborted: true })
-          }
-          case 'canvas.links.check': {
-            const paths = (body.paths as string[]) ?? []
-            return ok({
-              items: paths.map(p => ({
-                path: p,
-                exists: existingFiles.has(p),
-                size: existingFiles.has(p) ? 88000 : null,
-                mtimeMs: existingFiles.has(p) ? 999999 : null,
-              })),
-            })
-          }
-          case 'canvas.links.inspect': {
-            const paths = (body.paths as string[]) ?? []
-            const items: LinkedImageInspectResult[] = paths.map(p => ({
-              path: p,
-              exists: existingFiles.has(p),
-              fileName: p.split(/[\\/]/).pop() ?? 'poster.png',
-              ext: '.png',
-              mime: 'image/png',
-              size: 88000,
-              mtimeMs: 999999,
-              naturalWidth: 3200,
-              naturalHeight: 2400,
-              isImage: true,
-            }))
-            return ok({ items })
-          }
-          case 'canvas.links.relocateInFolder': {
-            return ok({
-              folderPath: String(body.folderPath),
-              scannedFiles: 1,
-              matches: [
-                {
-                  linkId: 'link-broken-1',
-                  inspected: {
-                    path: 'D:\\Moved\\poster.png',
-                    exists: true,
-                    fileName: 'poster.png',
-                    ext: '.png',
-                    mime: 'image/png',
-                    size: 88000,
-                    mtimeMs: 999999,
-                    naturalWidth: 3200,
-                    naturalHeight: 2400,
-                    isImage: true,
-                  },
-                },
-              ],
-            })
-          }
-          case 'canvas.dialog.pickImages':
-            return ok({
-              supported: true,
-              cancelled: !nextPickImage,
-              paths: nextPickImage ? [nextPickImage] : [],
-            })
-          case 'canvas.dialog.pickFolder':
-            return ok({
-              supported: true,
-              cancelled: !nextPickFolder,
-              folderPath: nextPickFolder,
-            })
-          case 'canvas.cache.stats':
-            return ok({
-              fileCount: 2,
-              totalBytes: 20480,
-              maxBytes: 256 * 1024 * 1024,
-              maxFiles: 1500,
-              tiers: [256, 512, 1024, 2048],
-            })
-          default:
-            return ok({})
-        }
-      }) as typeof fetch,
-    )
-  })
-
-  afterEach(() => {
-    cleanup()
-    vi.unstubAllGlobals()
-  })
+  beforeEach(setupCanvasHarness)
+  afterEach(teardownCanvasHarness)
 
   it('streams pathless dropped image bytes to the host in RPC-sized chunks', async () => {
     const payload = new Uint8Array(1024 * 1024 * 2 + 17)
@@ -761,27 +326,7 @@ describe('@folio/workspace-canvas-ui integration', () => {
   })
 
   it('auto-imports a pathless dropped image and adds it as a linked image', async () => {
-    frameStore.reset()
-    const frame = createFolioFrameService({
-      View: FrameWorkbench,
-      openWorkspace: vi.fn(),
-    })
-    frame.registerApp(createCanvasApp({ CanvasStageComponent: TestCanvasStage }))
-    frame.attachHostWorkspace(CANVAS_WORKSPACE_ID)
-    frame.activateApp(CANVAS_APP_ID)
-
-    render(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(FolioUiHost),
-        React.createElement(
-          'div',
-          { 'data-lf-shell': '', style: { width: 1200, height: 800 } },
-          React.createElement(FrameWorkbench),
-        ),
-      ),
-    )
+    mountCanvas()
 
     await waitFor(() => {
       expect(document.querySelector('[data-lf-canvas-board-btn="board-2"]')).toBeTruthy()
@@ -808,28 +353,7 @@ describe('@folio/workspace-canvas-ui integration', () => {
   })
 
   it('renders left board list and full right canvas area, detects broken links, and relinks via mini-panel', async () => {
-    frameStore.reset()
-    const frame = createFolioFrameService({
-      View: FrameWorkbench,
-      openWorkspace: vi.fn(),
-    })
-    const app = createCanvasApp({ CanvasStageComponent: TestCanvasStage })
-    frame.registerApp(app)
-    frame.attachHostWorkspace(CANVAS_WORKSPACE_ID)
-    frame.activateApp(CANVAS_APP_ID)
-
-    render(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(FolioUiHost),
-        React.createElement(
-          'div',
-          { 'data-lf-shell': '', style: { width: 1200, height: 800 } },
-          React.createElement(FrameWorkbench),
-        ),
-      ),
-    )
+    mountCanvas()
 
     // Left board list and right canvas stage exist; NO Right frame inspector
     await waitFor(() => {
@@ -891,27 +415,7 @@ describe('@folio/workspace-canvas-ui integration', () => {
   })
 
   it('batch-relocates missing images from a chosen folder via mini-panel', async () => {
-    frameStore.reset()
-    const frame = createFolioFrameService({
-      View: FrameWorkbench,
-      openWorkspace: vi.fn(),
-    })
-    frame.registerApp(createCanvasApp({ CanvasStageComponent: TestCanvasStage }))
-    frame.attachHostWorkspace(CANVAS_WORKSPACE_ID)
-    frame.activateApp(CANVAS_APP_ID)
-
-    render(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(FolioUiHost),
-        React.createElement(
-          'div',
-          { 'data-lf-shell': '', style: { width: 1200, height: 800 } },
-          React.createElement(FrameWorkbench),
-        ),
-      ),
-    )
+    mountCanvas()
 
     await waitFor(() => {
       expect(screen.getByText('1 张图片已移动 · 重新链接')).toBeTruthy()

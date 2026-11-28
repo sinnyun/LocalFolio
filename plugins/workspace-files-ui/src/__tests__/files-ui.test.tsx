@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { FolioInteractionsService, WorkspaceViewProps } from '@folio/base-contract'
+import { dispatchFolioTopic } from '@folio/base-contract/rpc'
 import { FolioUiHost } from '@folio/base-ui-kit/client'
 import { FrameWorkbench } from '../../../base-frame-ui/src/frame/FrameWorkbench.js'
 import { createFolioFrameService } from '../../../base-frame-ui/src/frame/service.js'
@@ -833,5 +834,91 @@ describe('@folio/workspace-files-ui integration', () => {
 
     fireEvent.dragEnd(heroItem)
     expect(releaseMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('patches only changed entries on files:changed, bumps single thumb revision, and skips list refetch on meta.set', async () => {
+    const heroUpdated: FileEntry = makeEntry({
+      name: 'hero.png',
+      path: 'C:\\Data\\hero.png',
+      ext: '.png',
+      category: 'image',
+      mime: 'image/png',
+      size: 4096,
+      mtimeMs: NOW + 5000,
+      thumbSupported: true,
+    })
+
+    const origFetch = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const actionId = decodeURIComponent(url.split('/lf/rpc/')[1] ?? '')
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+        if (actionId === 'files.entries.stat') {
+          rpcCalls.push({ actionId, input: body })
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              data: {
+                entries: {
+                  'C:\\Data\\hero.png': heroUpdated,
+                  'C:\\Data\\readme.md': null,
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        return origFetch(input, init)
+      }),
+    )
+
+    mountWorkspace()
+
+    await waitFor(() => {
+      expect(findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')).not.toBeNull()
+      expect(findByDataAttr('data-lf-file-item', 'C:\\Data\\readme.md')).not.toBeNull()
+    })
+
+    const listCallsBefore = rpcCalls.filter(c => c.actionId === 'files.list').length
+    const metaGetCallsBefore = rpcCalls.filter(c => c.actionId === 'files.meta.get').length
+
+    // 1. files:changed calls files.entries.stat only (no files.list refetch) and removes deleted readme.md
+    act(() => {
+      dispatchFolioTopic({
+        topic: 'files:changed',
+        ts: Date.now(),
+        payload: {
+          dirPath: 'C:\\Data',
+          changedPaths: ['C:\\Data\\hero.png', 'C:\\Data\\readme.md'],
+        },
+      })
+    })
+
+    await waitFor(() => {
+      expect(rpcCalls.some(c => c.actionId === 'files.entries.stat')).toBe(true)
+      expect(findByDataAttr('data-lf-file-item', 'C:\\Data\\readme.md')).toBeNull()
+    })
+    expect(findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')).not.toBeNull()
+    expect(rpcCalls.filter(c => c.actionId === 'files.list').length).toBe(listCallsBefore)
+
+    // 2. Single-file meta update skips files.list and files.meta.get refetches
+    const heroItem = findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')!
+    fireEvent.click(heroItem)
+    await waitFor(() => {
+      expect(document.querySelector('[data-lf-inspector-meta]')).not.toBeNull()
+    })
+    fireEvent.click(document.querySelector('[data-lf-inspector-star="5"]')!)
+    await waitFor(() => {
+      expect(rpcCalls.some(c => c.actionId === 'files.meta.set')).toBe(true)
+      expect(
+        findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')?.querySelector(
+          '[data-lf-entry-rating="5"]',
+        ),
+      ).not.toBeNull()
+    })
+    expect(rpcCalls.filter(c => c.actionId === 'files.list').length).toBe(listCallsBefore)
+    expect(rpcCalls.filter(c => c.actionId === 'files.meta.get').length).toBe(metaGetCallsBefore)
   })
 })

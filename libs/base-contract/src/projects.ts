@@ -1,34 +1,11 @@
 import type * as React from 'react'
 import type { TaskSnapshot } from './tasks.js'
-
-export type ProjectArchiveSourceDisposal = 'recycle' | 'keep' | 'delete'
-export type ProjectArchiveLayout = 'single' | 'backup-chunk'
-export type ProjectArchiveCompressionMethod = 'default' | 'm9' | 'm7'
-
-export interface ProjectArchiveExtractedFile {
-  readonly relPath: string
-  readonly fingerprint: string
-  readonly originalFingerprint: string
-  readonly extractedAt: number
-}
-
-export interface ProjectArchiveMetaInfo {
-  readonly mode: 'none' | 'archived'
-  readonly engine: string
-  readonly archiveFileName: string
-  readonly archiveLayout?: ProjectArchiveLayout
-  readonly chunkSizeGb?: number | null
-  readonly volumeCount?: number
-  readonly compressionMethod?: ProjectArchiveCompressionMethod
-  readonly archiveBytes: number
-  readonly originalBytes: number
-  readonly archivedFileCount: number
-  readonly archivedAt: number
-  readonly verifiedAt: number | null
-  readonly sourceDisposal: ProjectArchiveSourceDisposal
-  readonly versions: number
-  readonly extractedFiles?: readonly ProjectArchiveExtractedFile[]
-}
+import type {
+  ProjectArchiveExtractedFile,
+  ProjectArchiveLayout,
+  ProjectArchiveMetaInfo,
+  ProjectArchiveSourceDisposal,
+} from './project-schema.js'
 
 function escapeArchiveRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

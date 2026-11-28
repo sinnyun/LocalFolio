@@ -17,6 +17,13 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FolioButton,
+  FolioDialog,
+  FolioDialogContent,
+  FolioDialogDescription,
+  FolioDialogFooter,
+  FolioDialogHeader,
+  FolioDialogTitle,
   Input,
   SidebarContent,
   SidebarGroup,
@@ -59,6 +66,9 @@ export function CanvasSidebar({ frame }: FrameViewProps): React.ReactElement {
   const [query, setQuery] = React.useState('')
   const [editingId, setEditingId] = React.useState<string | null>(null)
   const [draftTitle, setDraftTitle] = React.useState('')
+  /** 删除画板是不可逆操作：先在这里确认，再让 RPC 走二次确认协议。 */
+  const [pendingDelete, setPendingDelete] = React.useState<BoardMeta | null>(null)
+  const [deleting, setDeleting] = React.useState(false)
 
   const collapsed = frame.layout.leftCollapsed
 
@@ -80,8 +90,21 @@ export function CanvasSidebar({ frame }: FrameViewProps): React.ReactElement {
     await renameBoard(board.id, trimmed)
   }
 
+  const confirmDelete = async () => {
+    const target = pendingDelete
+    if (!target) return
+    setDeleting(true)
+    try {
+      await deleteBoard(target.id)
+      setPendingDelete(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
-    <SidebarContent data-lf-canvas-sidebar="">
+    <>
+      <SidebarContent data-lf-canvas-sidebar="">
       <SidebarGroup>
         <SidebarGroupLabel className="flex items-center justify-between pr-6">
           <span>画板列表</span>
@@ -213,7 +236,7 @@ export function CanvasSidebar({ frame }: FrameViewProps): React.ReactElement {
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               data-lf-canvas-delete-action={board.id}
-                              onClick={() => void deleteBoard(board.id)}
+                              onClick={() => setPendingDelete(board)}
                               className="text-destructive focus:text-destructive"
                             >
                               <Trash2 size={13} className="mr-2" />
@@ -236,6 +259,40 @@ export function CanvasSidebar({ frame }: FrameViewProps): React.ReactElement {
           </SidebarMenu>
         )}
       </SidebarGroup>
-    </SidebarContent>
+      </SidebarContent>
+
+      <FolioDialog
+        open={pendingDelete !== null}
+        onOpenChange={open => {
+          if (!open) setPendingDelete(null)
+        }}
+      >
+        <FolioDialogContent showClose={false} className="max-w-sm">
+          <FolioDialogHeader>
+            <FolioDialogTitle>删除画板</FolioDialogTitle>
+            <FolioDialogDescription>
+              「{pendingDelete?.title ?? ''}」删除后无法恢复，画板里的图片链接也会一并移除。
+              磁盘上的原始文件不受影响。
+            </FolioDialogDescription>
+          </FolioDialogHeader>
+          <FolioDialogFooter>
+            <FolioButton
+              variant="ghost"
+              onClick={() => setPendingDelete(null)}
+              disabled={deleting}
+            >
+              取消
+            </FolioButton>
+            <FolioButton
+              variant="danger"
+              onClick={() => void confirmDelete()}
+              disabled={deleting}
+            >
+              {deleting ? '删除中…' : '确认删除'}
+            </FolioButton>
+          </FolioDialogFooter>
+        </FolioDialogContent>
+      </FolioDialog>
+    </>
   )
 }

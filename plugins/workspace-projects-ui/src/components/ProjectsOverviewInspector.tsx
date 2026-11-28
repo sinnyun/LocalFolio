@@ -9,7 +9,7 @@ import { formatBytes, formatDateTime } from '../format.js'
  * the most recently changed projects. The detail inspector replaces it once a
  * project is opened.
  */
-export function ProjectsOverviewInspector(): React.ReactElement {
+export const ProjectsOverviewInspector = React.memo(function ProjectsOverviewInspector(): React.ReactElement {
   const {
     libraries,
     activeLibrary,
@@ -227,4 +227,4 @@ export function ProjectsOverviewInspector(): React.ReactElement {
       </p>
     </div>
   )
-}
+})

@@ -1,15 +1,17 @@
 import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
 import { TaskStatusBar } from '@folio/base-tasks-ui/client'
-import { useProjects } from '../context.js'
+import { useProjects, useProjectsTasks } from '../context.js'
 import { formatBytes } from '../format.js'
 
-export function ProjectsStatus(_props: FrameViewProps): React.ReactElement {
+export const ProjectsStatus = React.memo(function ProjectsStatus(_props: FrameViewProps): React.ReactElement {
   const {
     libraries,
     allProjects,
     selectedProject,
     overviewActive,
+  } = useProjects()
+  const {
     tasks,
     activeTask,
     recentFinishedTask,
@@ -18,7 +20,7 @@ export function ProjectsStatus(_props: FrameViewProps): React.ReactElement {
     stopTask,
     cancelTask,
     clearFinishedTasks,
-  } = useProjects()
+  } = useProjectsTasks()
 
   const idleContent = (
     <>
@@ -62,4 +64,4 @@ export function ProjectsStatus(_props: FrameViewProps): React.ReactElement {
       />
     </div>
   )
-}
+})

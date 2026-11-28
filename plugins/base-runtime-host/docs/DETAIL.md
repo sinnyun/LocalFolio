@@ -55,13 +55,48 @@ export interface ActionDefinition<TInput extends z.ZodType, TOutput> {
   readonly title: string
   readonly description?: string
   readonly tier: ActionTier
+  readonly risk?: 'normal' | 'critical'
   readonly exposeToDsh?: boolean
   readonly input: TInput
   readonly run: (input: z.infer<TInput>, ctx: ActionRunContext) => TOutput | Promise<TOutput>
 }
 ```
 
-`defineAction` 补齐 `parseInput` 与 `toJsonSchema`（`z.toJSONSchema`），并把 `exposeToDsh` 默认为 `false`。本插件另外导出 `createEventBus`、`createRpcApp`、`hasSameOrigin`、`buildDshAdmission` 与类型 `AdmissionCheck`、`FolioRpc`、`ManagedEventBus`。
+`defineAction` 补齐 `risk`（默认 `normal`）、`parseInput` 与 `toJsonSchema`（`z.toJSONSchema`），并把 `exposeToDsh` 默认为 `false`。本插件另外导出 `createEventBus`、`createRpcApp`、`hasSameOrigin`、`buildDshAdmission`、`computePlanHash`、`createConfirmationBroker`、`toConfirmationDetails`、`CONFIRM_HEADERS` 与类型 `AdmissionCheck`、`FolioRpc`、`ManagedEventBus`。
+
+## 危险动作：二阶段确认与幂等键
+
+`risk: 'critical'` 的动作**不会在第一次调用时执行**。运行时用 `createConfirmationBroker()` 维护一份进程内、一次性、带 TTL（默认 5 分钟）的确认挑战：
+
+| 步骤 | 调用方做什么 | 服务端行为 |
+|---|---|---|
+| 1 | 正常调用，带 `idempotencyKey` | 不执行；返回 409 `confirmation_required`，`details` 里是 `challengeId` / `planHash` / `expiresAt` / `recoverable: false` / `note` |
+| 2 | 原样回传 `challengeId`、`planHash`、`acknowledged: true` 与**同一个**幂等键 | 校验动作、参数指纹、幂等键全部一致且未过期未消费后才执行，并立即消费挑战 |
+| 3 | 用同一个幂等键重试 | 直接返回缓存结果，不再执行 |
+
+关键约束：
+
+- `planHash = sha256(actionId + '\0' + stableStringify(规范化后的输入))`；对象键序不影响指纹，**增删改任一参数都会改变指纹**，所以「先确认再换参数」必然失败。
+- 危险动作缺 `idempotencyKey` 直接 400 `idempotency_key_required`。
+- 挑战先消费再执行：即便执行中途抛错，也不能拿同一份确认再跑一次；重试需要重新申请确认。
+- 同一幂等键的并发重复调用共享同一次执行（`runOnce`），成功结果按最多 128 条缓存、超出淘汰最旧。
+- 普通动作也可以带幂等键，换取同样的「同键只执行一次」，但不会要求确认。
+
+RPC 层把确认放在**请求头**而不是请求体，动作的 Zod 输入结构不会被确认字段污染：
+
+```text
+x-folio-idempotency-key: <uuid>
+x-folio-challenge-id:    <challengeId>
+x-folio-plan-hash:       <planHash>
+x-folio-acknowledged:    true
+```
+
+客户端两种用法：
+
+- `rpcCall(id, input, { idempotencyKey, confirmation })`：自己控制两步，适合 Agent 把风险说明呈现给人。
+- `rpcCallWithConfirmation(id, input)` / Host 侧 `executeActionWithConfirmation(runtime, id, input)`：只适用于「人已经在界面上确认过」的调用点，替用户完成协议第二步。
+
+待清理：挑战与结果缓存都是内存态，进程重启后重新申请即可；这也是它们不落盘的原因（一次性凭据不该变成需要清理的敏感状态）。
 
 ## 接入
 
@@ -110,7 +145,7 @@ const info = await rpcCall<{ rootDir: string }>('system.info', {})
 | `GET` | `/lf/events` | SSE：先发 `event: ready`，每 25s 一条 `: ping` 心跳，失效时 `event: invalidate` + `InvalidateEvent` JSON |
 | `GET` / `HEAD` | `/lf/<自定义子路径>` | 命中 `registerRoute` 注册的处理器；`HEAD` 自动回落到同名 `GET` |
 
-网关错误码：`untrusted_origin`（403，跨站）、`unauthorized` / `forbidden`（401/403，准入未通过）、`action_not_found`（404）、`payload_too_large`（413，请求体上限 2 MiB）、`invalid_json`（400）、`invalid_input`（400，Zod 校验失败，`details` 为 issue 数组）、`internal_error`（500）、`route_not_found`（404，自定义路由未命中）。注册期错误：`duplicate_action`（409）、`duplicate_route`（409）、`reserved_route`（400，`/health`、`/events`、`/rpc`、`/rpc/*` 被保留）、`invalid_route`（400，子路径为空）。
+网关错误码：`untrusted_origin`（403，跨站）、`unauthorized` / `forbidden`（401/403，准入未通过）、`action_not_found`（404）、`payload_too_large`（413，请求体上限 2 MiB）、`invalid_json`（400）、`invalid_input`（400，Zod 校验失败，`details` 为 issue 数组）、`internal_error`（500）、`route_not_found`（404，自定义路由未命中）；危险动作相关：`confirmation_required`（409）、`confirmation_not_found` / `confirmation_expired` / `confirmation_consumed` / `confirmation_mismatch`（409）、`idempotency_key_required`（400）。注册期错误：`duplicate_action`（409）、`duplicate_route`（409）、`reserved_route`（400，`/health`、`/events`、`/rpc`、`/rpc/*` 被保留）、`invalid_route`（400，子路径为空）。
 
 ## 请求放行策略
 
@@ -130,7 +165,7 @@ const info = await rpcCall<{ rootDir: string }>('system.info', {})
 ## 行为与规则
 
 - `executeAction` 先 `parseInput`（Zod）再 `run`，`run` 收到 `{ runtime, source, signal }`；直接调用时 `source` 默认 `'internal'`，HTTP 调用固定为 `'rpc'`。
-- `tier`（`read` / `modify` / `delete`）与 `exposeToDsh` 目前只是声明式元数据：运行时不做按级鉴权，也不把动作自动暴露给 DSH 工具层。
+- `tier`（`read` / `modify` / `delete`）与 `exposeToDsh` 只是声明式元数据：运行时不做按级鉴权，也不把动作自动暴露给 DSH 工具层。唯一被强制执行的风险声明是 `risk: 'critical'`，它走上面的二阶段确认。
 - 事件总线是进程内广播：订阅者抛错会被自动移出；`dispose()` 清空订阅者；SSE 连接关闭、请求 abort、`dispose()` 都会解绑对应订阅。
 - `registerRoute` 的路径会被规整（自动补前导 `/`、去掉尾部 `/`），命中顺序是先精确方法后 `HEAD → GET`；处理器异常按同一套 `normalizeError` 归一化。
 - disposer 可安全重复调用；路由额外比对处理器身份，热替换后旧 disposer 不会误删新处理器。动作 id 在注册期间重复即 409，不会出现同名并存。
@@ -153,4 +188,6 @@ pnpm run build
 pnpm run verify
 ```
 
-`src/__tests__/runtime.test.ts` 覆盖：无 `admit` 时 fail-closed（403）、准入返回 401、跨站 origin 被拒、正常 RPC 返回 `system.info`、清单持久化并推送 `"scope":"plugins"` 的 SSE 事件、`FolioError` 状态码透传、自定义路由在准入保护下工作且 disposer 后变 404。
+`src/__tests__/runtime.test.ts` 覆盖：无 `admit` 时 fail-closed（403）、准入返回 401、跨站 origin 被拒、正常 RPC 返回 `system.info`、清单持久化并推送 `"scope":"plugins"` 的 SSE 事件、`FolioError` 状态码透传、自定义路由在准入保护下工作且 disposer 后变 404，以及危险动作全流程：首次调用不执行只签发风险说明、缺幂等键 400、正确确认后执行一次、同键重放命中缓存、参数篡改 `confirmation_mismatch`、伪造挑战 `confirmation_not_found`、重复消费 `confirmation_consumed`、HTTP 头上完成两步确认。
+
+`src/__tests__/confirmation.test.ts` 覆盖 `computePlanHash` 的键序无关与值敏感，以及 broker 的挑战复用、过期、消费、不匹配、并发 `runOnce` 去重、结果缓存淘汰与 `dispose`。

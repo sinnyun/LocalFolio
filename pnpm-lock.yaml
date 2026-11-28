@@ -184,6 +184,9 @@ importers:
         specifier: 18.3.1
         version: 18.3.1
     devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit

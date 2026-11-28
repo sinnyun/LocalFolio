@@ -26,7 +26,7 @@ import { useProjects } from '../context.js'
  * Overview sidebar: the list of libraries. Selecting one scopes the project
  * card grid on the right; "全部项目" shows every project across libraries.
  */
-export function ProjectsOverviewSidebar(_props: FrameViewProps): React.ReactElement {
+export const ProjectsOverviewSidebar = React.memo(function ProjectsOverviewSidebar(_props: FrameViewProps): React.ReactElement {
   const {
     indexLoading,
     libraries,
@@ -250,4 +250,4 @@ export function ProjectsOverviewSidebar(_props: FrameViewProps): React.ReactElem
       </Dialog>
     </div>
   )
-}
+})

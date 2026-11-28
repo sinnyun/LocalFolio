@@ -7,16 +7,28 @@ import type {
   FolioInteractionsService,
   FolioProjectsUiService,
   FrameProviderProps,
+  InvalidateEvent,
   ProjectsUiExtension,
   ProjectsUiExtensionContext,
   ProjectsUiFileInfo,
   TaskSnapshot,
 } from '@folio/base-contract'
-import { rpcCall, useActionQuery } from '@folio/base-contract/rpc'
+import {
+  rpcCall,
+  useActionQuery,
+  useFolioInvalidate,
+  useFolioTopic,
+} from '@folio/base-contract/rpc'
 import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
 import { useFolioTasks } from '@folio/base-tasks-ui/client'
 import { useProjectsExtensions } from './extension-registry.js'
 import { buildProjectMediaUrl, filterProjects, sortProjects } from './format.js'
+import {
+  mergeLibraryIndex,
+  mergeProjectManifest,
+  patchLibraryInIndex,
+  patchProjectSummaryInIndex,
+} from './merge.js'
 import type {
   AiExtractionOutput,
   AiStatusResult,
@@ -38,6 +50,7 @@ import type {
 } from './types.js'
 
 const FILE_VIEW_PREFS_KEY = 'folio.projects.ui.v1'
+const SELF_APPLY_GRACE_MS = 1800
 
 interface PersistedFileViewPrefs {
   readonly viewMode?: FileViewMode
@@ -100,6 +113,37 @@ function writeFileViewPrefs(prefs: PersistedFileViewPrefs): void {
   }
 }
 
+export interface ProjectsTasksContextValue {
+  readonly tasks: readonly TaskSnapshot[]
+  readonly activeTask: TaskSnapshot | null
+  readonly recentFinishedTask: TaskSnapshot | null
+  pauseTask(taskId: string): Promise<void>
+  resumeTask(taskId: string): Promise<void>
+  stopTask(taskId: string): Promise<void>
+  cancelTask(taskId: string): Promise<void>
+  clearFinishedTasks(): Promise<void>
+}
+
+interface ProjectsTaskActionsValue {
+  trackTask(snapshot: TaskSnapshot): void
+  setOnTaskCompleted(handler: ((task: TaskSnapshot) => void) | null): void
+}
+
+export interface ProjectsSelectionContextValue {
+  readonly selectedFile: ProjectFileEntry | null
+  selectFile(file: ProjectFileEntry | null): void
+}
+
+interface ProjectsSelectionBridgeActions {
+  readonly setSelectedFile: React.Dispatch<React.SetStateAction<ProjectFileEntry | null>>
+}
+
+interface ProjectsThumbRevisionsApi {
+  getRevision(projectId: string, relPath: string): string | undefined
+  subscribe(key: string, listener: () => void): () => void
+  bumpRevisions(projectId: string, relPaths: readonly string[], rev: string): void
+}
+
 export interface ProjectsContextValue {
   readonly indexLoading: boolean
   readonly indexError: string | null
@@ -125,7 +169,6 @@ export interface ProjectsContextValue {
   readonly thumbnailRevision: string | undefined
   readonly detailLoading: boolean
   readonly projectManifest: ProjectManifest | null
-  readonly selectedFile: ProjectFileEntry | null
   readonly searchQuery: string
   readonly tagFilter: string | null
   readonly onlyChanged: boolean
@@ -144,9 +187,6 @@ export interface ProjectsContextValue {
   readonly aiApplyCover: boolean
   readonly batchMode: boolean
   readonly selectedProjectIds: ReadonlySet<string>
-  readonly tasks: readonly TaskSnapshot[]
-  readonly activeTask: TaskSnapshot | null
-  readonly recentFinishedTask: TaskSnapshot | null
   readonly extensions: readonly ProjectsUiExtension[]
   readonly extensionContext: ProjectsUiExtensionContext
   readonly lightbox: LightboxState
@@ -156,7 +196,6 @@ export interface ProjectsContextValue {
   openProject(projectId: string): void
   closeProject(): void
   selectProject(projectId: string | null): void
-  selectFile(file: ProjectFileEntry | null): void
   setOverviewSearchQuery(q: string): void
   setOverviewTagFilter(tag: string | null): void
   setOverviewOnlyChanged(only: boolean): void
@@ -193,6 +232,8 @@ export interface ProjectsContextValue {
   setAiApplyCover(apply: boolean): void
   previewSelectedAiSample(): Promise<ProjectAiSamplePreview | null>
   extractSelectedWithAi(applyCover?: boolean): Promise<void>
+  /** 只清空 AI 内容层，人工标签/摘要与技术元信息保持不动。 */
+  clearSelectedAiContent(): Promise<void>
   extractBatchWithAi(opts?: {
     readonly libraryId?: string
     readonly projectIds?: readonly string[]
@@ -216,15 +257,15 @@ export interface ProjectsContextValue {
   clearCheckedProjects(): void
   openFileContextMenu(file: ProjectFileEntry, clientX: number, clientY: number): void
   openProjectContextMenu(project: ProjectSummary, clientX: number, clientY: number): void
-  pauseTask(taskId: string): Promise<void>
-  resumeTask(taskId: string): Promise<void>
-  stopTask(taskId: string): Promise<void>
-  cancelTask(taskId: string): Promise<void>
-  clearFinishedTasks(): Promise<void>
   refreshIndex(): Promise<void>
 }
 
 const ProjectsContext = React.createContext<ProjectsContextValue | null>(null)
+const ProjectsTasksContext = React.createContext<ProjectsTasksContextValue | null>(null)
+const ProjectsTaskActionsContext = React.createContext<ProjectsTaskActionsValue | null>(null)
+const ProjectsSelectionContext = React.createContext<ProjectsSelectionContextValue | null>(null)
+const ProjectsSelectionBridgeContext = React.createContext<ProjectsSelectionBridgeActions | null>(null)
+const ProjectsThumbRevisionsContext = React.createContext<ProjectsThumbRevisionsApi | null>(null)
 
 export function useProjects(): ProjectsContextValue {
   const ctx = React.useContext(ProjectsContext)
@@ -234,6 +275,42 @@ export function useProjects(): ProjectsContextValue {
   return ctx
 }
 
+export function useProjectsTasks(): ProjectsTasksContextValue {
+  const ctx = React.useContext(ProjectsTasksContext)
+  if (!ctx) {
+    throw new Error('useProjectsTasks must be used inside ProjectsProvider')
+  }
+  return ctx
+}
+
+export function useProjectsSelection(): ProjectsSelectionContextValue {
+  const ctx = React.useContext(ProjectsSelectionContext)
+  if (!ctx) {
+    throw new Error('useProjectsSelection must be used inside ProjectsProvider')
+  }
+  return ctx
+}
+
+export function useProjectFileThumbRevision(
+  projectId: string | undefined,
+  relPath: string | undefined,
+): string | undefined {
+  const api = React.useContext(ProjectsThumbRevisionsContext)
+  const key = projectId && relPath ? `${projectId}\0${relPath}` : ''
+  const subscribe = React.useCallback(
+    (onStoreChange: () => void) => {
+      if (!api || !key) return () => {}
+      return api.subscribe(key, onStoreChange)
+    },
+    [api, key],
+  )
+  const getSnapshot = React.useCallback(
+    () => (api && projectId && relPath ? api.getRevision(projectId, relPath) : undefined),
+    [api, projectId, relPath],
+  )
+  return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
 export interface ProjectsProviderProps extends FrameProviderProps {
   readonly getInteractions?: () => FolioInteractionsService | undefined
   readonly projectsUiService?: FolioProjectsUiService
@@ -241,13 +318,106 @@ export interface ProjectsProviderProps extends FrameProviderProps {
 
 const EMPTY_INDEX: LibraryIndex = { version: 1, libraries: [], projects: [] }
 
-export function ProjectsProvider({
+function ProjectsTasksBridge({
+  children,
+}: {
+  readonly children: React.ReactNode
+}): React.ReactElement {
+  const onTaskCompletedRef = React.useRef<((task: TaskSnapshot) => void) | null>(null)
+
+  const {
+    tasks,
+    activeTask,
+    recentFinishedTask,
+    trackTask,
+    pauseTask,
+    resumeTask,
+    stopTask,
+    cancelTask,
+    clearFinishedTasks,
+  } = useFolioTasks({
+    scopes: ['projects', 'thumbs-eagle'],
+    onTaskCompleted: snap => {
+      onTaskCompletedRef.current?.(snap)
+    },
+  })
+
+  const setOnTaskCompleted = React.useCallback(
+    (handler: ((task: TaskSnapshot) => void) | null) => {
+      onTaskCompletedRef.current = handler
+    },
+    [],
+  )
+
+  const taskActionsValue = React.useMemo<ProjectsTaskActionsValue>(
+    () => ({ trackTask, setOnTaskCompleted }),
+    [trackTask, setOnTaskCompleted],
+  )
+
+  const tasksValue = React.useMemo<ProjectsTasksContextValue>(
+    () => ({
+      tasks,
+      activeTask,
+      recentFinishedTask,
+      pauseTask,
+      resumeTask,
+      stopTask,
+      cancelTask,
+      clearFinishedTasks: () => clearFinishedTasks(),
+    }),
+    [
+      tasks,
+      activeTask,
+      recentFinishedTask,
+      pauseTask,
+      resumeTask,
+      stopTask,
+      cancelTask,
+      clearFinishedTasks,
+    ],
+  )
+
+  return (
+    <ProjectsTaskActionsContext.Provider value={taskActionsValue}>
+      <ProjectsTasksContext.Provider value={tasksValue}>{children}</ProjectsTasksContext.Provider>
+    </ProjectsTaskActionsContext.Provider>
+  )
+}
+
+function ProjectsSelectionBridge({
+  children,
+}: {
+  readonly children: React.ReactNode
+}): React.ReactElement {
+  const [selectedFile, setSelectedFile] = React.useState<ProjectFileEntry | null>(null)
+  const selectionValue = React.useMemo<ProjectsSelectionContextValue>(
+    () => ({ selectedFile, selectFile: setSelectedFile }),
+    [selectedFile],
+  )
+  const actionsValue = React.useMemo<ProjectsSelectionBridgeActions>(
+    () => ({ setSelectedFile }),
+    [],
+  )
+  return (
+    <ProjectsSelectionBridgeContext.Provider value={actionsValue}>
+      <ProjectsSelectionContext.Provider value={selectionValue}>
+        {children}
+      </ProjectsSelectionContext.Provider>
+    </ProjectsSelectionBridgeContext.Provider>
+  )
+}
+
+const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
   children,
   getInteractions,
   projectsUiService,
 }: ProjectsProviderProps): React.ReactElement {
+  const taskActions = React.useContext(ProjectsTaskActionsContext)!
+  const { trackTask, setOnTaskCompleted } = taskActions
+  const { setSelectedFile } = React.useContext(ProjectsSelectionBridgeContext)!
+
   const extensions = useProjectsExtensions(projectsUiService)
-  const interactions = getInteractions?.()
+  const interactions = React.useMemo(() => getInteractions?.(), [getInteractions])
   const notify = React.useCallback(
     (msg: string, ok = true) => {
       interactions?.notify(msg, ok)
@@ -255,15 +425,31 @@ export function ProjectsProvider({
     [interactions],
   )
 
-  const indexQuery = useActionQuery<LibraryIndex>('projects.libraries.list')
-  const indexData = indexQuery.data ?? EMPTY_INDEX
-  const aiStatusQuery = useActionQuery<AiStatusResult>('projects.ai.status')
+  const {
+    data: rawIndexData,
+    isLoading: indexLoading,
+    error: indexErrorObj,
+    refetch: refetchIndex,
+    setData: setIndexData,
+  } = useActionQuery<LibraryIndex>(
+    'projects.libraries.list',
+    {},
+    { autoInvalidate: false, mergeData: mergeLibraryIndex },
+  )
+  const indexData = rawIndexData ?? EMPTY_INDEX
+  const { data: aiStatusData } = useActionQuery<AiStatusResult>(
+    'projects.ai.status',
+    {},
+    { autoInvalidate: false },
+  )
 
   const [activeLibraryId, setActiveLibraryId] = React.useState<string>('')
   const [selectedProjectId, setSelectedProjectId] = React.useState<string | null>(null)
+  const selectedProjectIdRef = React.useRef<string | null>(null)
+  selectedProjectIdRef.current = selectedProjectId
+
   const [projectManifest, setProjectManifest] = React.useState<ProjectManifest | null>(null)
   const [detailLoading, setDetailLoading] = React.useState(false)
-  const [selectedFile, setSelectedFile] = React.useState<ProjectFileEntry | null>(null)
 
   const [searchQuery, setSearchQuery] = React.useState('')
   const [tagFilter, setTagFilter] = React.useState<string | null>(null)
@@ -290,6 +476,54 @@ export function ProjectsProvider({
   const [overviewCardZoom, setOverviewCardZoom] = React.useState<CardZoom>('md')
   const [overviewSortMode, setOverviewSortMode] = React.useState<SortMode>('name')
 
+  // Per-file thumbnail revision store: updating 1 file's thumb only re-renders that 1 card.
+  const thumbRevsRef = React.useRef<Map<string, string>>(new Map())
+  const thumbListenersRef = React.useRef<Map<string, Set<() => void>>>(new Map())
+  const thumbRevApi = React.useMemo<ProjectsThumbRevisionsApi>(
+    () => ({
+      getRevision(projectId: string, relPath: string): string | undefined {
+        return thumbRevsRef.current.get(`${projectId}\0${relPath}`)
+      },
+      subscribe(key: string, listener: () => void): () => void {
+        let set = thumbListenersRef.current.get(key)
+        if (!set) {
+          set = new Set()
+          thumbListenersRef.current.set(key, set)
+        }
+        set.add(listener)
+        return () => {
+          const cur = thumbListenersRef.current.get(key)
+          if (!cur) return
+          cur.delete(listener)
+          if (cur.size === 0) thumbListenersRef.current.delete(key)
+        }
+      },
+      bumpRevisions(projectId: string, relPaths: readonly string[], rev: string): void {
+        for (const relPath of relPaths) {
+          const key = `${projectId}\0${relPath}`
+          thumbRevsRef.current.set(key, rev)
+          const listeners = thumbListenersRef.current.get(key)
+          if (listeners) {
+            for (const listener of [...listeners]) listener()
+          }
+        }
+      },
+    }),
+    [],
+  )
+
+  // Suppress redundant SSE refetch right after local RPC already returned the fresh summary/manifest.
+  const selfAppliedRef = React.useRef<Map<string, number>>(new Map())
+  const markSelfApplied = React.useCallback((target: string) => {
+    selfAppliedRef.current.set(target, Date.now() + SELF_APPLY_GRACE_MS)
+  }, [])
+  const consumeSelfApplied = React.useCallback((target: string): boolean => {
+    const until = selfAppliedRef.current.get(target)
+    if (!until) return false
+    selfAppliedRef.current.delete(target)
+    return Date.now() <= until
+  }, [])
+
   const {
     lightbox,
     openLightboxForItem,
@@ -301,7 +535,6 @@ export function ProjectsProvider({
     writeFileViewPrefs({ viewMode, cardSize, groupBy, sortKey, sortDir })
   }, [viewMode, cardSize, groupBy, sortKey, sortDir])
 
-  // Keep activeLibraryId valid as libraries load/change
   React.useEffect(() => {
     const libs = indexData.libraries
     if (libs.length === 0) {
@@ -387,8 +620,6 @@ export function ProjectsProvider({
     setSelectedProjectId(null)
   }, [])
 
-  // Keep the open project valid without forcing one open: the library overview
-  // (project card grid) is the default surface.
   React.useEffect(() => {
     if (!selectedProjectId) return
     if (!indexData.projects.some(p => p.id === selectedProjectId)) {
@@ -406,24 +637,72 @@ export function ProjectsProvider({
     [indexData.libraries, activeLibraryId],
   )
 
-  // Fetch project detail when selectedProjectId changes
-  const loadProjectDetail = React.useCallback(async (projectId: string) => {
-    setDetailLoading(true)
-    try {
-      const res = await rpcCall<ProjectDetailResult>('projects.detail.get', { projectId })
-      setProjectManifest(res.manifest)
-      setSelectedFile(prev =>
-        prev
-          ? res.manifest.groups.flatMap(g => g.files).find(f => f.relPath === prev.relPath) ?? null
-          : null,
-      )
-    } catch (err) {
-      setProjectManifest(null)
-      notify(err instanceof Error ? err.message : '加载项目详情失败', false)
-    } finally {
-      setDetailLoading(false)
-    }
-  }, [notify])
+  const applyManifest = React.useCallback(
+    (nextManifest: ProjectManifest) => {
+      setProjectManifest(prev => mergeProjectManifest(prev, nextManifest))
+      setSelectedFile(prev => {
+        if (!prev) return null
+        const match = nextManifest.groups.flatMap(g => g.files).find(f => f.relPath === prev.relPath)
+        if (!match) return null
+        return match.fingerprint === prev.fingerprint && match.thumbKey === prev.thumbKey ? prev : match
+      })
+    },
+    [setSelectedFile],
+  )
+
+  const loadProjectDetail = React.useCallback(
+    async (projectId: string, opts: { readonly silent?: boolean } = {}) => {
+      if (!opts.silent) setDetailLoading(true)
+      try {
+        const res = await rpcCall<ProjectDetailResult>('projects.detail.get', { projectId })
+        if (selectedProjectIdRef.current !== projectId) return
+        applyManifest(res.manifest)
+        setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.summary))
+      } catch (err) {
+        if (!opts.silent) {
+          setProjectManifest(null)
+          notify(err instanceof Error ? err.message : '加载项目详情失败', false)
+        }
+      } finally {
+        if (!opts.silent) setDetailLoading(false)
+      }
+    },
+    [applyManifest, notify, setIndexData],
+  )
+
+  const refreshSingleProject = React.useCallback(
+    async (projectId: string, opts: { readonly refreshOpenDetail?: boolean } = {}) => {
+      try {
+        const res = await rpcCall<{ summary?: ProjectSummary | null }>('projects.project.get', {
+          projectId,
+        })
+        if (res && 'summary' in res && res.summary !== undefined) {
+          setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.summary ?? null))
+        } else {
+          await refetchIndex()
+        }
+      } catch {
+        // Fallback to full index merge if single-project action is unavailable
+        await refetchIndex()
+      }
+      if (opts.refreshOpenDetail !== false && selectedProjectIdRef.current === projectId) {
+        await loadProjectDetail(projectId, { silent: true })
+      }
+    },
+    [loadProjectDetail, refetchIndex, setIndexData],
+  )
+
+  const refreshSingleLibrary = React.useCallback(
+    async (libraryId: string) => {
+      try {
+        const partial = await rpcCall<LibraryIndex>('projects.libraries.list', { libraryId })
+        setIndexData(prev => patchLibraryInIndex(prev, libraryId, partial))
+      } catch {
+        await refetchIndex()
+      }
+    },
+    [refetchIndex, setIndexData],
+  )
 
   React.useEffect(() => {
     if (!selectedProjectId) {
@@ -433,36 +712,76 @@ export function ProjectsProvider({
     }
     setSelectedFile(null)
     void loadProjectDetail(selectedProjectId)
-  }, [selectedProjectId, loadProjectDetail])
+  }, [selectedProjectId, loadProjectDetail, setSelectedFile])
 
-  const {
-    tasks,
-    activeTask,
-    recentFinishedTask,
-    trackTask,
-    pauseTask,
-    resumeTask,
-    stopTask,
-    cancelTask,
-    clearFinishedTasks,
-  } = useFolioTasks({
-    scopes: ['projects', 'thumbs-eagle'],
-    onTaskCompleted: snap => {
-      if (snap.queue !== 'projects-scan' && snap.queue !== 'projects-ai') {
-        void indexQuery.refetch()
-        if (selectedProjectId) {
-          void loadProjectDetail(selectedProjectId).catch(() => {})
+  // Granular SSE invalidation: refresh only the affected project or library instead of the whole index.
+  useFolioInvalidate((event: InvalidateEvent) => {
+    if (event.scope === '*' || event.scope === 'all') {
+      void refetchIndex()
+      if (selectedProjectIdRef.current) {
+        void loadProjectDetail(selectedProjectIdRef.current, { silent: true })
+      }
+      return
+    }
+    if (event.scope === 'projects') {
+      const target = event.target
+      if (!target) {
+        void refetchIndex()
+        if (selectedProjectIdRef.current) {
+          void loadProjectDetail(selectedProjectIdRef.current, { silent: true })
+        }
+        return
+      }
+      if (consumeSelfApplied(target)) return
+      if (target.startsWith('lib_')) {
+        void refreshSingleLibrary(target)
+        return
+      }
+      void refreshSingleProject(target, { refreshOpenDetail: true })
+      return
+    }
+    if (event.scope === 'archive' && event.target) {
+      if (event.target === selectedProjectIdRef.current) {
+        void refreshSingleProject(event.target, { refreshOpenDetail: true })
+      }
+    }
+  })
+
+  // Granular per-file thumbnail cache updates: only bump the specific files whose thumbnails changed.
+  useFolioTopic<{
+    readonly projectId?: string
+    readonly relPaths?: readonly string[]
+  }>('thumbs:updated', payload => {
+    if (!payload?.projectId || !Array.isArray(payload.relPaths) || payload.relPaths.length === 0) {
+      return
+    }
+    thumbRevApi.bumpRevisions(payload.projectId, payload.relPaths, String(Date.now()))
+  })
+
+  React.useEffect(() => {
+    setOnTaskCompleted(snap => {
+      // Scan / AI / thumb-only tasks already report granular updates via invalidate/thumbs:updated.
+      if (
+        snap.queue === 'projects-scan' ||
+        snap.queue === 'projects-ai' ||
+        snap.queue === 'projects-thumbs' ||
+        snap.scope === 'thumbs-eagle' ||
+        snap.meta?.mode === 'archive-thumbs'
+      ) {
+        return
+      }
+      const projId = typeof snap.meta?.projectId === 'string' ? snap.meta.projectId : null
+      if (projId) {
+        void refreshSingleProject(projId, { refreshOpenDetail: true })
+      } else {
+        void refetchIndex()
+        if (selectedProjectIdRef.current) {
+          void loadProjectDetail(selectedProjectIdRef.current, { silent: true })
         }
       }
-    },
-  })
-  const rebuiltThumbs = tasks.find(task =>
-    task.meta?.mode === 'archive-thumbs' &&
-    task.meta.projectId === selectedProjectId &&
-    task.finishedAt !== null &&
-    Number(task.progress.detail?.succeeded ?? 0) > 0,
-  )
-  const thumbnailRevision = rebuiltThumbs?.id
+    })
+    return () => setOnTaskCompleted(null)
+  }, [loadProjectDetail, refetchIndex, refreshSingleProject, setOnTaskCompleted])
 
   const addLibraryByPath = React.useCallback(
     async (rootPath: string, name?: string): Promise<boolean> => {
@@ -471,10 +790,20 @@ export function ProjectsProvider({
           'projects.libraries.add',
           { rootPath, name },
         )
+        markSelfApplied(res.library.id)
         setActiveLibraryId(res.library.id)
         setOverviewShowAll(false)
         trackTask(res.task)
-        await indexQuery.refetch()
+        setIndexData(prev => {
+          const base = prev ?? EMPTY_INDEX
+          const exists = base.libraries.some(l => l.id === res.library.id)
+          return {
+            ...base,
+            libraries: exists
+              ? base.libraries.map(l => (l.id === res.library.id ? res.library : l))
+              : [...base.libraries, res.library],
+          }
+        })
         notify(`已添加项目库「${res.library.name}」，后台扫描中…`)
         return true
       } catch (err) {
@@ -482,7 +811,7 @@ export function ProjectsProvider({
         return false
       }
     },
-    [indexQuery, notify, trackTask],
+    [markSelfApplied, notify, setIndexData, trackTask],
   )
 
   const pickAndAddLibrary = React.useCallback(async () => {
@@ -525,23 +854,42 @@ export function ProjectsProvider({
     async (libraryId: string) => {
       try {
         await rpcCall('projects.libraries.remove', { libraryId })
-        await indexQuery.refetch()
+        markSelfApplied(libraryId)
+        setIndexData(prev => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            libraries: prev.libraries.filter(l => l.id !== libraryId),
+            projects: prev.projects.filter(p => p.libraryId !== libraryId),
+          }
+        })
         notify('已从项目库列表移除（磁盘文件未改动）')
       } catch (err) {
         notify(err instanceof Error ? err.message : '移除项目库失败', false)
       }
     },
-    [indexQuery, notify],
+    [markSelfApplied, notify, setIndexData],
   )
 
   const checkSelectedChanges = React.useCallback(async () => {
-    if (!selectedProjectId) return
-    setCheckingProjectId(selectedProjectId)
+    const projectId = selectedProjectIdRef.current
+    if (!projectId) return
+    setCheckingProjectId(projectId)
     try {
-      const res = await rpcCall<ProjectCheckResult>('projects.checkChanges', {
-        projectId: selectedProjectId,
+      const res = await rpcCall<ProjectCheckResult>('projects.checkChanges', { projectId })
+      markSelfApplied(projectId)
+      setIndexData(prev => {
+        if (!prev) return prev
+        const target = prev.projects.find(p => p.id === projectId)
+        if (!target) return prev
+        return patchProjectSummaryInIndex(prev, projectId, {
+          ...target,
+          hasChanges: res.hasChanges,
+          changeSummary: res.changeSummary,
+          missing: res.missing,
+          extractedUnmodified: res.extractedUnmodified ?? 0,
+        })
       })
-      await indexQuery.refetch()
       if (res.hasChanges) {
         notify(
           `检测到变更：+${res.changeSummary.added} / ~${res.changeSummary.modified} / -${res.changeSummary.removed}`,
@@ -558,24 +906,24 @@ export function ProjectsProvider({
     } finally {
       setCheckingProjectId(null)
     }
-  }, [selectedProjectId, indexQuery, notify])
+  }, [markSelfApplied, notify, setIndexData])
 
   const syncSelectedProject = React.useCallback(async () => {
-    if (!selectedProjectId) return
-    setSyncingProjectId(selectedProjectId)
+    const projectId = selectedProjectIdRef.current
+    if (!projectId) return
+    setSyncingProjectId(projectId)
     try {
-      const res = await rpcCall<ProjectDetailResult>('projects.sync', {
-        projectId: selectedProjectId,
-      })
-      setProjectManifest(res.manifest)
-      await indexQuery.refetch()
+      const res = await rpcCall<ProjectDetailResult>('projects.sync', { projectId })
+      markSelfApplied(projectId)
+      applyManifest(res.manifest)
+      setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.summary))
       notify(`已完成「${res.summary.name}」增量更新`)
     } catch (err) {
       notify(err instanceof Error ? err.message : '增量更新失败', false)
     } finally {
       setSyncingProjectId(null)
     }
-  }, [selectedProjectId, indexQuery, notify])
+  }, [applyManifest, markSelfApplied, notify, setIndexData])
 
   const updateProjectMeta = React.useCallback(
     async (patch: {
@@ -584,30 +932,50 @@ export function ProjectsProvider({
       readonly tags?: readonly string[]
       readonly coverRelPath?: string | null
     }) => {
-      if (!selectedProjectId) return
+      const projectId = selectedProjectIdRef.current
+      if (!projectId) return
       try {
         const res = await rpcCall<ProjectDetailResult>('projects.meta.update', {
-          projectId: selectedProjectId,
+          projectId,
           ...patch,
         })
-        setProjectManifest(res.manifest)
-        await indexQuery.refetch()
+        markSelfApplied(projectId)
+        applyManifest(res.manifest)
+        setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.summary))
         notify('已保存项目元数据')
       } catch (err) {
         notify(err instanceof Error ? err.message : '保存元数据失败', false)
       }
     },
-    [selectedProjectId, indexQuery, notify],
+    [applyManifest, markSelfApplied, notify, setIndexData],
   )
+
+  const clearSelectedAiContent = React.useCallback(async () => {
+    const projectId = selectedProjectIdRef.current
+    if (!projectId) return
+    try {
+      const res = await rpcCall<ProjectDetailResult & { cleared: boolean }>(
+        'projects.meta.clearAi',
+        { projectId },
+      )
+      markSelfApplied(projectId)
+      applyManifest(res.manifest)
+      setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.summary))
+      notify(res.cleared ? '已清空 AI 内容，人工内容保持不变' : '没有可清空的 AI 内容', res.cleared)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '清空 AI 内容失败', false)
+    }
+  }, [applyManifest, markSelfApplied, notify, setIndexData])
 
   const openFile = React.useCallback(
     async (file: ProjectsUiFileInfo) => {
-      if (!selectedProjectId) return
+      const projectId = selectedProjectIdRef.current
+      if (!projectId) return
       try {
         const res = await rpcCall<{ openedPath: string; extractedFromArchive?: boolean }>(
           'projects.file.open',
           {
-            projectId: selectedProjectId,
+            projectId,
             relPath: file.relPath,
           },
         )
@@ -622,27 +990,29 @@ export function ProjectsProvider({
         notify(err instanceof Error ? err.message : '打开文件失败', false)
       }
     },
-    [selectedProjectId, extensions, notify],
+    [extensions, notify],
   )
 
   const revealPath = React.useCallback(
     async (relPath?: string) => {
-      if (!selectedProjectId) return
+      const projectId = selectedProjectIdRef.current
+      if (!projectId) return
       try {
         await rpcCall('projects.file.reveal', {
-          projectId: selectedProjectId,
+          projectId,
           ...(relPath ? { relPath } : {}),
         })
       } catch (err) {
         notify(err instanceof Error ? err.message : '定位路径失败', false)
       }
     },
-    [selectedProjectId, notify],
+    [notify],
   )
 
   const openLightboxForFile = React.useCallback(
     (file: ProjectFileEntry) => {
-      if (!selectedProjectId || !projectManifest) return
+      const projectId = selectedProjectIdRef.current
+      if (!projectId || !projectManifest) return
       const imageFiles = projectManifest.groups
         .flatMap(g => g.files)
         .filter(f => f.category === 'image')
@@ -650,14 +1020,14 @@ export function ProjectsProvider({
         imageFiles,
         file,
         img => ({
-          src: buildProjectMediaUrl(selectedProjectId, img.relPath),
+          src: buildProjectMediaUrl(projectId, img.relPath),
           alt: img.name,
           caption: img.relPath,
         }),
         (a, b) => a.relPath === b.relPath,
       )
     },
-    [selectedProjectId, projectManifest, openLightboxForItem],
+    [projectManifest, openLightboxForItem],
   )
 
   const copyText = React.useCallback(
@@ -673,16 +1043,17 @@ export function ProjectsProvider({
   )
 
   const previewSelectedAiSample = React.useCallback(async (): Promise<ProjectAiSamplePreview | null> => {
-    if (!selectedProjectId) return null
+    const projectId = selectedProjectIdRef.current
+    if (!projectId) return null
     try {
       return await rpcCall<ProjectAiSamplePreview>('projects.ai.previewSample', {
-        projectId: selectedProjectId,
+        projectId,
       })
     } catch (err) {
       notify(err instanceof Error ? err.message : '获取 AI 采样预览失败', false)
       return null
     }
-  }, [selectedProjectId, notify])
+  }, [notify])
 
   const extractProjectById = React.useCallback(
     async (projectId: string, applyCover = aiApplyCover) => {
@@ -692,29 +1063,31 @@ export function ProjectsProvider({
           'projects.ai.extract',
           { projectId, applyCover },
         )
-        if (projectId === selectedProjectId) {
-          setProjectManifest(res.detail.manifest)
+        markSelfApplied(projectId)
+        if (projectId === selectedProjectIdRef.current) {
+          applyManifest(res.detail.manifest)
         }
-        await indexQuery.refetch()
+        setIndexData(prev => patchProjectSummaryInIndex(prev, projectId, res.detail.summary))
         notify(`已完成「${res.detail.summary.name}」AI 提取`)
       } catch (err) {
         notify(err instanceof Error ? err.message : 'AI 提取失败', false)
-        if (projectId === selectedProjectId) {
-          await loadProjectDetail(projectId).catch(() => {})
+        if (projectId === selectedProjectIdRef.current) {
+          await loadProjectDetail(projectId, { silent: true }).catch(() => {})
         }
       } finally {
         setExtractingProjectId(null)
       }
     },
-    [aiApplyCover, selectedProjectId, indexQuery, notify, loadProjectDetail],
+    [aiApplyCover, applyManifest, markSelfApplied, notify, loadProjectDetail, setIndexData],
   )
 
   const extractSelectedWithAi = React.useCallback(
     async (applyCover = aiApplyCover) => {
-      if (!selectedProjectId) return
-      await extractProjectById(selectedProjectId, applyCover)
+      const projectId = selectedProjectIdRef.current
+      if (!projectId) return
+      await extractProjectById(projectId, applyCover)
     },
-    [selectedProjectId, aiApplyCover, extractProjectById],
+    [aiApplyCover, extractProjectById],
   )
 
   const extractBatchWithAi = React.useCallback(
@@ -762,10 +1135,11 @@ export function ProjectsProvider({
           addTags: [...addTags],
           removeTags: [...removeTags],
         })
-        await indexQuery.refetch()
-        if (selectedProjectId && projectIds.includes(selectedProjectId)) {
-          await loadProjectDetail(selectedProjectId)
-        }
+        await Promise.all(
+          projectIds.map(id =>
+            refreshSingleProject(id, { refreshOpenDetail: id === selectedProjectIdRef.current }),
+          ),
+        )
         notify(`已批量更新 ${res.updatedCount} 个项目的标签`)
         return res.updatedCount
       } catch (err) {
@@ -773,7 +1147,7 @@ export function ProjectsProvider({
         return 0
       }
     },
-    [indexQuery, selectedProjectId, loadProjectDetail, notify],
+    [notify, refreshSingleProject],
   )
 
   const batchSyncProjects = React.useCallback(
@@ -842,19 +1216,27 @@ export function ProjectsProvider({
   )
 
   const refreshSelectedProject = React.useCallback(async () => {
-    if (!selectedProjectId) return
-    await loadProjectDetail(selectedProjectId)
-  }, [selectedProjectId, loadProjectDetail])
+    const projectId = selectedProjectIdRef.current
+    if (!projectId) return
+    await loadProjectDetail(projectId, { silent: true })
+  }, [loadProjectDetail])
+
+  const refreshProjects = React.useCallback(async () => {
+    const projectId = selectedProjectIdRef.current
+    if (projectId) {
+      await refreshSingleProject(projectId, { refreshOpenDetail: false })
+    } else {
+      await refetchIndex()
+    }
+  }, [refetchIndex, refreshSingleProject])
 
   const extensionContext = React.useMemo<ProjectsUiExtensionContext>(
     () => ({
       selectedProject,
       projectArchive: projectManifest?.archive ?? null,
-      selectedFile,
+      selectedFile: null,
       notify,
-      refreshProjects: async () => {
-        await indexQuery.refetch()
-      },
+      refreshProjects,
       refreshSelectedProject,
       onTaskEnqueued,
       openFile,
@@ -863,9 +1245,8 @@ export function ProjectsProvider({
     [
       selectedProject,
       projectManifest?.archive,
-      selectedFile,
       notify,
-      indexQuery,
+      refreshProjects,
       refreshSelectedProject,
       onTaskEnqueued,
       openFile,
@@ -873,7 +1254,6 @@ export function ProjectsProvider({
     ],
   )
 
-  // Register bridged context menus for project files and sidebar projects
   React.useEffect(() => {
     if (!interactions) return undefined
     const disposeFileMenu = interactions.registerContextMenu({
@@ -887,7 +1267,9 @@ export function ProjectsProvider({
           .flatMap(g => g.files)
           .find(f => f.relPath === relPath)
         if (!fileObj) return []
-        const fullPath = selectedProject ? `${selectedProject.path}\\${fileObj.relPath.replace(/\//g, '\\')}` : fileObj.relPath
+        const fullPath = selectedProject
+          ? `${selectedProject.path}\\${fileObj.relPath.replace(/\//g, '\\')}`
+          : fileObj.relPath
         const actions: import('@folio/base-contract').ProjectsUiContextMenuAction[] = [
           {
             id: 'open',
@@ -918,8 +1300,12 @@ export function ProjectsProvider({
             run: () => updateProjectMeta({ coverRelPath: fileObj.relPath }),
           })
         }
+        const ctxWithFile: ProjectsUiExtensionContext = {
+          ...extensionContext,
+          selectedFile: fileObj,
+        }
         for (const ext of extensions) {
-          const extra = ext.getFileContextMenuActions?.(extensionContext, fileObj) ?? []
+          const extra = ext.getFileContextMenuActions?.(ctxWithFile, fileObj) ?? []
           for (const item of extra) {
             actions.push(item)
           }
@@ -940,7 +1326,7 @@ export function ProjectsProvider({
           {
             id: 'ai-extract',
             label: 'AI 提取项目信息',
-            disabled: !aiStatusQuery.data?.available,
+            disabled: !aiStatusData?.available,
             run: () => extractProjectById(proj.id),
           },
           {
@@ -949,16 +1335,18 @@ export function ProjectsProvider({
             run: async () => {
               setSelectedProjectId(proj.id)
               await rpcCall('projects.checkChanges', { projectId: proj.id })
-              await indexQuery.refetch()
+              markSelfApplied(proj.id)
+              await refreshSingleProject(proj.id, { refreshOpenDetail: false })
             },
           },
           {
             id: 'sync-project',
             label: '增量更新元数据',
             run: async () => {
-              await rpcCall('projects.sync', { projectId: proj.id })
-              await indexQuery.refetch()
-              if (proj.id === selectedProjectId) await loadProjectDetail(proj.id)
+              const res = await rpcCall<ProjectDetailResult>('projects.sync', { projectId: proj.id })
+              markSelfApplied(proj.id)
+              setIndexData(prev => patchProjectSummaryInIndex(prev, proj.id, res.summary))
+              if (proj.id === selectedProjectIdRef.current) applyManifest(res.manifest)
             },
           },
           {
@@ -993,9 +1381,8 @@ export function ProjectsProvider({
     interactions,
     projectManifest,
     selectedProject,
-    selectedProjectId,
     indexData.projects,
-    aiStatusQuery.data?.available,
+    aiStatusData?.available,
     extensions,
     extensionContext,
     openFile,
@@ -1003,8 +1390,10 @@ export function ProjectsProvider({
     updateProjectMeta,
     copyText,
     extractProjectById,
-    indexQuery,
-    loadProjectDetail,
+    setIndexData,
+    applyManifest,
+    markSelfApplied,
+    refreshSingleProject,
   ])
 
   const openFileContextMenu = React.useCallback(
@@ -1043,111 +1432,194 @@ export function ProjectsProvider({
     [interactions],
   )
 
-  const value: ProjectsContextValue = {
-    indexLoading: indexQuery.isLoading,
-    indexError: indexQuery.error?.message ?? null,
-    libraries: indexData.libraries,
-    activeLibraryId,
-    activeLibrary,
-    projects: libraryProjects,
-    filteredProjects,
-    allProjects: indexData.projects,
-    availableTags,
-    overviewActive: selectedProjectId === null,
-    overviewShowAll,
-    overviewScopeProjects,
-    overviewProjects,
-    overviewAvailableTags,
-    overviewSearchQuery,
-    overviewTagFilter,
-    overviewOnlyChanged,
-    overviewCardZoom,
-    overviewSortMode,
-    selectedProjectId,
-    selectedProject,
-    thumbnailRevision,
-    detailLoading,
-    projectManifest,
-    selectedFile,
-    searchQuery,
-    tagFilter,
-    onlyChanged,
-    fileSearchQuery,
-    categoryFilter,
-    viewMode,
-    cardSize,
-    groupBy,
-    sortKey,
-    sortDir,
-    addDialogOpen,
-    syncingProjectId,
-    checkingProjectId,
-    extractingProjectId,
-    aiStatus: aiStatusQuery.data ?? null,
-    aiApplyCover,
-    batchMode,
-    selectedProjectIds,
-    tasks,
-    activeTask,
-    recentFinishedTask,
-    extensions,
-    extensionContext,
-    lightbox,
-    setActiveLibraryId,
-    showAllProjects,
-    selectLibrary,
-    openProject,
-    closeProject,
-    selectProject: setSelectedProjectId,
-    selectFile: setSelectedFile,
-    setOverviewSearchQuery,
-    setOverviewTagFilter,
-    setOverviewOnlyChanged,
-    setOverviewCardZoom,
-    setOverviewSortMode,
-    setSearchQuery,
-    setTagFilter,
-    setOnlyChanged,
-    setFileSearchQuery,
-    setCategoryFilter,
-    setViewMode,
-    setCardSize,
-    setGroupBy,
-    setSortKey,
-    setSortDir,
-    setAddDialogOpen,
-    pickAndAddLibrary,
-    addLibraryByPath,
-    rescanLibrary,
-    removeLibrary,
-    checkSelectedChanges,
-    syncSelectedProject,
-    updateProjectMeta,
-    openFile,
-    revealPath,
-    openLightboxForFile,
-    setLightboxOpen,
-    setLightboxIndex,
-    setAiApplyCover,
-    previewSelectedAiSample,
-    extractSelectedWithAi,
-    extractBatchWithAi,
-    batchTagProjects,
-    batchSyncProjects,
-    toggleBatchMode,
-    toggleProjectChecked,
-    selectAllFilteredProjects,
-    selectAllOverviewProjects,
-    clearCheckedProjects,
-    openFileContextMenu,
-    openProjectContextMenu,
-    pauseTask,
-    resumeTask,
-    stopTask,
-    cancelTask,
-    clearFinishedTasks: () => clearFinishedTasks(),
-    refreshIndex: indexQuery.refetch,
-  }
+  const value = React.useMemo<ProjectsContextValue>(
+    () => ({
+      indexLoading,
+      indexError: indexErrorObj?.message ?? null,
+      libraries: indexData.libraries,
+      activeLibraryId,
+      activeLibrary,
+      projects: libraryProjects,
+      filteredProjects,
+      allProjects: indexData.projects,
+      availableTags,
+      overviewActive: selectedProjectId === null,
+      overviewShowAll,
+      overviewScopeProjects,
+      overviewProjects,
+      overviewAvailableTags,
+      overviewSearchQuery,
+      overviewTagFilter,
+      overviewOnlyChanged,
+      overviewCardZoom,
+      overviewSortMode,
+      selectedProjectId,
+      selectedProject,
+      thumbnailRevision: undefined,
+      detailLoading,
+      projectManifest,
+      searchQuery,
+      tagFilter,
+      onlyChanged,
+      fileSearchQuery,
+      categoryFilter,
+      viewMode,
+      cardSize,
+      groupBy,
+      sortKey,
+      sortDir,
+      addDialogOpen,
+      syncingProjectId,
+      checkingProjectId,
+      extractingProjectId,
+      aiStatus: aiStatusData ?? null,
+      aiApplyCover,
+      batchMode,
+      selectedProjectIds,
+      extensions,
+      extensionContext,
+      lightbox,
+      setActiveLibraryId,
+      showAllProjects,
+      selectLibrary,
+      openProject,
+      closeProject,
+      selectProject: setSelectedProjectId,
+      setOverviewSearchQuery,
+      setOverviewTagFilter,
+      setOverviewOnlyChanged,
+      setOverviewCardZoom,
+      setOverviewSortMode,
+      setSearchQuery,
+      setTagFilter,
+      setOnlyChanged,
+      setFileSearchQuery,
+      setCategoryFilter,
+      setViewMode,
+      setCardSize,
+      setGroupBy,
+      setSortKey,
+      setSortDir,
+      setAddDialogOpen,
+      pickAndAddLibrary,
+      addLibraryByPath,
+      rescanLibrary,
+      removeLibrary,
+      checkSelectedChanges,
+      syncSelectedProject,
+      updateProjectMeta,
+      openFile,
+      revealPath,
+      openLightboxForFile,
+      setLightboxOpen,
+      setLightboxIndex,
+      setAiApplyCover,
+      previewSelectedAiSample,
+      extractSelectedWithAi,
+      clearSelectedAiContent,
+      extractBatchWithAi,
+      batchTagProjects,
+      batchSyncProjects,
+      toggleBatchMode,
+      toggleProjectChecked,
+      selectAllFilteredProjects,
+      selectAllOverviewProjects,
+      clearCheckedProjects,
+      openFileContextMenu,
+      openProjectContextMenu,
+      refreshIndex: refetchIndex,
+    }),
+    [
+      indexLoading,
+      indexErrorObj?.message,
+      refetchIndex,
+      indexData.libraries,
+      indexData.projects,
+      activeLibraryId,
+      activeLibrary,
+      libraryProjects,
+      filteredProjects,
+      availableTags,
+      overviewShowAll,
+      overviewScopeProjects,
+      overviewProjects,
+      overviewAvailableTags,
+      overviewSearchQuery,
+      overviewTagFilter,
+      overviewOnlyChanged,
+      overviewCardZoom,
+      overviewSortMode,
+      selectedProjectId,
+      selectedProject,
+      detailLoading,
+      projectManifest,
+      searchQuery,
+      tagFilter,
+      onlyChanged,
+      fileSearchQuery,
+      categoryFilter,
+      viewMode,
+      cardSize,
+      groupBy,
+      sortKey,
+      sortDir,
+      addDialogOpen,
+      syncingProjectId,
+      checkingProjectId,
+      extractingProjectId,
+      aiStatusData,
+      aiApplyCover,
+      batchMode,
+      selectedProjectIds,
+      extensions,
+      extensionContext,
+      lightbox,
+      showAllProjects,
+      selectLibrary,
+      openProject,
+      closeProject,
+      pickAndAddLibrary,
+      addLibraryByPath,
+      rescanLibrary,
+      removeLibrary,
+      checkSelectedChanges,
+      syncSelectedProject,
+      updateProjectMeta,
+      openFile,
+      revealPath,
+      openLightboxForFile,
+      setLightboxOpen,
+      setLightboxIndex,
+      previewSelectedAiSample,
+      extractSelectedWithAi,
+      clearSelectedAiContent,
+      extractBatchWithAi,
+      batchTagProjects,
+      batchSyncProjects,
+      toggleBatchMode,
+      toggleProjectChecked,
+      selectAllFilteredProjects,
+      selectAllOverviewProjects,
+      clearCheckedProjects,
+      openFileContextMenu,
+      openProjectContextMenu,
+    ],
+  )
 
-  return <ProjectsContext.Provider value={value}>{children}</ProjectsContext.Provider>
+  return (
+    <ProjectsThumbRevisionsContext.Provider value={thumbRevApi}>
+      <ProjectsContext.Provider value={value}>{children}</ProjectsContext.Provider>
+    </ProjectsThumbRevisionsContext.Provider>
+  )
+})
+
+export function ProjectsProvider(props: ProjectsProviderProps): React.ReactElement {
+  const { children, ...rest } = props
+  return (
+    <ProjectsTasksBridge>
+      <ProjectsSelectionBridge>
+        <ProjectsDataProvider {...rest}>{children}</ProjectsDataProvider>
+      </ProjectsSelectionBridge>
+    </ProjectsTasksBridge>
+  )
 }

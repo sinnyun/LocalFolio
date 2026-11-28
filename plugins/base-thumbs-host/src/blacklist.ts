@@ -1,128 +1,30 @@
-import path from 'node:path'
+import { MEDIA_FORMATS, normalizeMediaExtension } from '@folio/base-contract'
 
 /**
- * L0 built-in misc blacklist: pure text, config, source code, logs, temp files,
- * and system executables that should be marked `IGNORED` immediately and never
- * enter the `MISSING` backlog or trigger Eagle.
+ * L0 built-in misc blacklist：纯文本、配置、源码、日志、临时文件与系统可执行文件，
+ * 立即标记 `IGNORED`，不进 `MISSING` 积压、也不触发 Eagle。
+ *
+ * 名单来自 `@folio/base-contract` 的媒体格式注册表（`thumbEligible: false`），
+ * 不再单独维护——这也是项目库扫描器用的同一份数据。
  */
-export const DEFAULT_IGNORED_EXTS = [
-  '.txt',
-  '.md',
-  '.mdx',
-  '.rtf',
-  '.csv',
-  '.tsv',
-  '.json',
-  '.jsonc',
-  '.json5',
-  '.yaml',
-  '.yml',
-  '.toml',
-  '.xml',
-  '.ini',
-  '.cfg',
-  '.conf',
-  '.env',
-  '.properties',
-  '.db',
-  '.sqlite',
-  '.sqlite3',
-  '.wal',
-  '.shm',
-  '.log',
-  '.tmp',
-  '.temp',
-  '.bak',
-  '.swp',
-  '.swo',
-  '.part',
-  '.crdownload',
-  '.lnk',
-  '.url',
-  '.desktop',
-  '.exe',
-  '.dll',
-  '.sys',
-  '.drv',
-  '.ocx',
-  '.com',
-  '.msi',
-  '.msu',
-  '.bat',
-  '.cmd',
-  '.ps1',
-  '.psm1',
-  '.psd1',
-  '.vbs',
-  '.wsf',
-  '.sh',
-  '.bash',
-  '.zsh',
-  '.ts',
-  '.tsx',
-  '.mts',
-  '.cts',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.css',
-  '.scss',
-  '.sass',
-  '.less',
-  '.html',
-  '.htm',
-  '.xhtml',
-  '.map',
-  '.lock',
-  '.py',
-  '.pyc',
-  '.pyo',
-  '.rs',
-  '.go',
-  '.java',
-  '.class',
-  '.c',
-  '.h',
-  '.cpp',
-  '.hpp',
-  '.cc',
-  '.cs',
-  '.php',
-  '.rb',
-  '.lua',
-  '.sql',
-  '.gitignore',
-  '.gitattributes',
-  '.editorconfig',
-  '.npmrc',
-  '.nvmrc',
-  '.ds_store',
-] as const
+export const DEFAULT_IGNORED_EXTS: readonly string[] = MEDIA_FORMATS.filter(
+  format => !format.thumbEligible,
+).map(format => format.ext)
 
 export const DEFAULT_IGNORED_EXT_SET: ReadonlySet<string> = new Set(DEFAULT_IGNORED_EXTS)
 
 /**
- * Heavy design file extensions that may hang or OOM WIC / Shell when oversized.
- * Files matching these extensions above `HEAVY_DESIGN_AVOID_BYTES` are bypassed
- * by L1a/L1b and handed directly to L2 specialized providers.
+ * 重型设计文件扩展名：超大时 WIC / Shell 可能挂起或 OOM。
+ * 超过 `HEAVY_DESIGN_AVOID_BYTES` 的文件绕开 L1a/L1b，直接交给 L2 专项生成器。
  */
-export const HEAVY_DESIGN_EXT_SET: ReadonlySet<string> = new Set([
-  '.psd',
-  '.psb',
-  '.tif',
-  '.tiff',
-])
+export const HEAVY_DESIGN_EXT_SET: ReadonlySet<string> = new Set(
+  MEDIA_FORMATS.filter(format => format.heavy === true).map(format => format.ext),
+)
 
 export const HEAVY_DESIGN_AVOID_BYTES = 200 * 1024 * 1024 // 200 MB
 
 export function normalizeExt(filePathOrExt: string): string {
-  const trimmed = filePathOrExt.trim()
-  if (!trimmed) return ''
-  if (trimmed.startsWith('.') && !trimmed.includes('/') && !trimmed.includes('\\')) {
-    return trimmed.toLowerCase()
-  }
-  return path.extname(trimmed).toLowerCase()
+  return normalizeMediaExtension(filePathOrExt)
 }
 
 export function isIgnoredThumbExt(

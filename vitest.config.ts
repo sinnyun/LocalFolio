@@ -4,6 +4,19 @@ import { defineConfig } from 'vitest/config'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 
+const setupFiles = ['plugins/base-shell-ui/src/__tests__/react18-setup.ts']
+
+/**
+ * 测试分成两个 project，原因是两类的成本结构完全不同：
+ *
+ * - `server`：Host / 契约 / 纯逻辑测试，node 环境，几乎不吃渲染栈，可以高并发。
+ * - `ui`：`.test.tsx` 全部声明 `@vitest-environment happy-dom`，每个文件要拉起重 React + Radix
+ *   模块图（单文件启动约 2s）。按 CPU 核数一起铺开时会在 Windows 上互相争抢，
+ *   把 1s 级的界面测试顶到 5s 默认超时，出现与代码无关的假失败。
+ *
+ * 拆开后后端测试能用满核数，界面测试限并发 + 放宽超时，总耗时和稳定性同时改善。
+ * 注意：不要关 isolate —— 界面测试依赖每个文件重置的模块状态（HMR 单例测试尤其如此）。
+ */
 export default defineConfig({
   resolve: {
     alias: {
@@ -25,14 +38,38 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   test: {
-    include: ['libs/*/src/**/*.test.{ts,tsx}', 'plugins/*/src/**/*.test.{ts,tsx}'],
-    setupFiles: ['plugins/base-shell-ui/src/__tests__/react18-setup.ts'],
-    environment: 'node',
     globals: false,
-    server: {
-      deps: {
-        inline: [/zustand/, /react-resizable-panels/, /@radix-ui/, /lucide-react/],
+    projects: [
+      {
+        test: {
+          name: 'server',
+          include: ['libs/*/src/**/*.test.ts', 'plugins/*/src/**/*.test.ts'],
+          environment: 'node',
+          setupFiles,
+          maxWorkers: 10,
+          testTimeout: 10_000,
+          server: {
+            deps: {
+              inline: [/zustand/, /react-resizable-panels/, /@radix-ui/, /lucide-react/],
+            },
+          },
+        },
       },
-    },
+      {
+        test: {
+          name: 'ui',
+          include: ['libs/*/src/**/*.test.tsx', 'plugins/*/src/**/*.test.tsx'],
+          environment: 'happy-dom',
+          setupFiles,
+          maxWorkers: 10,
+          testTimeout: 15_000,
+          server: {
+            deps: {
+              inline: [/zustand/, /react-resizable-panels/, /@radix-ui/, /lucide-react/],
+            },
+          },
+        },
+      },
+    ],
   },
 })

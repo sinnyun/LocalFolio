@@ -12,7 +12,7 @@
 | `aspect.ts` | `readCachedAspectRatio`、`writeCachedAspectRatio`、`normalizeAspectRatio` | 缩略图真实宽高比的进程内缓存，瀑布/等高布局在图片解码后只重排一次 |
 | `CollectionToolbar.tsx` | `<CollectionToolbar />`、`COLLECTION_VIEW_OPTIONS`、`COLLECTION_GROUP_OPTIONS` | 统一工具栏：关键词筛选、类型筛选、分组方式、排序 + 升降序、卡片尺寸滑杆、四视图切换；`leading` / `actions` / `extraFilters` 插槽承载各工作区的独有控件 |
 | `CollectionBrowser.tsx` | `<CollectionBrowser />` | 工具栏 + 四视图主体 + 吸顶/可折叠分组头 + 虚拟滚动 + 加载/空态插槽；卡片内容由 `renderItem` 决定 |
-| `filter-sort.ts` | `compareNaturalName`、`filterItems`、`sortByNaturalName`、`filterAndSortItems`、`filterAndSortGroups` | 自然文件名排序与泛型集合/分组筛选排序辅助函数 |
+| `filter-sort.ts` | `compareNaturalName`、`filterItems`、`sortByNaturalName`、`filterAndSortItems`、`filterAndSortGroups` | 自然文件名排序；关键词过滤支持完整查询表达式（见下节） |
 | `GroupedVirtualGrid.tsx` | `<GroupedVirtualGrid />` | 吸顶分组头、可折叠分组标题栏（支持自定义标题与右侧操作按钮）、虚拟化网格行、加载骨架屏与空状态插槽 |
 | `CollectionLightbox.tsx` | `useLightboxState`、`<CollectionLightbox />`、`LightboxState` | 统一受控灯箱状态机与中文本地化 `<Lightbox>` 包装 |
 | `LocalFilePickerDialog.tsx` | `<LocalFilePickerDialog />` | 通用本地文件/目录选择弹窗（`single-file` / `multi-file` / `folder`），通过回调注入根目录、目录列举与缩略图地址 |
@@ -55,6 +55,29 @@
   }}
 />
 ```
+
+## 关键词过滤与查询表达式
+
+`filterItems` 的 `query` 现在接受完整查询表达式，语法与匹配实现都在 `@folio/base-contract` 的 `query.ts`，三个入口（工具栏、Host 动作、将来的 Agent 调用）共用同一份解析器：
+
+| 写法 | 含义 |
+|---|---|
+| 空格 | AND |
+| `\|` | OR |
+| 前缀 `-` | NOT（作用于一个词项或一对括号） |
+| `"..."` | 引号短语，支持 `\"` 与 `\\` |
+| `( ... )` | 分组 |
+| `字段:值` | 指定字段的包含匹配（`name:` `tag:` `desc:` `source:` `author:` `path:` `meta:`） |
+| `字段=值` | 完整匹配，仅标签允许 |
+
+实现要点：
+
+- **解析一次、逐项匹配**：解析结果按查询字符串缓存（最多 16 条），批量渲染不会重复走词法分析；匹配仍是纯字符串比较，不额外占线程。
+- **向后兼容**：单个裸词项的表达式与原「子串包含」结果完全一致，现有调用点不改也照样工作。
+- **语法错误不清空列表**：解析失败时按「整串字面量」过滤，既不静默改变用户意图，也不会把画布刷成空白。需要定位错误时用 `tryParseQueryExpression` 拿 `QuerySyntaxError.position`。
+- **多字段搜索**：默认只搜文件名（旧语义）；调用方提供了 `getFields(item)` 时才按字段搜索，例如文件浏览器可传 `{ filename, tags, folder_path }`。
+
+解析预算沿用契约层默认值：512 字符、32 个词项、8 层括号，超出即报错而不是让长输入拖垮布局。
 
 ## 接入方式
 

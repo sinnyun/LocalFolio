@@ -12,19 +12,19 @@ import {
   FolioInput,
   cn,
 } from '@folio/base-ui-kit/client'
-import { useFiles } from '../context.js'
+import { useFilesActions, useFilesDialogs, useFilesTags } from '../context.js'
 import { TAG_COLOR_PALETTE } from '../format.js'
 
 export function TagManagerDialog(): React.ReactElement {
+  const { tags, tagCounts } = useFilesTags()
+  const { tagManagerOpen } = useFilesDialogs()
   const {
-    metadata,
-    tagManagerOpen,
     setTagManagerOpen,
     createTag,
     updateTag,
     deleteTag,
     openTagViewActivePane,
-  } = useFiles()
+  } = useFilesActions()
 
   const [newName, setNewName] = React.useState('')
   const [newColor, setNewColor] = React.useState<string>(TAG_COLOR_PALETTE[0])
@@ -38,11 +38,11 @@ export function TagManagerDialog(): React.ReactElement {
 
   const visibleTags = React.useMemo(() => {
     const q = filterQuery.trim().toLowerCase()
-    if (!q) return metadata.tags
-    return metadata.tags.filter(
+    if (!q) return tags
+    return tags.filter(
       t => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q),
     )
-  }, [metadata.tags, filterQuery])
+  }, [tags, filterQuery])
 
   const handleCreate = async (ev: React.FormEvent): Promise<void> => {
     ev.preventDefault()
@@ -141,7 +141,7 @@ export function TagManagerDialog(): React.ReactElement {
               </div>
             ) : (
               visibleTags.map(tag => {
-                const count = metadata.tagCounts[tag.id] ?? 0
+                const count = tagCounts[tag.id] ?? 0
                 const isEditing = editingId === tag.id
 
                 if (isEditing) {

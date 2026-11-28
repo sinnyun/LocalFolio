@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FolioNativeService, NativeImageProxyResult, TaskSnapshot } from '@folio/base-contract'
+import { executeActionWithConfirmation } from '@folio/base-contract'
 import { createFolioFsService } from '../../../base-fs-host/src/host.js'
 import { createFolioRuntimeService } from '../../../base-runtime-host/src/host.js'
 import { createFolioStorageService } from '../../../base-storage-host/src/host.js'
@@ -13,7 +14,7 @@ import type {
   LibraryIndex,
   ProjectCheckResult,
   ProjectDetailResult,
-} from '../../../workspace-projects-host/src/types.js'
+} from '@folio/base-contract'
 import { resolveArchiveReadFileName, type ArchiveCliRunner } from '../archive-service.js'
 import { isZpaqfranzVersionAtLeast, pickBestWindowsAsset } from '../archive-tool.js'
 import { registerFeatureArchiveHost } from '../host.js'
@@ -384,7 +385,8 @@ describe('@folio/feature-archive-host', () => {
     expect(checkAfterExtractAll.hasChanges).toBe(false)
     expect(checkAfterExtractAll.extractedUnmodified).toBe(3)
 
-    const cleanAllRes = await runtime.executeAction<{ removedCount: number }>(
+    const cleanAllRes = await executeActionWithConfirmation<{ removedCount: number }>(
+      runtime,
       'archive.project.cleanExtracted',
       { projectId: project.id },
     )
@@ -614,10 +616,10 @@ describe('@folio/feature-archive-host', () => {
     expect(inspect1.addedFiles).toEqual([])
 
     // 3. One-click clean removes unmodified extracted file AND prunes empty renders/ dir
-    const cleanRes = await runtime.executeAction<{
+    const cleanRes = await executeActionWithConfirmation<{
       removedCount: number
       removedRelPaths: string[]
-    }>('archive.project.cleanExtracted', { projectId: project.id })
+    }>(runtime, 'archive.project.cleanExtracted', { projectId: project.id })
     expect(cleanRes.removedCount).toBe(1)
     await expect(fsp.stat(path.join(projDir, 'renders', 'hero.jpg'))).rejects.toThrow()
     await expect(fsp.stat(path.join(projDir, 'renders'))).rejects.toThrow()
@@ -640,10 +642,10 @@ describe('@folio/feature-archive-host', () => {
     expect(checkDelta.extractedUnmodified).toBe(0)
 
     // cleanExtracted refuses to delete modified notes.txt
-    const cleanSafeRes = await runtime.executeAction<{
+    const cleanSafeRes = await executeActionWithConfirmation<{
       removedCount: number
       skippedModifiedCount: number
-    }>('archive.project.cleanExtracted', { projectId: project.id })
+    }>(runtime, 'archive.project.cleanExtracted', { projectId: project.id })
     expect(cleanSafeRes.removedCount).toBe(0)
     expect(cleanSafeRes.skippedModifiedCount).toBe(1)
     await expect(fsp.stat(path.join(projDir, 'notes.txt'))).resolves.toBeTruthy()

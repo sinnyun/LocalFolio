@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useVirtualGroupedGrid } from '@folio/base-collection-ui/client'
-import type { FrameViewProps } from '@folio/base-contract'
+import type { FrameViewProps, ProjectsUiExtension } from '@folio/base-contract'
 import {
   Check,
   CheckSquare,
@@ -53,12 +53,154 @@ const OVERVIEW_GROUP: readonly OverviewGroup[] = []
 const NO_COLLAPSED: ReadonlySet<string> = new Set()
 const noHeader = (): boolean => false
 
+interface ProjectOverviewCardProps {
+  readonly project: ProjectSummary
+  readonly isChecked: boolean
+  readonly batchMode: boolean
+  readonly showLibraryLabel: boolean
+  readonly libraryName: string
+  readonly overviewCardZoom: CardZoom
+  readonly thumbClass: string
+  readonly extensions: readonly ProjectsUiExtension[]
+  readonly onCardClick: (project: ProjectSummary) => void
+  readonly onContextMenu: (project: ProjectSummary, clientX: number, clientY: number) => void
+}
+
+const ProjectOverviewCard = React.memo(function ProjectOverviewCard({
+  project,
+  isChecked,
+  batchMode,
+  showLibraryLabel,
+  libraryName,
+  overviewCardZoom,
+  thumbClass,
+  extensions,
+  onCardClick,
+  onContextMenu,
+}: ProjectOverviewCardProps): React.ReactElement {
+  const coverSrc = project.coverRelPath
+    ? buildProjectCoverUrl(project.id, project.coverThumbKey)
+    : null
+  return (
+    <button
+      type="button"
+      data-lf-project-card={project.id}
+      title={project.path}
+      onClick={() => onCardClick(project)}
+      onContextMenu={e => {
+        e.preventDefault()
+        onContextMenu(project, e.clientX, e.clientY)
+      }}
+      className={cn(
+        'group flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors',
+        batchMode && isChecked
+          ? 'border-primary bg-primary/5 ring-1 ring-primary/40'
+          : 'border-border hover:border-primary/40',
+      )}
+    >
+      <div className={cn('relative w-full shrink-0 overflow-hidden bg-muted/30', thumbClass)}>
+        <LazyThumbImage
+          src={coverSrc}
+          alt={project.name}
+          category="folder"
+          className="h-full w-full rounded-none"
+        />
+        {batchMode ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'absolute left-2 top-2 flex h-4 w-4 items-center justify-center rounded border bg-background/90',
+              isChecked
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border text-transparent',
+            )}
+          >
+            <Check size={11} />
+          </span>
+        ) : null}
+        <div className="absolute right-2 top-2 flex items-center gap-1">
+          {project.hasChanges ? (
+            <span
+              title="检测到目录文件变更"
+              className="h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background/80"
+            />
+          ) : null}
+          {project.missing ? (
+            <Badge variant="destructive" className="px-1 py-0 text-[9px]">
+              缺失
+            </Badge>
+          ) : null}
+        </div>
+        {showLibraryLabel ? (
+          <span className="absolute bottom-2 left-2 max-w-[calc(100%_-_1rem)] truncate rounded bg-background/85 px-1.5 py-0.5 text-[10px] text-muted-foreground backdrop-blur-sm">
+            {libraryName}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-1 p-2.5">
+        <div className="flex min-w-0 items-center gap-1">
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-xs font-medium',
+              overviewCardZoom === 'sm' ? 'line-clamp-1' : 'line-clamp-2',
+            )}
+          >
+            {project.name}
+          </span>
+          {project.aiExtractedAt ? (
+            <Sparkles size={11} className="shrink-0 text-sky-500" aria-label="已 AI 提取" />
+          ) : null}
+          {extensions.map(ext => (
+            <React.Fragment key={ext.id}>
+              {ext.renderProjectBadges?.(project, 'sidebar')}
+            </React.Fragment>
+          ))}
+        </div>
+
+        {overviewCardZoom !== 'sm' ? (
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+            {project.projectType ? (
+              <span className="shrink-0 truncate rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                {project.projectType}
+              </span>
+            ) : null}
+            {project.tags.slice(0, 2).map(tag => (
+              <span key={tag} className="min-w-0 truncate text-[10px] text-muted-foreground">
+                #{tag}
+              </span>
+            ))}
+            {project.tags.length > 2 ? (
+              <span className="shrink-0 text-[10px] text-muted-foreground">
+                +{project.tags.length - 2}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {overviewCardZoom !== 'sm' ? (
+          <p className="line-clamp-2 min-h-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
+            {project.summary || '暂无摘要'}
+          </p>
+        ) : (
+          <div className="flex-1" />
+        )}
+
+        <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground tabular-nums">
+          <span>{project.fileCount} 项</span>
+          <span>{formatBytes(project.totalBytes)}</span>
+        </div>
+      </div>
+    </button>
+  )
+})
+
 /**
  * Library overview: every project in the current scope rendered as a card.
  * Clicking a card opens the project (the frame then swaps the left sidebar to
  * that library's project list and the center to the grouped file grid).
  */
-export function ProjectsOverview(_props: FrameViewProps): React.ReactElement {
+export const ProjectsOverview = React.memo(function ProjectsOverview(_props: FrameViewProps): React.ReactElement {
   const {
     indexLoading,
     libraries,
@@ -137,13 +279,16 @@ export function ProjectsOverview(_props: FrameViewProps): React.ReactElement {
     ? `${libraries.length} 个项目库 · 点击卡片进入项目`
     : activeLibrary?.rootPath ?? ''
 
-  const handleCardClick = (project: ProjectSummary): void => {
-    if (batchMode) {
-      toggleProjectChecked(project.id)
-      return
-    }
-    openProject(project.id)
-  }
+  const handleCardClick = React.useCallback(
+    (project: ProjectSummary): void => {
+      if (batchMode) {
+        toggleProjectChecked(project.id)
+        return
+      }
+      openProject(project.id)
+    },
+    [batchMode, toggleProjectChecked, openProject],
+  )
 
   if (libraries.length === 0) {
     return (
@@ -381,137 +526,21 @@ export function ProjectsOverview(_props: FrameViewProps): React.ReactElement {
                       paddingTop: '8px',
                     }}
                   >
-                  {row.items.map(project => {
-                    const isChecked = selectedProjectIds.has(project.id)
-                    const coverSrc = project.coverRelPath
-                      ? buildProjectCoverUrl(project.id, project.coverThumbKey)
-                      : null
-                    return (
-                      <button
-                        key={project.id}
-                        type="button"
-                        data-lf-project-card={project.id}
-                        title={project.path}
-                        onClick={() => handleCardClick(project)}
-                        onContextMenu={e => {
-                          e.preventDefault()
-                          openProjectContextMenu(project, e.clientX, e.clientY)
-                        }}
-                        className={cn(
-                          'group flex h-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors',
-                          batchMode && isChecked
-                            ? 'border-primary bg-primary/5 ring-1 ring-primary/40'
-                            : 'border-border hover:border-primary/40',
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            'relative w-full shrink-0 overflow-hidden bg-muted/30',
-                            zoomCfg.thumbClass,
-                          )}
-                        >
-                          <LazyThumbImage
-                            src={coverSrc}
-                            alt={project.name}
-                            category="folder"
-                            className="h-full w-full rounded-none"
-                          />
-                          {batchMode ? (
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                'absolute left-2 top-2 flex h-4 w-4 items-center justify-center rounded border bg-background/90',
-                                isChecked
-                                  ? 'border-primary bg-primary text-primary-foreground'
-                                  : 'border-border text-transparent',
-                              )}
-                            >
-                              <Check size={11} />
-                            </span>
-                          ) : null}
-                          <div className="absolute right-2 top-2 flex items-center gap-1">
-                            {project.hasChanges ? (
-                              <span
-                                title="检测到目录文件变更"
-                                className="h-2 w-2 rounded-full bg-amber-500 ring-2 ring-background/80"
-                              />
-                            ) : null}
-                            {project.missing ? (
-                              <Badge variant="destructive" className="px-1 py-0 text-[9px]">
-                                缺失
-                              </Badge>
-                            ) : null}
-                          </div>
-                          {overviewShowAll ? (
-                            <span className="absolute bottom-2 left-2 max-w-[calc(100%_-_1rem)] truncate rounded bg-background/85 px-1.5 py-0.5 text-[10px] text-muted-foreground backdrop-blur-sm">
-                              {libraryNames.get(project.libraryId) ?? '项目库'}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="flex min-h-0 flex-1 flex-col gap-1 p-2.5">
-                          <div className="flex min-w-0 items-center gap-1">
-                            <span
-                              className={cn(
-                                'min-w-0 flex-1 truncate text-xs font-medium',
-                                overviewCardZoom === 'sm' ? 'line-clamp-1' : 'line-clamp-2',
-                              )}
-                            >
-                              {project.name}
-                            </span>
-                            {project.aiExtractedAt ? (
-                              <Sparkles
-                                size={11}
-                                className="shrink-0 text-sky-500"
-                                aria-label="已 AI 提取"
-                              />
-                            ) : null}
-                            {extensions.map(ext => (
-                              <React.Fragment key={ext.id}>
-                                {ext.renderProjectBadges?.(project, 'sidebar')}
-                              </React.Fragment>
-                            ))}
-                          </div>
-
-                          {overviewCardZoom !== 'sm' ? (
-                            <div className="flex min-w-0 items-center gap-1 overflow-hidden">
-                              {project.projectType ? (
-                                <span className="shrink-0 truncate rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                                  {project.projectType}
-                                </span>
-                              ) : null}
-                              {project.tags.slice(0, 2).map(tag => (
-                                <span
-                                  key={tag}
-                                  className="min-w-0 truncate text-[10px] text-muted-foreground"
-                                >
-                                  #{tag}
-                                </span>
-                              ))}
-                              {project.tags.length > 2 ? (
-                                <span className="shrink-0 text-[10px] text-muted-foreground">
-                                  +{project.tags.length - 2}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : null}
-
-                          {overviewCardZoom !== 'sm' ? (
-                            <p className="line-clamp-2 min-h-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
-                              {project.summary || '暂无摘要'}
-                            </p>
-                          ) : (
-                            <div className="flex-1" />
-                          )}
-
-                          <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground tabular-nums">
-                            <span>{project.fileCount} 项</span>
-                            <span>{formatBytes(project.totalBytes)}</span>
-                          </div>
-                        </div>
-                      </button>
-                    )
-                  })}
+                  {row.items.map(project => (
+                    <ProjectOverviewCard
+                      key={project.id}
+                      project={project}
+                      isChecked={selectedProjectIds.has(project.id)}
+                      batchMode={batchMode}
+                      showLibraryLabel={overviewShowAll}
+                      libraryName={libraryNames.get(project.libraryId) ?? '项目库'}
+                      overviewCardZoom={overviewCardZoom}
+                      thumbClass={zoomCfg.thumbClass}
+                      extensions={extensions}
+                      onCardClick={handleCardClick}
+                      onContextMenu={openProjectContextMenu}
+                    />
+                  ))}
                   </div>
                 ),
               )}
@@ -529,4 +558,4 @@ export function ProjectsOverview(_props: FrameViewProps): React.ReactElement {
       ) : null}
     </div>
   )
-}
+})

@@ -135,7 +135,7 @@ function withFiles(
     ...group,
     fileCount: files.length,
     totalBytes: files.reduce((acc, file) => acc + file.size, 0),
-    files,
+    files: [...files],
   }
 }
 

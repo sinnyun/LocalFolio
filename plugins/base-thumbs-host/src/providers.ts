@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { FolioNativeService, ThumbGenerateRequest, ThumbGeneratorProvider } from '@folio/base-contract'
+import { extensionsForThumbGenerator } from '@folio/base-contract'
 import { HEAVY_DESIGN_AVOID_BYTES, shouldAvoidHeavyInFastLayer } from './blacklist.js'
 import { readPsdEmbeddedJpeg } from './psd-preview.js'
 import type { ThumbToolRegistry } from './tools.js'
@@ -13,71 +14,15 @@ const execFileAsync = promisify(execFile)
 
 const MAX_SVG_BYTES = 2 * 1024 * 1024
 
-export const WIC_IMAGE_EXTS = [
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.jfif',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.ico',
-  '.avif',
-  '.tif',
-  '.tiff',
-  '.heic',
-  '.heif',
-] as const
+// 四份扩展名数组由 `@folio/base-contract` 的媒体格式注册表派生：
+// 新增格式只改注册表，缩略图引擎、项目库扫描与状态面板同时生效。
+export const WIC_IMAGE_EXTS: readonly string[] = extensionsForThumbGenerator('wic')
 
-export const SHELL_MEDIA_EXTS = [
-  '.psd',
-  '.psb',
-  '.ai',
-  '.eps',
-  '.cdr',
-  '.blend',
-  '.max',
-  '.c4d',
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.mov',
-  '.mkv',
-  '.avi',
-  '.wmv',
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.xls',
-  '.xlsx',
-  '.ppt',
-  '.pptx',
-] as const
+export const SHELL_MEDIA_EXTS: readonly string[] = extensionsForThumbGenerator('shell')
 
-export const MAGICK_DESIGN_EXTS = [
-  '.psd',
-  '.psb',
-  '.tif',
-  '.tiff',
-  '.ai',
-  '.eps',
-  '.pdf',
-] as const
+export const MAGICK_DESIGN_EXTS: readonly string[] = extensionsForThumbGenerator('magick')
 
-export const FFMPEG_VIDEO_EXTS = [
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.mov',
-  '.mkv',
-  '.avi',
-  '.wmv',
-  '.flv',
-  '.mxf',
-  '.ts',
-  '.mts',
-  '.m2ts',
-] as const
+export const FFMPEG_VIDEO_EXTS: readonly string[] = extensionsForThumbGenerator('ffmpeg')
 
 export interface BuiltinThumbProvidersOptions {
   readonly native: FolioNativeService

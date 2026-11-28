@@ -138,6 +138,7 @@ export function registerWorkspaceCanvasHost(
         id: 'canvas.boards.delete',
         title: '删除画板',
         tier: 'delete',
+        risk: 'critical',
         input: z.object({
           id: z.string().min(1),
         }),

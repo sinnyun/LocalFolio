@@ -14,7 +14,7 @@ import {
 import { normalizeBrowsePath } from './classify.js'
 import { listDrives, listQuickFolders } from './drives.js'
 import { createDefaultFavoritesState, createFavoritesManager } from './favorites.js'
-import { inspectFile, listDirectory, listTreeChildren } from './fs-ops.js'
+import { inspectFile, listDirectory, listTreeChildren, statEntries } from './fs-ops.js'
 import {
   createDownloadRouteHandler,
   createMediaRouteHandler,
@@ -22,6 +22,7 @@ import {
 } from './media-route.js'
 import { createMetadataManager } from './metadata.js'
 import { FavoritesStateSchema, FilesPrefsSchema, MetadataStateSchema } from './types.js'
+import { createFilesDirectoryWatcher } from './watcher.js'
 import { createWindowsShellThumbProvider, type ShellThumbProvider } from './win-thumb.js'
 
 export interface RegisterWorkspaceFilesHostOptions {
@@ -57,6 +58,9 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
 
   const favorites = createFavoritesManager(favoritesStore)
   const metadata = createMetadataManager(metadataStore)
+  const dirWatcher = createFilesDirectoryWatcher(payload => {
+    runtime.events.emitEvent('files:changed', payload)
+  })
 
   const disposers = [
     runtime.registerAction(
@@ -123,6 +127,35 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
           path: z.string().min(1),
         }),
         run: async input => inspectFile(input.path),
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
+        id: 'files.entries.stat',
+        title: '按路径批量刷新指定文件或目录条目',
+        tier: 'read',
+        input: z.object({
+          paths: z.array(z.string().min(1)).max(200),
+        }),
+        run: async input => ({
+          entries: await statEntries(input.paths),
+        }),
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
+        id: 'files.watch.set',
+        title: '设置当前需要增量监听的浏览目录',
+        tier: 'modify',
+        input: z.object({
+          paths: z.array(z.string().min(1)).max(8),
+        }),
+        run: async input => {
+          await dirWatcher.setWatchedDirs(input.paths)
+          return { watchedCount: input.paths.length }
+        },
       }),
     ),
 
@@ -430,6 +463,7 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
   ]
 
   return () => {
+    dirWatcher.dispose()
     for (const dispose of disposers.reverse()) dispose()
     if (ownsThumbProvider && thumbProvider) {
       thumbProvider.dispose()

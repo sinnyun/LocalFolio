@@ -23,7 +23,7 @@ import type {
   ProjectFileEntry,
   ProjectFolderGroup,
   ProjectManifest,
-} from './types.js'
+} from '@folio/base-contract'
 
 const MAX_SCAN_DEPTH = 12
 const MAX_SCAN_FILES = 50_000
@@ -611,6 +611,7 @@ export async function scanProjectDirectory(
     tags: existingManifest?.tags ?? [],
     aiExtractedAt: existingManifest?.aiExtractedAt ?? null,
     aiLastTrace: existingManifest?.aiLastTrace ?? null,
+    ...(existingManifest?.layers ? { layers: existingManifest.layers } : {}),
     archive: existingManifest?.archive ?? null,
     stats,
     fingerprintDigest,

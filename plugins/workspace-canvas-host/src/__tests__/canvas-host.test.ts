@@ -31,6 +31,7 @@ import type {
   LinkCheckEntry,
   LinkedImageInspectResult,
 } from '../types.js'
+import { executeActionWithConfirmation } from '@folio/base-contract'
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAD0lEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
@@ -133,7 +134,8 @@ describe('@folio/workspace-canvas-host', () => {
     })
     expect(loaded.id).toBe(created.board.id)
 
-    const removed = await runtime.executeAction<{ deletedId: string; boards: BoardMeta[] }>(
+    const removed = await executeActionWithConfirmation<{ deletedId: string; boards: BoardMeta[] }>(
+      runtime,
       'canvas.boards.delete',
       { id: duplicated.board.id },
     )

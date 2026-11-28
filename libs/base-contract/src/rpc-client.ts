@@ -1,8 +1,25 @@
 import * as React from 'react'
-import type { FolioErrorPayload, InvalidateEvent, RuntimeTopicEvent } from './action.js'
+import type {
+  ActionConfirmation,
+  ConfirmationRequiredDetails,
+  FolioErrorPayload,
+  InvalidateEvent,
+  RuntimeTopicEvent,
+} from './action.js'
 
 const INVALIDATE_EVENT_NAME = 'folio:invalidate'
 const TOPIC_EVENT_NAME = 'folio:topic'
+
+/**
+ * 危险动作确认所需的请求头。必须与 `@folio/base-runtime-host` 的 `CONFIRM_HEADERS` 保持一致；
+ * 单列在此是因为客户端不 import Host 侧模块。
+ */
+export const FOLIO_CONFIRM_HEADERS = {
+  idempotencyKey: 'x-folio-idempotency-key',
+  challengeId: 'x-folio-challenge-id',
+  planHash: 'x-folio-plan-hash',
+  acknowledged: 'x-folio-acknowledged',
+} as const
 
 export class RpcError extends Error {
   readonly code: string
@@ -28,6 +45,30 @@ export interface RpcCallOptions {
   readonly signal?: AbortSignal
   readonly baseUrl?: string
   readonly prefix?: string
+  /** 幂等键：危险动作必填，普通动作用它换取「同键只执行一次」。 */
+  readonly idempotencyKey?: string
+  readonly confirmation?: ActionConfirmation
+}
+
+function buildRpcHeaders(options: RpcCallOptions): Record<string, string> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (options.idempotencyKey) {
+    headers[FOLIO_CONFIRM_HEADERS.idempotencyKey] = options.idempotencyKey
+  }
+  if (options.confirmation) {
+    headers[FOLIO_CONFIRM_HEADERS.challengeId] = options.confirmation.challengeId
+    headers[FOLIO_CONFIRM_HEADERS.planHash] = options.confirmation.planHash
+    headers[FOLIO_CONFIRM_HEADERS.acknowledged] = options.confirmation.acknowledged
+      ? 'true'
+      : 'false'
+  }
+  return headers
+}
+
+function randomKey(): string {
+  const cryptoApi = globalThis.crypto as { randomUUID?: () => string } | undefined
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID()
+  return `lf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
 export async function rpcCall<TOutput = unknown, TInput = Record<string, unknown>>(
@@ -40,7 +81,7 @@ export async function rpcCall<TOutput = unknown, TInput = Record<string, unknown
   const url = `${baseUrl}${prefix}/rpc/${encodeURIComponent(actionId)}`
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: buildRpcHeaders(options),
     credentials: 'same-origin',
     body: JSON.stringify(input ?? {}),
     signal: options.signal,
@@ -66,6 +107,51 @@ export async function rpcCall<TOutput = unknown, TInput = Record<string, unknown
   return payload.data as TOutput
 }
 
+export function isConfirmationRequired(
+  error: unknown,
+): error is RpcError & { details: ConfirmationRequiredDetails } {
+  // 用结构判断而不是 instanceof：base-contract 按插件各自打包，
+  // HMR 换模块实例后 instanceof 会失效，但 code 与 details 仍然可靠。
+  if (!error || typeof error !== 'object') return false
+  const cast = error as { code?: unknown; details?: unknown }
+  if (cast.code !== 'confirmation_required') return false
+  const details = cast.details as ConfirmationRequiredDetails | undefined
+  return Boolean(details?.challengeId && details?.planHash)
+}
+
+/**
+ * 两步执行一个危险动作。
+ *
+ * 适用于「用户已经在界面上确认过」的调用点：这里替用户完成协议的第二步，
+ * 而不是替用户做决定——调用方必须先拿到人的确认手势再调它。
+ * 程序化/Agent 调用应当自己走两步，以便把风险说明呈现给人。
+ */
+export async function rpcCallWithConfirmation<
+  TOutput = unknown,
+  TInput = Record<string, unknown>,
+>(
+  actionId: string,
+  input?: TInput,
+  options: RpcCallOptions = {},
+): Promise<TOutput> {
+  const idempotencyKey = options.idempotencyKey ?? randomKey()
+  try {
+    return await rpcCall<TOutput, TInput>(actionId, input, { ...options, idempotencyKey })
+  } catch (error) {
+    if (!isConfirmationRequired(error)) throw error
+    const details = error.details
+    return rpcCall<TOutput, TInput>(actionId, input, {
+      ...options,
+      idempotencyKey: details.idempotencyKey || idempotencyKey,
+      confirmation: {
+        challengeId: details.challengeId,
+        planHash: details.planHash,
+        acknowledged: true,
+      },
+    })
+  }
+}
+
 export function actionScopeOf(actionId: string): string {
   const dot = actionId.indexOf('.')
   return dot > 0 ? actionId.slice(0, dot) : actionId
@@ -81,10 +167,16 @@ export function dispatchFolioTopic(event: RuntimeTopicEvent): void {
   window.dispatchEvent(new CustomEvent<RuntimeTopicEvent>(TOPIC_EVENT_NAME, { detail: event }))
 }
 
-export interface UseActionQueryOptions {
+export interface UseActionQueryOptions<TOutput = unknown> {
   readonly enabled?: boolean
   readonly baseUrl?: string
   readonly prefix?: string
+  /** Whether `folio:invalidate` automatically triggers a full refetch. Defaults to `true`. */
+  readonly autoInvalidate?: boolean
+  /** Optional predicate to filter matching `folio:invalidate` events. */
+  readonly shouldInvalidate?: (event: InvalidateEvent) => boolean
+  /** Optional merge hook to preserve unchanged object references across refetches. */
+  readonly mergeData?: (prev: TOutput | undefined, next: TOutput) => TOutput
 }
 
 export interface UseActionQueryResult<TOutput> {
@@ -92,6 +184,7 @@ export interface UseActionQueryResult<TOutput> {
   readonly error: RpcError | null
   readonly isLoading: boolean
   readonly refetch: () => Promise<void>
+  readonly setData: React.Dispatch<React.SetStateAction<TOutput | undefined>>
 }
 
 /**
@@ -101,9 +194,16 @@ export interface UseActionQueryResult<TOutput> {
 export function useActionQuery<TOutput = unknown, TInput = Record<string, unknown>>(
   actionId: string,
   input?: TInput,
-  options: UseActionQueryOptions = {},
+  options: UseActionQueryOptions<TOutput> = {},
 ): UseActionQueryResult<TOutput> {
-  const { enabled = true, baseUrl, prefix } = options
+  const {
+    enabled = true,
+    baseUrl,
+    prefix,
+    autoInvalidate = true,
+    shouldInvalidate,
+    mergeData,
+  } = options
   const inputKey = JSON.stringify(input ?? {})
   const [data, setData] = React.useState<TOutput | undefined>(undefined)
   const [error, setError] = React.useState<RpcError | null>(null)
@@ -112,11 +212,17 @@ export function useActionQuery<TOutput = unknown, TInput = Record<string, unknow
 
   const inputRef = React.useRef(input)
   inputRef.current = input
+  const hasDataRef = React.useRef(false)
+  hasDataRef.current = data !== undefined
+  const shouldInvalidateRef = React.useRef(shouldInvalidate)
+  shouldInvalidateRef.current = shouldInvalidate
+  const mergeDataRef = React.useRef(mergeData)
+  mergeDataRef.current = mergeData
 
   const fetchOnce = React.useCallback(
     async (signal?: AbortSignal) => {
       if (!enabled) return
-      setIsLoading(prev => (data === undefined ? true : prev))
+      if (!hasDataRef.current) setIsLoading(true)
       try {
         const res = await rpcCall<TOutput, TInput>(actionId, inputRef.current, {
           signal,
@@ -124,7 +230,7 @@ export function useActionQuery<TOutput = unknown, TInput = Record<string, unknow
           prefix,
         })
         if (!signal?.aborted) {
-          setData(res)
+          setData(prev => (mergeDataRef.current ? mergeDataRef.current(prev, res) : res))
           setError(null)
         }
       } catch (err) {
@@ -155,12 +261,15 @@ export function useActionQuery<TOutput = unknown, TInput = Record<string, unknow
   }, [fetchOnce, enabled, tick])
 
   React.useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return undefined
+    if (!enabled || !autoInvalidate || typeof window === 'undefined') return undefined
     const scope = actionScopeOf(actionId)
     const onInvalidate = (ev: Event): void => {
       const detail = (ev as CustomEvent<InvalidateEvent>).detail
       if (!detail) return
-      if (detail.scope === '*' || detail.scope === 'all' || detail.scope === scope) {
+      const matched = shouldInvalidateRef.current
+        ? shouldInvalidateRef.current(detail)
+        : detail.scope === '*' || detail.scope === 'all' || detail.scope === scope
+      if (matched) {
         setTick(t => t + 1)
       }
     }
@@ -168,13 +277,16 @@ export function useActionQuery<TOutput = unknown, TInput = Record<string, unknow
     return () => {
       window.removeEventListener(INVALIDATE_EVENT_NAME, onInvalidate)
     }
-  }, [actionId, enabled])
+  }, [actionId, enabled, autoInvalidate])
 
   const refetch = React.useCallback(async () => {
     await fetchOnce()
   }, [fetchOnce])
 
-  return { data, error, isLoading, refetch }
+  return React.useMemo(
+    () => ({ data, error, isLoading, refetch, setData }),
+    [data, error, isLoading, refetch],
+  )
 }
 
 export interface UseActionMutationOptions<TOutput> {
@@ -237,7 +349,10 @@ export function useActionMutation<TOutput = unknown, TInput = Record<string, unk
     [mutateAsync],
   )
 
-  return { data, error, isPending, mutate, mutateAsync }
+  return React.useMemo(
+    () => ({ data, error, isPending, mutate, mutateAsync }),
+    [data, error, isPending, mutate, mutateAsync],
+  )
 }
 
 export interface UseFolioEventsOptions {
@@ -327,6 +442,27 @@ export function useFolioEvents(options: UseFolioEventsOptions = {}): void {
       source = null
     }
   }, [enabled, baseUrl, prefix, reconnectBaseMs])
+}
+
+export function useFolioInvalidate(
+  handler: (event: InvalidateEvent) => void,
+  enabled = true,
+): void {
+  const handlerRef = React.useRef(handler)
+  handlerRef.current = handler
+
+  React.useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return undefined
+    const onInvalidate = (ev: Event): void => {
+      const detail = (ev as CustomEvent<InvalidateEvent>).detail
+      if (!detail || typeof detail.scope !== 'string') return
+      handlerRef.current(detail)
+    }
+    window.addEventListener(INVALIDATE_EVENT_NAME, onInvalidate)
+    return () => {
+      window.removeEventListener(INVALIDATE_EVENT_NAME, onInvalidate)
+    }
+  }, [enabled])
 }
 
 export function useFolioTopic<T = unknown>(

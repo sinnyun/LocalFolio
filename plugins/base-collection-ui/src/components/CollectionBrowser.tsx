@@ -263,7 +263,28 @@ export function CollectionBrowser<TGroup, TItem>({
     )
   }
 
-  const itemLayout = (item: TItem, width: number, height: number): CollectionItemRenderLayout => {
+  const itemLayoutByKey = React.useMemo(() => {
+    const map = new Map<string, CollectionItemRenderLayout>()
+    for (const row of layout.rows) {
+      if (row.kind !== 'item') continue
+      const aspectKey = getItemAspectKey?.(row.item) ?? ''
+      map.set(row.key, {
+        mode: viewMode,
+        width: row.width,
+        height: row.height,
+        thumbHeight: Math.max(24, row.height - metaHeight),
+        aspectKey,
+        reportAspectRatio: (naturalWidth, naturalHeight) => {
+          if (aspectKey) reportAspectRatio(aspectKey, naturalWidth, naturalHeight)
+        },
+      })
+    }
+    return map
+  }, [layout.rows, viewMode, metaHeight, getItemAspectKey, reportAspectRatio])
+
+  const itemLayout = (key: string, item: TItem, width: number, height: number): CollectionItemRenderLayout => {
+    const cached = itemLayoutByKey.get(key)
+    if (cached) return cached
     const aspectKey = getItemAspectKey?.(item) ?? ''
     return {
       mode: viewMode,
@@ -388,7 +409,7 @@ export function CollectionBrowser<TGroup, TItem>({
                     {renderItem(
                       row.item,
                       row.group,
-                      itemLayout(row.item, row.width, row.height),
+                      itemLayout(row.key, row.item, row.width, row.height),
                     )}
                   </div>
                 )

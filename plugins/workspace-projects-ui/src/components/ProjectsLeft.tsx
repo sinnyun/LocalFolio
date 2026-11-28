@@ -8,11 +8,11 @@ import { ProjectsSidebar } from './ProjectsSidebar.js'
  * Left panel mode switch: libraries while browsing project cards, the active
  * library's project list once a project is open.
  */
-export function ProjectsLeft(props: FrameViewProps): React.ReactElement {
+export const ProjectsLeft = React.memo(function ProjectsLeft(props: FrameViewProps): React.ReactElement {
   const { overviewActive } = useProjects()
   return overviewActive ? (
     <ProjectsOverviewSidebar {...props} />
   ) : (
     <ProjectsSidebar {...props} />
   )
-}
+})

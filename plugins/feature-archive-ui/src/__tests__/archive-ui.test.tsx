@@ -66,6 +66,7 @@ const archivedIndex: LibraryIndex = {
       archived: true,
       archiveBytes: 1024,
       archiveFileName: 'Archived Film.zpaq',
+      extractedUnmodified: 0,
     },
   ],
 }
@@ -85,6 +86,7 @@ const archivedDetail: ProjectDetailResult = {
     projectType: '影视工程',
     tags: ['样片'],
     aiExtractedAt: null,
+    aiLastTrace: null,
     archive: {
       mode: 'archived',
       engine: 'zpaqfranz',
@@ -96,6 +98,7 @@ const archivedDetail: ProjectDetailResult = {
       verifiedAt: 1700000003000,
       sourceDisposal: 'recycle',
       versions: 1,
+      extractedFiles: [],
     },
     stats: { fileCount: 1, folderCount: 1, totalBytes: 4096, categories: { image: 1 } },
     fingerprintDigest: 'digest',
@@ -375,9 +378,17 @@ describe('@folio/feature-archive-ui', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '直接删除未修改提取文件' }))
     await waitFor(() => {
+      expect(screen.getByRole('button', { name: '确认删除' })).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+    await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringContaining('archive.project.cleanExtracted'),
-        expect.anything(),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'x-folio-idempotency-key': expect.any(String),
+          }),
+        }),
       )
     })
 

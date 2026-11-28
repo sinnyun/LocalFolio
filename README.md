@@ -34,14 +34,7 @@
 
 ## 二、设计原则（一切基于 DSH）
 
-1. **零隔离墙、原生融合**：不套 Shadow DOM，所有 UI 插件直接运行在 DSH 主文档中，使用 `--dsw-alias-*` / `--dsw-font-family` 等宿主主题令牌，并复用平台表内置的单实例 `react`、`zod`、`@tanstack/react-virtual`（全部走 `external`，0 字节重复打包）。按钮、标签、表单、弹层、图标等基础控件由 `@folio/base-ui-kit`（Radix UI + `lucide-react` + `.lf-*` 样式）统一提供，工作台插件通过 `dsh.client.external` 零重复打包复用，**不 require `@deepseek-ai/dsh-client-ui-*`**。
-2. **插件间零直接 `import`**：每个功能都是独立 DSH 插件，通过 DSH 原生 **Cordis Service（`ctx.provide` 注册 / `inject` 依赖）** 与 **Slot 树（`ctx.slots`）** 松耦合协作，支持单插件独立启停与局部热重载（HMR）。跨插件共享界面时通过服务暴露组件（例如 `ctx.folioFrame.WorkspaceHost`），不跨包 import。
-3. **双形态承载新面板**：
-   - **全屏可退回工作台**：挂在 DSH `shell.overlay`（`order: 1`），结构只有两层——一条顶部条加它下面一整块内容区。Windows 桌面版（`html[data-windows-titlebar]`）不画这条顶部条，而是把控件搬进 DSH 标题栏、「应用 / 编辑」之后（一个按钮在「工作台 ⇄ 返回 DSH」之间切换，工作区切换同排，外壳自身无品牌标识）；Web 与 macOS 桌面保持外壳内顶部条（标识 + 返回 DSH + 工作区切换）。两侧面板开关由 `ctx.folioShell.registerCaptionAction` 注册、由布局框架提供，外壳只提供位置与样式。内容区完全归工作区，外壳不画底栏。按 `Esc` 同样无损回到原生 DSH 界面；
-   - **自由悬浮面板**：挂在 DSH `shell.overlay`（`order: 2`），任何插件只需调用 `ctx.folioShell.registerFloatingPanel(...)` 即可获得**自由拖拽、八向缩放、一键最大化/还原、多窗置顶与位置记忆**，可悬浮在工作台或原生 DSH 之上。
-4. **每插件独立存储**：所有插件持久化数据统一落盘在 `%LOCALAPPDATA%\LocalFolio\plugins\<pluginId>\{data,cache}\`（底层优先经由 DSH `ctx.fs` 落盘缝），严禁写入 DSH 自身的 `~/.dsh/storages/workspace.json` 或会话目录。
-5. **统一布局框架**：需要四区的工作区把 `ctx.folioFrame.WorkspaceHost` 当作自己的 `MainView`，框架在挂载时自行认领宿主；工作区内部的功能插件向框架登记应用，只声明「左侧面板 / 中间内容 / 右侧面板 / 底部信息栏」显示什么。宽度调节、折叠、分隔条交互、布局持久化、应用切换、逐区错误隔离全部由框架统一托管。页面自带骨架的工作区（画板画布、后台界面）直接渲染自己的全屏内容——**框架缺席是合法形态**，外壳不会因此多画任何东西。
-6. **宿主集成走桥接层**：DSH 原生的右键菜单、文件拖拽、文件下载/另存为不直接在工作区里调用，统一经 `@folio/bridge-dsh-interactions-ui` 暴露的 `ctx.folioInteractions` 消费；该服务在纯浏览器环境自动降级为工作台内置菜单与浏览器下载，因此工作区代码里没有「桌面端特有分支」。
+开发红线与架构约束已统一收口至 [`AGENTS.md`](AGENTS.md)。工作台面板通过 DSH `shell.overlay` 以「全屏可退回工作台（`order: 1`，支持 `Esc` 退回）」与「自由悬浮面板（`order: 2`，`ctx.folioShell.registerFloatingPanel`）」双形态承载。
 
 ---
 
@@ -78,18 +71,7 @@
 
 ## 四、命名与 Monorepo 目录结构
 
-包名采用 **`@folio/<角色>-<功能>-<形态>`**：
-
-- `base-*`：工作台通用基础能力（`base-storage-host`、`base-runtime-host`、`base-ui-kit`、`base-shell-ui`、`base-frame-ui`、`base-settings-ui`）
-- `workspace-*`：工作区（顶部工作区栏的一项完整功能）
-- `feature-*`：功能插件（只在一个工作区内部贡献功能）
-- `test-*`：测试界面（只为验证界面与集成方式存在，最终删除或并入工作区；**只进 `test-suite`，不进产品套件**）
-- `bridge-*`：桥接插件（把某项基础能力接进外壳、工具链或测试场景）
-- `workbench-suite`：产品安装入口（基础能力 + 桥接 + 正式工作区，不含 test-*）
-- `test-suite`：测试界面套件（只装 test-*，需要先装 workbench-suite）
-- `base-contract`：纯编译期共享契约（不是插件）
-
-形态后缀按需使用：`-host`（Host 侧能力）、`-ui`（Client 界面）、`-kit`（组件库）。
+包命名、套件隔离与后缀约定见 [`AGENTS.md`](AGENTS.md)；`base-contract` 为纯编译期共享契约（非插件）。
 
 ```text
 LocalFolio/

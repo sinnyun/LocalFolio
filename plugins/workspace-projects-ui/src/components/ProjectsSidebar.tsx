@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { FrameViewProps } from '@folio/base-contract'
+import type { FrameViewProps, ProjectsUiExtension } from '@folio/base-contract'
 import {
   ArrowLeft,
   CheckSquare,
@@ -19,17 +19,116 @@ import {
 import { useVirtualList } from '@folio/base-collection-ui/client'
 import { useProjects } from '../context.js'
 import { buildProjectCoverUrl, formatBytes } from '../format.js'
+import type { ProjectSummary } from '../types.js'
 import { LazyThumbImage } from './LazyThumbImage.js'
 import { ProjectsBatchBar } from './ProjectsBatchBar.js'
 
 const PROJECT_ROW_HEIGHT = 70
+
+interface ProjectSidebarRowProps {
+  readonly project: ProjectSummary
+  readonly top: number
+  readonly height: number
+  readonly isSelected: boolean
+  readonly isChecked: boolean
+  readonly batchMode: boolean
+  readonly extensions: readonly ProjectsUiExtension[]
+  readonly onClick: (projectId: string) => void
+  readonly onContextMenu: (project: ProjectSummary, clientX: number, clientY: number) => void
+}
+
+const ProjectSidebarRow = React.memo(function ProjectSidebarRow({
+  project,
+  top,
+  height,
+  isSelected,
+  isChecked,
+  batchMode,
+  extensions,
+  onClick,
+  onContextMenu,
+}: ProjectSidebarRowProps): React.ReactElement {
+  const coverSrc = project.coverRelPath
+    ? buildProjectCoverUrl(project.id, project.coverThumbKey)
+    : null
+
+  return (
+    <button
+      type="button"
+      data-lf-project-item={project.id}
+      onClick={() => onClick(project.id)}
+      onContextMenu={e => {
+        e.preventDefault()
+        onContextMenu(project, e.clientX, e.clientY)
+      }}
+      style={{
+        position: 'absolute',
+        top: `${top}px`,
+        left: 0,
+        right: 0,
+        height: `${height}px`,
+      }}
+      className={cn(
+        'flex w-full items-center gap-2.5 rounded-lg border px-2 text-left transition-colors',
+        batchMode && isChecked
+          ? 'border-primary bg-primary/10'
+          : isSelected
+            ? 'border-primary/50 bg-accent text-accent-foreground'
+            : 'border-transparent hover:bg-muted/60',
+      )}
+    >
+      {batchMode ? (
+        <input
+          type="checkbox"
+          checked={isChecked}
+          readOnly
+          aria-label={`选择 ${project.name}`}
+          className="h-3.5 w-3.5 shrink-0 accent-primary"
+        />
+      ) : null}
+      <LazyThumbImage
+        src={coverSrc}
+        alt={project.name}
+        category="folder"
+        compact
+        className="h-11 w-11 shrink-0"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-medium">{project.name}</span>
+          {extensions.map(ext => (
+            <React.Fragment key={ext.id}>
+              {ext.renderProjectBadges?.(project, 'sidebar')}
+            </React.Fragment>
+          ))}
+          {project.aiExtractedAt ? (
+            <Sparkles size={11} className="shrink-0 text-sky-500" aria-label="已 AI 提取" />
+          ) : null}
+          {project.hasChanges ? (
+            <span title="检测到目录文件变更" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+          ) : null}
+          {project.missing ? (
+            <Badge variant="destructive" className="px-1 py-0 text-[9px]">
+              缺失
+            </Badge>
+          ) : null}
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+          <span>{project.fileCount} 项</span>
+          <span>·</span>
+          <span>{formatBytes(project.totalBytes)}</span>
+        </div>
+      </div>
+    </button>
+  )
+})
 
 /**
  * Detail-mode sidebar: the project list of the currently open library. The
  * library selector lives in the overview sidebar; a back action returns to the
  * project card grid.
  */
-export function ProjectsSidebar(_props: FrameViewProps): React.ReactElement {
+export const ProjectsSidebar = React.memo(function ProjectsSidebar(_props: FrameViewProps): React.ReactElement {
   const {
     indexLoading,
     activeLibrary,
@@ -75,6 +174,14 @@ export function ProjectsSidebar(_props: FrameViewProps): React.ReactElement {
     overscan: 6,
     resetKey: activeLibrary?.id ?? null,
   })
+
+  const handleRowClick = React.useCallback(
+    (projectId: string) => {
+      if (batchMode) toggleProjectChecked(projectId)
+      else selectProject(projectId)
+    },
+    [batchMode, toggleProjectChecked, selectProject],
+  )
 
   return (
     <div
@@ -228,90 +335,19 @@ export function ProjectsSidebar(_props: FrameViewProps): React.ReactElement {
             {visibleItems.map(item => {
               const project = filteredProjects[item.index]
               if (!project) return null
-              const isSelected = project.id === selectedProjectId
-              const isChecked = selectedProjectIds.has(project.id)
-              const coverSrc = project.coverRelPath
-                ? buildProjectCoverUrl(project.id, project.coverThumbKey)
-                : null
               return (
-                <button
+                <ProjectSidebarRow
                   key={project.id}
-                  type="button"
-                  data-lf-project-item={project.id}
-                  onClick={() => {
-                    if (batchMode) toggleProjectChecked(project.id)
-                    else selectProject(project.id)
-                  }}
-                  onContextMenu={e => {
-                    e.preventDefault()
-                    openProjectContextMenu(project, e.clientX, e.clientY)
-                  }}
-                  style={{
-                    position: 'absolute',
-                    top: `${item.top}px`,
-                    left: 0,
-                    right: 0,
-                    height: `${item.height - 6}px`,
-                  }}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-lg border px-2 text-left transition-colors',
-                    batchMode && isChecked
-                      ? 'border-primary bg-primary/10'
-                      : isSelected
-                        ? 'border-primary/50 bg-accent text-accent-foreground'
-                        : 'border-transparent hover:bg-muted/60',
-                  )}
-                >
-                  {batchMode ? (
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      readOnly
-                      aria-label={`选择 ${project.name}`}
-                      className="h-3.5 w-3.5 shrink-0 accent-primary"
-                    />
-                  ) : null}
-                  <LazyThumbImage
-                    src={coverSrc}
-                    alt={project.name}
-                    category="folder"
-                    compact
-                    className="h-11 w-11 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium">{project.name}</span>
-                      {extensions.map(ext => (
-                        <React.Fragment key={ext.id}>
-                          {ext.renderProjectBadges?.(project, 'sidebar')}
-                        </React.Fragment>
-                      ))}
-                      {project.aiExtractedAt ? (
-                        <Sparkles
-                          size={11}
-                          className="shrink-0 text-sky-500"
-                          aria-label="已 AI 提取"
-                        />
-                      ) : null}
-                      {project.hasChanges ? (
-                        <span
-                          title="检测到目录文件变更"
-                          className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
-                        />
-                      ) : null}
-                      {project.missing ? (
-                        <Badge variant="destructive" className="px-1 py-0 text-[9px]">
-                          缺失
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                      <span>{project.fileCount} 项</span>
-                      <span>·</span>
-                      <span>{formatBytes(project.totalBytes)}</span>
-                    </div>
-                  </div>
-                </button>
+                  project={project}
+                  top={item.top}
+                  height={item.height - 6}
+                  isSelected={project.id === selectedProjectId}
+                  isChecked={selectedProjectIds.has(project.id)}
+                  batchMode={batchMode}
+                  extensions={extensions}
+                  onClick={handleRowClick}
+                  onContextMenu={openProjectContextMenu}
+                />
               )
             })}
           </div>
@@ -327,4 +363,4 @@ export function ProjectsSidebar(_props: FrameViewProps): React.ReactElement {
       ) : null}
     </div>
   )
-}
+})

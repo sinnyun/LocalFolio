@@ -7,7 +7,7 @@ import {
   type AiExtractionOutput,
   type ProjectFileEntry,
   type ProjectManifest,
-} from './types.js'
+} from '@folio/base-contract'
 
 const MAX_TREE_LINES = 80
 const MAX_TREE_DEPTH = 3

@@ -215,6 +215,64 @@ pnpm run test                                               # 行为
 
 全绿但仍然看不到界面 → 问题在挂载层，回到 §3.4。
 
+### 5.1 按插件验证（内环，日常开发用这个）
+
+项目是完全插件化的：每个 `plugins/*` 都是独立 DSH 插件，插件之间只经 Cordis 服务与 `ctx.folioRuntime` 动作协作，没有跨插件 `import`。所以改一个插件**不需要**跑全量套件——全量留给改契约层和提交前。
+
+```powershell
+pnpm test:plugin base-thumbs-host                    # 只跑这个插件的测试（2–4s）
+pnpm typecheck:plugin base-thumbs-host               # 只做「该插件 + 它的传递依赖」的类型检查（1–2s）
+pnpm test:plugin @folio/workspace-projects-ui        # 包名也认；libs/ 下的库同样适用
+node scripts/scope.mjs list                          # 列出所有可用的插件名
+pnpm test:changed                                    # 只跑与当前 git 改动相关的测试（日常改动的中间档）
+pnpm test:server / pnpm test:ui                      # 按运行环境分层（node / happy-dom）
+pnpm run verify                                      # 全量：typecheck + build + 产物语法 + 全部测试
+```
+
+> `pnpm test:changed` 是 vitest 的 git 比对模式，**不能再接路径过滤**（路径会被当成 `git diff` 的 revision）。要按插件收窄请用 `test:plugin`。
+
+三层内环的分工与实测耗时（本机）：
+
+| 范围 | 命令 | 耗时 | 什么时候用 |
+|---|---|---|---|
+| 单插件 | `test:plugin` / `typecheck:plugin` | 0.6–4s | 改一个插件的实现与测试时 |
+| 按环境层 | `test:server` / `test:ui` | ~8s / ~17s | 改了共享 UI 原子或 Host 侧公共逻辑 |
+| 全量 | `verify` | ~50s（受机器负载影响） | 改契约层、跨插件动作契约、提交前 |
+
+**必须回到全量的三种改动**（窄范围不够用）：
+
+1. **改 `libs/base-contract`**：它是所有插件的编译期依赖，`typecheck:plugin` 只覆盖被改插件的传递依赖，其他插件的消费点不会被检查。
+2. **改 Host 动作的入参/返回结构**：RPC 是字符串寻址的，消费方拿不到编译期检查，只有跨插件集成测试（`archive-host.test.ts` 这类会真实组起 5 个插件的用例）能发现。
+3. **改打包相关的东西**（`dsh.client` 声明、`external`、新增依赖）：有些问题只在 bundle 阶段暴露——例如一个 `export * from '@folio/base-contract'` 的转发壳会把 React 拖进 Host 产物，类型检查和单插件测试都是绿的。
+
+> 已知的单插件 tsc 误报：`workspace-files-ui` / `workspace-materials-ui` 这类间接引入 cordis 的界面插件，会报一条 `libs/base-contract/src/index.ts(21): Interface 'Context' incorrectly extends ... 'effect'`。全量 tsc 为绿，`scope.mjs` 会把它降级成警告而不是失败；真错误照常报红。
+
+### 5.2 真机验收清单（起一次实例就能跑完）
+
+自动化测试覆盖不到「插件真的挂进 DSH」这一段，每次改到外壳、界面或多插件协作时按这个清单手工过一遍：
+
+```powershell
+pwsh -File scripts\lfdev.ps1 install     # 只在套件清单变更后需要
+Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts\lfdev.ps1','restart' -WindowStyle Hidden
+Start-Sleep -Seconds 12
+pwsh -File scripts\lfdev.ps1 url         # 拿到带 token 的地址
+pwsh -File scripts\lfdev.ps1 verify      # 22 个 client 插件全部进 boot payload
+```
+
+> `restart` 不要在当前终端前台跑：被拉起的 Electron 进程会持有 stdout 管道，命令看起来像卡住。用 `Start-Process` 脱离，或直接跑 `stop`。
+
+浏览器打开 `url` 后逐条确认：
+
+| 检查点 | 期望 |
+|---|---|
+| 标题栏「LocalFolio」按钮 | 点开进入工作台，顶部工作区栏列出全部工作区，无白屏 |
+| 项目库 → 项目卡片 | 分类、标签、`已 AI 提取` / `已 ZPAQ 归档` 图标徽章正常（徽章是图标，`innerText` 里看不到） |
+| 项目库 → 右侧 Inspector 的「AI 智能整理」 | 已分层项目显示「人工标签 N / AI 标签 M（仅 AI K）/ provider/model」与「清空 AI 内容」；旧清单显示「旧版本提取，尚未分层」提示且无清空按钮 |
+| 画板 → 画板 ⋮ → 删除画板 | 先弹确认对话框；确认后先收到一次 409（`confirmation_required`），随后自动带挑战重试并删除成功，列表刷新 |
+| 文件浏览器 | 文件条目显示分类（图片 / 文档 / 设计工程…），`.cdr` `.psd` 归设计工程、`.log` `.txt` 归文档 |
+
+最后 `pwsh -File scripts\lfdev.ps1 stop`，并确认 3081 端口释放。
+
 ## 附：本机实测环境
 
 | 项 | 值 |

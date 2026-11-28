@@ -17,7 +17,7 @@ import {
   normalizeProjectPath,
 } from './classify.js'
 import type { ProjectMetaStore } from './meta-store.js'
-import type { ProjectFileEntry, ProjectManifest, ProjectSummary } from './types.js'
+import type { ProjectFileEntry, ProjectManifest, ProjectSummary } from '@folio/base-contract'
 
 export const THUMB_MAX_DIM = 360
 

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import type { ProjectsUiExtensionContext, TaskSnapshot } from '@folio/base-contract'
-import { rpcCall } from '@folio/base-contract/rpc'
+import { rpcCall, rpcCallWithConfirmation } from '@folio/base-contract/rpc'
 import {
   Archive,
   CheckCircle2,
@@ -18,7 +18,17 @@ import {
   Unplug,
   Upload,
 } from 'lucide-react'
-import { Badge, Button } from '@folio/base-ui-kit/client'
+import {
+  Badge,
+  Button,
+  FolioButton,
+  FolioDialog,
+  FolioDialogContent,
+  FolioDialogDescription,
+  FolioDialogFooter,
+  FolioDialogHeader,
+  FolioDialogTitle,
+} from '@folio/base-ui-kit/client'
 import {
   downloadZpaqfranz,
   formatBytes,
@@ -37,6 +47,7 @@ export function ArchiveInspectorSection({
 }): React.ReactElement | null {
   const { status, downloading } = useArchiveUiStore()
   const [busy, setBusy] = React.useState(false)
+  const [confirmCleanOpen, setConfirmCleanOpen] = React.useState(false)
   const [inspection, setInspection] = React.useState<ArchiveLiveInspection | null>(null)
 
   const project = ctx.selectedProject
@@ -139,10 +150,11 @@ export function ArchiveInspectorSection({
   const handleCleanUnmodified = async (): Promise<void> => {
     setBusy(true)
     try {
-      const res = await rpcCall<{
+      const res = await rpcCallWithConfirmation<{
         removedCount: number
         skippedModifiedCount: number
       }>('archive.project.cleanExtracted', { projectId: project.id })
+      setConfirmCleanOpen(false)
       await Promise.all([refreshInspection(), ctx.refreshSelectedProject(), ctx.refreshProjects()])
       if (res.removedCount > 0) {
         ctx.notify(`已直接删除 ${res.removedCount} 个未修改的归档提取文件`, true)
@@ -356,13 +368,40 @@ export function ArchiveInspectorSection({
                 variant="outline"
                 className="h-6 border-sky-500/40 text-[11px]"
                 disabled={busy}
-                onClick={() => void handleCleanUnmodified()}
+                onClick={() => setConfirmCleanOpen(true)}
               >
                 <Trash2 size={11} className="mr-1" />
                 直接删除未修改提取文件
               </Button>
             </div>
           ) : null}
+
+          <FolioDialog open={confirmCleanOpen} onOpenChange={setConfirmCleanOpen}>
+            <FolioDialogContent showClose={false} className="max-w-sm">
+              <FolioDialogHeader>
+                <FolioDialogTitle>确认直接删除未修改提取文件</FolioDialogTitle>
+                <FolioDialogDescription>
+                  将直接从磁盘永久删除 {cleanCount} 个未修改的临时提取文件（不进回收站），原始归档包不受影响。
+                </FolioDialogDescription>
+              </FolioDialogHeader>
+              <FolioDialogFooter>
+                <FolioButton
+                  variant="ghost"
+                  onClick={() => setConfirmCleanOpen(false)}
+                  disabled={busy}
+                >
+                  取消
+                </FolioButton>
+                <FolioButton
+                  variant="danger"
+                  onClick={() => void handleCleanUnmodified()}
+                  disabled={busy}
+                >
+                  {busy ? '删除中…' : '确认删除'}
+                </FolioButton>
+              </FolioDialogFooter>
+            </FolioDialogContent>
+          </FolioDialog>
 
           {hasDelta ? (
             <div

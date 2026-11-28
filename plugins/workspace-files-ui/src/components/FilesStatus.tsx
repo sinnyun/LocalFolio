@@ -1,13 +1,29 @@
 import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
-import { useFiles } from '../context.js'
+import {
+  useFileMetaRecord,
+  useFilesLayout,
+  useFilesMetadataFiles,
+  useFilesPane,
+  useFilesSelection,
+  useFilesTags,
+} from '../context.js'
 import { formatBytes, groupEntries } from '../format.js'
 
-export function FilesStatus(_props: FrameViewProps): React.ReactElement {
-  const { metadata, panes, activePaneId, dualPane, selectedEntry, getFileMeta } = useFiles()
-  const pane = panes[activePaneId]
+export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProps): React.ReactElement {
+  const { activePaneId, dualPane } = useFilesLayout()
+  const pane = useFilesPane(activePaneId)
+  const { selectedEntry } = useFilesSelection()
+  const { tags } = useFilesTags()
+  const metaFiles = useFilesMetadataFiles(pane.minRating > 0)
+  const selectedMeta = useFileMetaRecord(selectedEntry?.path)
+
+  const hasFilter = Boolean(
+    pane.filterQuery.trim() || pane.categoryFilter !== 'all' || pane.minRating > 0,
+  )
 
   const visibleCount = React.useMemo(() => {
+    if (!hasFilter) return pane.totalEntries
     const groups = groupEntries(
       pane.entries,
       pane.groupBy,
@@ -17,12 +33,14 @@ export function FilesStatus(_props: FrameViewProps): React.ReactElement {
       pane.filterQuery,
       pane.categoryFilter,
       new Date(),
-      metadata.files,
+      metaFiles,
       pane.minRating,
       pane.mode,
     )
     return groups.reduce((acc, g) => acc + g.entries.length, 0)
   }, [
+    hasFilter,
+    pane.totalEntries,
     pane.entries,
     pane.groupBy,
     pane.childGroups,
@@ -30,22 +48,20 @@ export function FilesStatus(_props: FrameViewProps): React.ReactElement {
     pane.sortDir,
     pane.filterQuery,
     pane.categoryFilter,
-    metadata.files,
+    metaFiles,
     pane.minRating,
     pane.mode,
   ])
 
   const activeTag =
     pane.mode === 'tag' && pane.activeTagId
-      ? metadata.tags.find(t => t.id === pane.activeTagId) ?? null
+      ? tags.find(t => t.id === pane.activeTagId) ?? null
       : null
 
   const folderLabel =
     pane.mode === 'tag'
       ? `# ${activeTag?.name ?? pane.activeTagId}`
       : pane.breadcrumbs[pane.breadcrumbs.length - 1]?.name || pane.path || '加载中…'
-
-  const selectedMeta = selectedEntry ? getFileMeta(selectedEntry.path) : null
 
   return (
     <div
@@ -62,7 +78,7 @@ export function FilesStatus(_props: FrameViewProps): React.ReactElement {
         ·
       </span>
       <span className="tabular-nums">
-        {pane.filterQuery.trim() || pane.categoryFilter !== 'all' || pane.minRating > 0
+        {hasFilter
           ? `筛选 ${visibleCount} / ${pane.totalEntries} 项`
           : `共 ${pane.totalEntries} 项`}
         {pane.truncated ? '（已截断）' : ''}
@@ -84,4 +100,4 @@ export function FilesStatus(_props: FrameViewProps): React.ReactElement {
       ) : null}
     </div>
   )
-}
+})

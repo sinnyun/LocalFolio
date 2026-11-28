@@ -13,6 +13,9 @@ export * from './eagle.js'
 export * from './thumbs.js'
 export * from './canvas.js'
 export * from './projects.js'
+export * from './project-schema.js'
+export * from './query.js'
+export * from './media-formats.js'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

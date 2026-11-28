@@ -4,7 +4,7 @@ import type {
   CanvasLinkSourceProvider,
   FolioCanvasService,
 } from '@folio/base-contract'
-import { rpcCall, useFolioEvents } from '@folio/base-contract/rpc'
+import { rpcCall, rpcCallWithConfirmation, useFolioEvents } from '@folio/base-contract/rpc'
 import { toast } from '@folio/base-ui-kit/client'
 import {
   AssetRecordType,
@@ -560,7 +560,7 @@ export function CanvasProvider({
   const deleteBoard = React.useCallback(
     async (id: string) => {
       try {
-        const res = await rpcCall<{
+        const res = await rpcCallWithConfirmation<{
           readonly deletedId: string
           readonly boards: readonly BoardMeta[]
         }>('canvas.boards.delete', { id })

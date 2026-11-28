@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { ActionDef, ActionSource, AnyActionDef, EventBus } from './action.js'
+import type { ActionDef, ActionExecuteOptions, AnyActionDef, EventBus } from './action.js'
 import type { FolioStorageService } from './storage.js'
 
 export type FolioRouteMethod = 'GET' | 'HEAD'
@@ -24,9 +24,6 @@ export interface FolioRuntimeService {
   executeAction<T = unknown>(
     id: string,
     rawInput: unknown,
-    options?: {
-      source?: ActionSource
-      signal?: AbortSignal
-    },
+    options?: ActionExecuteOptions,
   ): Promise<T>
 }

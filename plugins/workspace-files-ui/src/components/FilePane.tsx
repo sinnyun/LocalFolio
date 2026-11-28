@@ -43,7 +43,15 @@ import {
   CollectionBrowser,
   type CollectionItemRenderLayout,
 } from '@folio/base-collection-ui/client'
-import { useFiles } from '../context.js'
+import {
+  useFileMetaRecord,
+  useFileThumbRevision,
+  useFilesActions,
+  useFilesLayout,
+  useFilesMetadataFiles,
+  useFilesPane,
+  useFilesTags,
+} from '../context.js'
 import {
   buildDownloadUrl,
   categoryLabel,
@@ -51,7 +59,6 @@ import {
   formatDateTime,
   getParentDirLabel,
   groupEntries,
-  toPathKey,
 } from '../format.js'
 import type { FolioFileDragSession } from '@folio/base-contract'
 import type {
@@ -97,256 +104,39 @@ const RATING_FILTER_OPTIONS = [
   { value: '5', label: '仅 5 ★' },
 ] as const
 
-export function FilePane({ paneId }: FilePaneProps): React.ReactElement {
-  const {
-    interactions,
-    metadata,
-    panes,
-    activePaneId,
-    dualPane,
-    setActivePane,
-    toggleDualPane,
-    closeSecondaryPane,
-    navigatePane,
-    goBack,
-    goForward,
-    goUp,
-    refreshPane,
-    updatePane,
-    setGroupBy,
-    setShowHidden,
-    selectEntry,
-    openLightboxForEntry,
-    isFavoritePath,
-    addFavorite,
-    removeFavorite,
-    setTagManagerOpen,
-    pruneMissingTaggedFiles,
-  } = useFiles()
+interface FileEntryCardProps {
+  readonly entry: FileEntry
+  readonly layout: CollectionItemRenderLayout
+  readonly selected: boolean
+  readonly isTagMode: boolean
+  readonly tagById: ReadonlyMap<string, TagDef>
+  readonly onSelect: (entry: FileEntry) => void
+  readonly onOpen: (entry: FileEntry) => void
+  readonly onPointerDown: (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>) => void
+  readonly onDragStart: (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>) => void
+  readonly onDragEnd: (entry: FileEntry) => void
+  readonly onContextMenu: (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>) => void
+}
 
-  const pane = panes[paneId]
-  const isActive = activePaneId === paneId
-  const activeTag =
-    pane.mode === 'tag' && pane.activeTagId
-      ? metadata.tags.find(t => t.id === pane.activeTagId) ?? null
-      : null
+const FileEntryCard = React.memo(function FileEntryCard({
+  entry,
+  layout,
+  selected,
+  isTagMode,
+  tagById,
+  onSelect,
+  onOpen,
+  onPointerDown,
+  onDragStart,
+  onDragEnd,
+  onContextMenu,
+}: FileEntryCardProps): React.ReactElement {
+  const meta = useFileMetaRecord(entry.path)
+  const thumbRevision = useFileThumbRevision(entry.path)
 
-  const tagById = React.useMemo(() => {
-    const map = new Map<string, TagDef>()
-    for (const t of metadata.tags) map.set(t.id, t)
-    return map
-  }, [metadata.tags])
-
-  const [editingPath, setEditingPath] = React.useState(false)
-  const [pathDraft, setPathDraft] = React.useState(pane.path)
-  const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
-  const pathContainerRef = React.useRef<HTMLFormElement | null>(null)
-  const paneSectionRef = React.useRef<HTMLElement | null>(null)
-
-  React.useEffect(() => {
-    if (!editingPath) {
-      setPathDraft(pane.path)
-    }
-  }, [pane.path, editingPath])
-
-  React.useEffect(() => {
-    if (editingPath) {
-      const input = pathContainerRef.current?.querySelector('input')
-      input?.focus()
-      input?.select()
-    }
-  }, [editingPath])
-
-  const groups = React.useMemo(
-    () =>
-      groupEntries(
-        pane.entries,
-        pane.groupBy,
-        pane.childGroups,
-        pane.sortBy,
-        pane.sortDir,
-        pane.filterQuery,
-        pane.categoryFilter,
-        new Date(),
-        metadata.files,
-        pane.minRating,
-        pane.mode,
-      ),
-    [
-      pane.entries,
-      pane.groupBy,
-      pane.childGroups,
-      pane.sortBy,
-      pane.sortDir,
-      pane.filterQuery,
-      pane.categoryFilter,
-      metadata.files,
-      pane.minRating,
-      pane.mode,
-    ],
-  )
-
-  const canGoBack = pane.historyIndex > 0
-  const canGoForward = pane.historyIndex < pane.history.length - 1
-  const canGoUp = pane.mode === 'tag' || Boolean(pane.parentPath)
-  const hasFilter =
-    Boolean(pane.filterQuery.trim()) || pane.categoryFilter !== 'all' || pane.minRating > 0
-  const isCurrentFav = pane.mode === 'directory' && Boolean(pane.path) && isFavoritePath(pane.path)
-  const allCollapsed = groups.length > 0 && groups.every(group => collapsedGroups.has(group.key))
-
-  const startPathEdit = (): void => {
-    setPathDraft(pane.path)
-    setEditingPath(true)
-  }
-
-  const submitPathEdit = (): void => {
-    const trimmed = pathDraft.trim()
-    setEditingPath(false)
-    if (trimmed && (pane.mode === 'tag' || trimmed !== pane.path)) {
-      void navigatePane(paneId, trimmed)
-    }
-  }
-
-  const toggleGroupCollapsed = (key: string): void => {
-    setCollapsedGroups(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }
-
-  const toggleAllGroups = (collapse: boolean): void => {
-    setCollapsedGroups(collapse ? new Set(groups.map(group => group.key)) : new Set())
-  }
-
-  const handleEntryOpen = (entry: FileEntry): void => {
-    if (entry.isDir) {
-      void navigatePane(paneId, entry.path)
-    } else if (entry.category === 'image') {
-      openLightboxForEntry(paneId, entry)
-    }
-  }
-
-  const dragSessionsRef = React.useRef<Map<string, FolioFileDragSession>>(new Map())
-
-  React.useEffect(() => {
-    return () => {
-      for (const session of dragSessionsRef.current.values()) {
-        session.dispose()
-      }
-      dragSessionsRef.current.clear()
-    }
-  }, [])
-
-  const handleEntryPointerDown = (
-    entry: FileEntry,
-    event: React.PointerEvent<HTMLButtonElement>,
-  ): void => {
-    if (event.button !== 0 || entry.isDir || !interactions) return
-    const prev = dragSessionsRef.current.get(entry.path)
-    if (prev) prev.dispose()
-    const session = interactions.createFileDragSession(
-      {
-        kind: 'url',
-        url: buildDownloadUrl(entry),
-        name: entry.name,
-        mediaType: entry.mime,
-      },
-      { paths: [entry.path], sourceWorkspace: 'files' },
-    )
-    dragSessionsRef.current.set(entry.path, session)
-    session.prepare()
-  }
-
-  const handleEntryDragStart = (
-    entry: FileEntry,
-    event: React.DragEvent<HTMLButtonElement>,
-  ): void => {
-    if (entry.isDir || !interactions || !event.dataTransfer) return
-    let session = dragSessionsRef.current.get(entry.path)
-    if (!session) {
-      session = interactions.createFileDragSession(
-        {
-          kind: 'url',
-          url: buildDownloadUrl(entry),
-          name: entry.name,
-          mediaType: entry.mime,
-        },
-        { paths: [entry.path], sourceWorkspace: 'files' },
-      )
-      dragSessionsRef.current.set(entry.path, session)
-    }
-    const continueBrowserDrag = session.start(event.dataTransfer, event.currentTarget)
-    if (!continueBrowserDrag) {
-      // Electron Desktop native drag took over; cancel browser drag so OS drag proceeds.
-      event.preventDefault()
-    }
-  }
-
-  const handleEntryDragEnd = (entry: FileEntry): void => {
-    const session = dragSessionsRef.current.get(entry.path)
-    if (session) {
-      session.release()
-      dragSessionsRef.current.delete(entry.path)
-    }
-  }
-
-  const handleEntryContextMenu = (
-    entry: FileEntry,
-    event: React.MouseEvent<HTMLButtonElement>,
-  ): void => {
-    if (!interactions) return
-    event.preventDefault()
-    event.stopPropagation()
-    selectEntry(paneId, entry)
-    interactions.openContextMenu(
-      { kind: 'folio.files.entry', value: { paneId, path: entry.path } },
-      { x: event.clientX, y: event.clientY },
-    )
-  }
-
-  const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
-      event.preventDefault()
-      startPathEdit()
-      return
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-      event.preventDefault()
-      paneSectionRef.current
-        ?.querySelector<HTMLInputElement>(`[data-lf-files-filter="${paneId}"]`)
-        ?.focus()
-      return
-    }
-    if (
-      event.target instanceof HTMLElement &&
-      event.target.closest('input, textarea, select, [contenteditable]')
-    ) {
-      return
-    }
-    if (event.altKey && event.key === 'ArrowLeft') {
-      event.preventDefault()
-      void goBack(paneId)
-    } else if (event.altKey && event.key === 'ArrowRight') {
-      event.preventDefault()
-      void goForward(paneId)
-    } else if ((event.altKey && event.key === 'ArrowUp') || event.key === 'Backspace') {
-      event.preventDefault()
-      void goUp(paneId)
-    }
-  }
-
-  const visibleBreadcrumbs = React.useMemo(() => {
-    if (pane.breadcrumbs.length <= 5) return pane.breadcrumbs
-    return [pane.breadcrumbs[0], ...pane.breadcrumbs.slice(-4)]
-  }, [pane.breadcrumbs])
-
-  const breadcrumbsCollapsed = pane.breadcrumbs.length > 5
-
-  const renderEntryMetaBadges = (entry: FileEntry, compact = false) => {
-    const meta = metadata.files[toPathKey(entry.path)]
+  const metaBadges = React.useMemo(() => {
     if (!meta) return null
+    const compact = layout.mode === 'list'
     const entryTags = meta.tagIds
       .map(id => tagById.get(id))
       .filter((t): t is TagDef => Boolean(t))
@@ -389,91 +179,377 @@ export function FilePane({ paneId }: FilePaneProps): React.ReactElement {
         ) : null}
       </div>
     )
+  }, [meta, layout.mode, tagById])
+
+  const interactionProps = {
+    type: 'button' as const,
+    draggable: !entry.isDir,
+    'data-lf-file-item': entry.path,
+    'data-selected': selected ? 'true' : undefined,
+    onClick: () => onSelect(entry),
+    onDoubleClick: () => onOpen(entry),
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPointerDown(entry, event),
+    onDragStart: (event: React.DragEvent<HTMLButtonElement>) => onDragStart(entry, event),
+    onDragEnd: () => onDragEnd(entry),
+    onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => onContextMenu(entry, event),
   }
 
-  const renderEntry = (
-    entry: FileEntry,
-    layout: CollectionItemRenderLayout,
-  ): React.ReactElement => {
-    const selected = pane.selectedPath === entry.path
-    const interactionProps = {
-      type: 'button' as const,
-      draggable: !entry.isDir,
-      'data-lf-file-item': entry.path,
-      'data-selected': selected ? 'true' : undefined,
-      onClick: () => selectEntry(paneId, entry),
-      onDoubleClick: () => handleEntryOpen(entry),
-      onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) =>
-        handleEntryPointerDown(entry, event),
-      onDragStart: (event: React.DragEvent<HTMLButtonElement>) =>
-        handleEntryDragStart(entry, event),
-      onDragEnd: () => handleEntryDragEnd(entry),
-      onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) =>
-        handleEntryContextMenu(entry, event),
-    }
-
-    if (layout.mode === 'list') {
-      return (
-        <button
-          {...interactionProps}
-          className={cn(
-            'grid h-full w-full grid-cols-[1fr_140px_76px_76px_120px] items-center gap-2 rounded px-3 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none',
-            selected && 'bg-accent text-accent-foreground',
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <FileThumbnail entry={entry} sizePx={48} compact className="size-7 shrink-0" />
-            <span className="truncate font-medium">{entry.name}</span>
-          </div>
-          <div className="min-w-0">{renderEntryMetaBadges(entry, true)}</div>
-          <span className="truncate text-[11px] text-muted-foreground">
-            {categoryLabel(entry.category)}
-          </span>
-          <span className="text-right text-[11px] tabular-nums text-muted-foreground">
-            {entry.isDir ? '—' : formatBytes(entry.size)}
-          </span>
-          <span className="text-right text-[11px] tabular-nums text-muted-foreground">
-            {formatDateTime(entry.mtimeMs)}
-          </span>
-        </button>
-      )
-    }
-
-    const parentInfo = pane.mode === 'tag' ? getParentDirLabel(entry.path) : null
-
+  if (layout.mode === 'list') {
     return (
       <button
         {...interactionProps}
         className={cn(
-          'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-card/50 p-2 text-left transition-colors hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          selected && 'border-primary/60 bg-accent ring-1 ring-primary/40',
+          'grid h-full w-full grid-cols-[1fr_140px_76px_76px_120px] items-center gap-2 rounded px-3 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none',
+          selected && 'bg-accent text-accent-foreground',
         )}
       >
-        <div className="relative min-h-0 w-full flex-1">
+        <div className="flex min-w-0 items-center gap-2">
           <FileThumbnail
             entry={entry}
-            sizePx={Math.max(96, Math.round(layout.width))}
-            objectFit={layout.mode === 'grid' ? 'contain' : 'cover'}
-            onAspectRatio={layout.reportAspectRatio}
-            className="h-full w-full"
+            sizePx={48}
+            thumbRevision={thumbRevision}
+            compact
+            className="size-7 shrink-0"
           />
+          <span className="truncate font-medium">{entry.name}</span>
         </div>
-        <div className="mt-1.5 min-w-0 space-y-0.5">
-          <div className="line-clamp-2 break-all text-xs font-medium leading-snug text-foreground">
-            {entry.name}
-          </div>
-          <div className="truncate text-[10px] tabular-nums text-muted-foreground">
-            {parentInfo
-              ? `${parentInfo.parentName} · ${entry.isDir ? '文件夹' : formatBytes(entry.size)}`
-              : entry.isDir
-                ? '文件夹'
-                : `${formatBytes(entry.size)} · ${categoryLabel(entry.category)}`}
-          </div>
-          {renderEntryMetaBadges(entry)}
-        </div>
+        <div className="min-w-0">{metaBadges}</div>
+        <span className="truncate text-[11px] text-muted-foreground">
+          {categoryLabel(entry.category)}
+        </span>
+        <span className="text-right text-[11px] tabular-nums text-muted-foreground">
+          {entry.isDir ? '—' : formatBytes(entry.size)}
+        </span>
+        <span className="text-right text-[11px] tabular-nums text-muted-foreground">
+          {formatDateTime(entry.mtimeMs)}
+        </span>
       </button>
     )
   }
+
+  const parentInfo = isTagMode ? getParentDirLabel(entry.path) : null
+
+  return (
+    <button
+      {...interactionProps}
+      className={cn(
+        'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-card/50 p-2 text-left transition-colors hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        selected && 'border-primary/60 bg-accent ring-1 ring-primary/40',
+      )}
+    >
+      <div className="relative min-h-0 w-full flex-1">
+        <FileThumbnail
+          entry={entry}
+          sizePx={Math.max(96, Math.round(layout.width))}
+          thumbRevision={thumbRevision}
+          objectFit={layout.mode === 'grid' ? 'contain' : 'cover'}
+          onAspectRatio={layout.reportAspectRatio}
+          className="h-full w-full"
+        />
+      </div>
+      <div className="mt-1.5 min-w-0 space-y-0.5">
+        <div className="line-clamp-2 break-all text-xs font-medium leading-snug text-foreground">
+          {entry.name}
+        </div>
+        <div className="truncate text-[10px] tabular-nums text-muted-foreground">
+          {parentInfo
+            ? `${parentInfo.parentName} · ${entry.isDir ? '文件夹' : formatBytes(entry.size)}`
+            : entry.isDir
+              ? '文件夹'
+              : `${formatBytes(entry.size)} · ${categoryLabel(entry.category)}`}
+        </div>
+        {metaBadges}
+      </div>
+    </button>
+  )
+})
+
+export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps): React.ReactElement {
+  const pane = useFilesPane(paneId)
+  const { activePaneId, dualPane } = useFilesLayout()
+  const { tags } = useFilesTags()
+  const needsRatingSortFiles = pane.minRating > 0 || pane.sortBy === 'rating'
+  const ratingSortMetaFiles = useFilesMetadataFiles(needsRatingSortFiles)
+  const {
+    interactions,
+    setActivePane,
+    toggleDualPane,
+    closeSecondaryPane,
+    navigatePane,
+    goBack,
+    goForward,
+    goUp,
+    refreshPane,
+    updatePane,
+    setGroupBy,
+    setShowHidden,
+    selectEntry,
+    openLightboxForEntry,
+    isFavoritePath,
+    addFavorite,
+    removeFavorite,
+    setTagManagerOpen,
+    pruneMissingTaggedFiles,
+  } = useFilesActions()
+
+  const isActive = activePaneId === paneId
+  const activeTag =
+    pane.mode === 'tag' && pane.activeTagId
+      ? tags.find(t => t.id === pane.activeTagId) ?? null
+      : null
+
+  const tagById = React.useMemo(() => {
+    const map = new Map<string, TagDef>()
+    for (const t of tags) map.set(t.id, t)
+    return map
+  }, [tags])
+
+  const [editingPath, setEditingPath] = React.useState(false)
+  const [pathDraft, setPathDraft] = React.useState(pane.path)
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
+  const pathContainerRef = React.useRef<HTMLFormElement | null>(null)
+  const paneSectionRef = React.useRef<HTMLElement | null>(null)
+
+  React.useEffect(() => {
+    if (!editingPath) {
+      setPathDraft(pane.path)
+    }
+  }, [pane.path, editingPath])
+
+  React.useEffect(() => {
+    if (editingPath) {
+      const input = pathContainerRef.current?.querySelector('input')
+      input?.focus()
+      input?.select()
+    }
+  }, [editingPath])
+
+  const groups = React.useMemo(
+    () =>
+      groupEntries(
+        pane.entries,
+        pane.groupBy,
+        pane.childGroups,
+        pane.sortBy,
+        pane.sortDir,
+        pane.filterQuery,
+        pane.categoryFilter,
+        new Date(),
+        ratingSortMetaFiles,
+        pane.minRating,
+        pane.mode,
+      ),
+    [
+      pane.entries,
+      pane.groupBy,
+      pane.childGroups,
+      pane.sortBy,
+      pane.sortDir,
+      pane.filterQuery,
+      pane.categoryFilter,
+      ratingSortMetaFiles,
+      pane.minRating,
+      pane.mode,
+    ],
+  )
+
+  const canGoBack = pane.historyIndex > 0
+  const canGoForward = pane.historyIndex < pane.history.length - 1
+  const canGoUp = pane.mode === 'tag' || Boolean(pane.parentPath)
+  const hasFilter =
+    Boolean(pane.filterQuery.trim()) || pane.categoryFilter !== 'all' || pane.minRating > 0
+  const isCurrentFav = pane.mode === 'directory' && Boolean(pane.path) && isFavoritePath(pane.path)
+  const allCollapsed = groups.length > 0 && groups.every(group => collapsedGroups.has(group.key))
+
+  const startPathEdit = (): void => {
+    setPathDraft(pane.path)
+    setEditingPath(true)
+  }
+
+  const submitPathEdit = (): void => {
+    const trimmed = pathDraft.trim()
+    setEditingPath(false)
+    if (trimmed && (pane.mode === 'tag' || trimmed !== pane.path)) {
+      void navigatePane(paneId, trimmed)
+    }
+  }
+
+  const toggleGroupCollapsed = (key: string): void => {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const toggleAllGroups = (collapse: boolean): void => {
+    setCollapsedGroups(collapse ? new Set(groups.map(group => group.key)) : new Set())
+  }
+
+  const handleEntryOpen = React.useCallback(
+    (entry: FileEntry): void => {
+      if (entry.isDir) {
+        void navigatePane(paneId, entry.path)
+      } else if (entry.category === 'image') {
+        openLightboxForEntry(paneId, entry)
+      }
+    },
+    [navigatePane, openLightboxForEntry, paneId],
+  )
+
+  const handleEntrySelect = React.useCallback(
+    (entry: FileEntry): void => {
+      selectEntry(paneId, entry)
+    },
+    [paneId, selectEntry],
+  )
+
+  const dragSessionsRef = React.useRef<Map<string, FolioFileDragSession>>(new Map())
+
+  React.useEffect(() => {
+    return () => {
+      for (const session of dragSessionsRef.current.values()) {
+        session.dispose()
+      }
+      dragSessionsRef.current.clear()
+    }
+  }, [])
+
+  const handleEntryPointerDown = React.useCallback(
+    (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>): void => {
+      if (event.button !== 0 || entry.isDir || !interactions) return
+      const prev = dragSessionsRef.current.get(entry.path)
+      if (prev) prev.dispose()
+      const session = interactions.createFileDragSession(
+        {
+          kind: 'url',
+          url: buildDownloadUrl(entry),
+          name: entry.name,
+          mediaType: entry.mime,
+        },
+        { paths: [entry.path], sourceWorkspace: 'files' },
+      )
+      dragSessionsRef.current.set(entry.path, session)
+      session.prepare()
+    },
+    [interactions],
+  )
+
+  const handleEntryDragStart = React.useCallback(
+    (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>): void => {
+      if (entry.isDir || !interactions || !event.dataTransfer) return
+      let session = dragSessionsRef.current.get(entry.path)
+      if (!session) {
+        session = interactions.createFileDragSession(
+          {
+            kind: 'url',
+            url: buildDownloadUrl(entry),
+            name: entry.name,
+            mediaType: entry.mime,
+          },
+          { paths: [entry.path], sourceWorkspace: 'files' },
+        )
+        dragSessionsRef.current.set(entry.path, session)
+      }
+      const continueBrowserDrag = session.start(event.dataTransfer, event.currentTarget)
+      if (!continueBrowserDrag) {
+        // Electron Desktop native drag took over; cancel browser drag so OS drag proceeds.
+        event.preventDefault()
+      }
+    },
+    [interactions],
+  )
+
+  const handleEntryDragEnd = React.useCallback((entry: FileEntry): void => {
+    const session = dragSessionsRef.current.get(entry.path)
+    if (session) {
+      session.release()
+      dragSessionsRef.current.delete(entry.path)
+    }
+  }, [])
+
+  const handleEntryContextMenu = React.useCallback(
+    (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>): void => {
+      if (!interactions) return
+      event.preventDefault()
+      event.stopPropagation()
+      selectEntry(paneId, entry)
+      interactions.openContextMenu(
+        { kind: 'folio.files.entry', value: { paneId, path: entry.path } },
+        { x: event.clientX, y: event.clientY },
+      )
+    },
+    [interactions, paneId, selectEntry],
+  )
+
+  const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
+      event.preventDefault()
+      startPathEdit()
+      return
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault()
+      paneSectionRef.current
+        ?.querySelector<HTMLInputElement>(`[data-lf-files-filter="${paneId}"]`)
+        ?.focus()
+      return
+    }
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest('input, textarea, select, [contenteditable]')
+    ) {
+      return
+    }
+    if (event.altKey && event.key === 'ArrowLeft') {
+      event.preventDefault()
+      void goBack(paneId)
+    } else if (event.altKey && event.key === 'ArrowRight') {
+      event.preventDefault()
+      void goForward(paneId)
+    } else if ((event.altKey && event.key === 'ArrowUp') || event.key === 'Backspace') {
+      event.preventDefault()
+      void goUp(paneId)
+    }
+  }
+
+  const visibleBreadcrumbs = React.useMemo(() => {
+    if (pane.breadcrumbs.length <= 5) return pane.breadcrumbs
+    return [pane.breadcrumbs[0], ...pane.breadcrumbs.slice(-4)]
+  }, [pane.breadcrumbs])
+
+  const breadcrumbsCollapsed = pane.breadcrumbs.length > 5
+  const isTagMode = pane.mode === 'tag'
+
+  const renderEntry = React.useCallback(
+    (entry: FileEntry, layout: CollectionItemRenderLayout): React.ReactElement => (
+      <FileEntryCard
+        entry={entry}
+        layout={layout}
+        selected={pane.selectedPath === entry.path}
+        isTagMode={isTagMode}
+        tagById={tagById}
+        onSelect={handleEntrySelect}
+        onOpen={handleEntryOpen}
+        onPointerDown={handleEntryPointerDown}
+        onDragStart={handleEntryDragStart}
+        onDragEnd={handleEntryDragEnd}
+        onContextMenu={handleEntryContextMenu}
+      />
+    ),
+    [
+      pane.selectedPath,
+      isTagMode,
+      tagById,
+      handleEntrySelect,
+      handleEntryOpen,
+      handleEntryPointerDown,
+      handleEntryDragStart,
+      handleEntryDragEnd,
+      handleEntryContextMenu,
+    ],
+  )
 
   const emptyTitle = hasFilter
     ? '没有匹配的文件'
@@ -929,4 +1005,4 @@ export function FilePane({ paneId }: FilePaneProps): React.ReactElement {
       />
     </section>
   )
-}
+})

@@ -7,7 +7,8 @@ import type {
   PluginStorageNamespace,
 } from '@folio/base-contract'
 import { META_DIR_NAME, computeProjectId, isPathInside } from './classify.js'
-import { ProjectManifestSchema, type ProjectManifest } from './types.js'
+import type { ProjectManifest } from '@folio/base-contract'
+import { parseProjectManifest } from './manifest-compat.js'
 
 const READ_ONLY_CODES = new Set(['EACCES', 'EPERM', 'EROFS'])
 
@@ -109,8 +110,10 @@ export function createProjectMetaStore(
   const readJsonIfValid = async (filePath: string): Promise<ProjectManifest | null> => {
     try {
       const raw = await fsp.readFile(filePath, 'utf8')
-      const parsed = ProjectManifestSchema.safeParse(JSON.parse(raw))
-      return parsed.success ? parsed.data : null
+      // 清单是用户元数据的唯一副本：结构漂移时先宽容修复，不能当作「没有清单」
+      // 让后续重扫用空标签覆盖掉用户内容。详见 manifest-compat.ts。
+      const parsed = parseProjectManifest(JSON.parse(raw))
+      return parsed?.manifest ?? null
     } catch {
       return null
     }

@@ -389,4 +389,41 @@ describe('@folio/workspace-files-host', () => {
     )
     expect(notMod.status).toBe(304)
   })
+
+  it('stats individual entries and watches active directories for incremental files:changed topics', async () => {
+    const mdPath = path.join(sampleRoot, 'notes.md')
+    const missingPath = path.join(sampleRoot, 'does-not-exist.png')
+    const initialStat = await runtime.executeAction<{ entries: Record<string, unknown> }>(
+      'files.entries.stat',
+      { paths: [mdPath, missingPath] },
+    )
+    expect(initialStat.entries[path.resolve(mdPath)]).toMatchObject({
+      name: 'notes.md',
+      path: path.resolve(mdPath),
+    })
+    expect(initialStat.entries[path.resolve(missingPath)]).toBeNull()
+
+    const frames: string[] = []
+    const unsub = runtime.events.subscribe(chunk => frames.push(chunk))
+
+    await runtime.executeAction('files.watch.set', { paths: [sampleRoot] })
+    const addedPath = path.join(sampleRoot, 'live-added.txt')
+    await fsp.writeFile(addedPath, 'hello watcher', 'utf8')
+
+    await expect
+      .poll(
+        () =>
+          frames.some(
+            frame =>
+              frame.includes('event: topic') &&
+              frame.includes('"files:changed"') &&
+              frame.includes('live-added.txt'),
+          ),
+        { timeout: 3000, interval: 40 },
+      )
+      .toBe(true)
+
+    await runtime.executeAction('files.watch.set', { paths: [] })
+    unsub()
+  })
 })

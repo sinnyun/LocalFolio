@@ -1,13 +1,7 @@
-export type FsFileCategory =
-  | 'folder'
-  | 'image'
-  | 'video'
-  | 'audio'
-  | 'document'
-  | 'design'
-  | 'code'
-  | 'archive'
-  | 'other'
+import type { MediaCategory } from './media-formats.js'
+
+/** 文件系统分类 = 媒体分类 + `folder`，避免与注册表的分类枚举各写一遍。 */
+export type FsFileCategory = MediaCategory | 'folder'
 
 export interface FsFileClassification {
   readonly ext: string

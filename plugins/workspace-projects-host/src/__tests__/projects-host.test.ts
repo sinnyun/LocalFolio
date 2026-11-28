@@ -17,7 +17,7 @@ import type {
   ProjectAiSamplePreview,
   ProjectCheckResult,
   ProjectDetailResult,
-} from '../types.js'
+} from '@folio/base-contract'
 
 const tempDirs: string[] = []
 
@@ -538,6 +538,70 @@ describe('@folio/workspace-projects-host', () => {
     expect(detail.manifest.aiLastTrace?.status).toBe('error')
     expect(detail.manifest.aiLastTrace?.rawResponse).toBe('invalid non-json response')
     expect(detail.manifest.aiLastTrace?.userPrompt).toContain('Demo readme content')
+
+    disposeProjects()
+    thumbs.dispose()
+    tasksHost.dispose()
+    runtime.dispose()
+  })
+
+  it('supports single-project lookup and library-filtered list without loading unrelated entries', async () => {
+    const dataDir = await makeTempDir()
+    const libRootA = await makeTempDir()
+    const libRootB = await makeTempDir()
+
+    await fsp.mkdir(path.join(libRootA, 'Project One'), { recursive: true })
+    await fsp.writeFile(path.join(libRootA, 'Project One', 'a.txt'), 'alpha')
+    await fsp.mkdir(path.join(libRootB, 'Project Two'), { recursive: true })
+    await fsp.writeFile(path.join(libRootB, 'Project Two', 'b.txt'), 'beta')
+
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({
+      storage,
+      admit: () => true,
+      trustedOrigins: [],
+    })
+    const tasksHost = registerBaseTasksHost({ runtime })
+    const native = createMockNative({ renderCount: 0, opened: [], revealed: [] })
+    const thumbs = createFolioThumbsService({ native, tasks: tasksHost.service })
+
+    const disposeProjects = registerWorkspaceProjectsHost({
+      runtime,
+      storage,
+      tasks: tasksHost.service,
+      native,
+      thumbs,
+      workerPath: null,
+    })
+
+    const addA = await runtime.executeAction<{ library: { id: string } }>('projects.libraries.add', {
+      rootPath: libRootA,
+    })
+    await waitForTasksDone(runtime, 'projects')
+    await runtime.executeAction('projects.libraries.add', {
+      rootPath: libRootB,
+    })
+    await waitForTasksDone(runtime, 'projects')
+
+    const filtered = await runtime.executeAction<LibraryIndex>('projects.libraries.list', {
+      libraryId: addA.library.id,
+    })
+    expect(filtered.libraries).toHaveLength(1)
+    expect(filtered.libraries[0]?.id).toBe(addA.library.id)
+    expect(filtered.projects.map(p => p.name)).toEqual(['Project One'])
+
+    const p1Id = filtered.projects[0]!.id
+    const singleHit = await runtime.executeAction<{ summary: LibraryIndex['projects'][number] | null }>(
+      'projects.project.get',
+      { projectId: p1Id },
+    )
+    expect(singleHit.summary?.name).toBe('Project One')
+
+    const singleMiss = await runtime.executeAction<{ summary: LibraryIndex['projects'][number] | null }>(
+      'projects.project.get',
+      { projectId: 'prj_nonexistent' },
+    )
+    expect(singleMiss.summary).toBeNull()
 
     disposeProjects()
     thumbs.dispose()

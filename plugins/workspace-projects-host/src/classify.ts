@@ -1,242 +1,42 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import type { FileCategory } from './types.js'
+import type { FileCategory } from '@folio/base-contract'
+import { MEDIA_FORMATS, normalizeMediaExtension } from '@folio/base-contract'
 
 interface ExtMeta {
   readonly category: FileCategory
   readonly mime: string
 }
 
-const EXT_MAP: Readonly<Record<string, ExtMeta>> = {
-  // Images
-  '.png': { category: 'image', mime: 'image/png' },
-  '.jpg': { category: 'image', mime: 'image/jpeg' },
-  '.jpeg': { category: 'image', mime: 'image/jpeg' },
-  '.jfif': { category: 'image', mime: 'image/jpeg' },
-  '.webp': { category: 'image', mime: 'image/webp' },
-  '.gif': { category: 'image', mime: 'image/gif' },
-  '.bmp': { category: 'image', mime: 'image/bmp' },
-  '.ico': { category: 'image', mime: 'image/x-icon' },
-  '.avif': { category: 'image', mime: 'image/avif' },
-  '.svg': { category: 'image', mime: 'image/svg+xml' },
-  '.tif': { category: 'image', mime: 'image/tiff' },
-  '.tiff': { category: 'image', mime: 'image/tiff' },
-  '.heic': { category: 'image', mime: 'image/heic' },
-  '.heif': { category: 'image', mime: 'image/heif' },
-  '.raw': { category: 'image', mime: 'image/x-raw' },
-  '.dng': { category: 'image', mime: 'image/x-adobe-dng' },
-
-  // Design / DCC / Creative projects
-  '.psd': { category: 'design', mime: 'image/vnd.adobe.photoshop' },
-  '.psb': { category: 'design', mime: 'image/vnd.adobe.photoshop' },
-  '.ai': { category: 'design', mime: 'application/illustrator' },
-  '.eps': { category: 'design', mime: 'application/postscript' },
-  '.fig': { category: 'design', mime: 'application/octet-stream' },
-  '.sketch': { category: 'design', mime: 'application/octet-stream' },
-  '.xd': { category: 'design', mime: 'application/octet-stream' },
-  '.cdr': { category: 'design', mime: 'application/cdr' },
-  '.indd': { category: 'design', mime: 'application/x-indesign' },
-  '.prproj': { category: 'design', mime: 'application/octet-stream' },
-  '.aep': { category: 'design', mime: 'application/octet-stream' },
-  '.blend': { category: 'design', mime: 'application/x-blender' },
-  '.c4d': { category: 'design', mime: 'application/octet-stream' },
-  '.max': { category: 'design', mime: 'application/octet-stream' },
-  '.fbx': { category: 'design', mime: 'application/octet-stream' },
-  '.obj': { category: 'design', mime: 'text/plain' },
-  '.glb': { category: 'design', mime: 'model/gltf-binary' },
-  '.gltf': { category: 'design', mime: 'model/gltf+json' },
-  '.vectorcraft': { category: 'design', mime: 'application/json' },
-
-  // Videos
-  '.mp4': { category: 'video', mime: 'video/mp4' },
-  '.m4v': { category: 'video', mime: 'video/mp4' },
-  '.webm': { category: 'video', mime: 'video/webm' },
-  '.mov': { category: 'video', mime: 'video/quicktime' },
-  '.mkv': { category: 'video', mime: 'video/x-matroska' },
-  '.avi': { category: 'video', mime: 'video/x-msvideo' },
-  '.wmv': { category: 'video', mime: 'video/x-ms-wmv' },
-  '.flv': { category: 'video', mime: 'video/x-flv' },
-
-  // Audio
-  '.mp3': { category: 'audio', mime: 'audio/mpeg' },
-  '.wav': { category: 'audio', mime: 'audio/wav' },
-  '.ogg': { category: 'audio', mime: 'audio/ogg' },
-  '.flac': { category: 'audio', mime: 'audio/flac' },
-  '.m4a': { category: 'audio', mime: 'audio/mp4' },
-  '.aac': { category: 'audio', mime: 'audio/aac' },
-  '.wma': { category: 'audio', mime: 'audio/x-ms-wma' },
-
-  // Documents
-  '.pdf': { category: 'document', mime: 'application/pdf' },
-  '.doc': { category: 'document', mime: 'application/msword' },
-  '.docx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  },
-  '.xls': { category: 'document', mime: 'application/vnd.ms-excel' },
-  '.xlsx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  },
-  '.ppt': { category: 'document', mime: 'application/vnd.ms-powerpoint' },
-  '.pptx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  },
-  '.txt': { category: 'document', mime: 'text/plain' },
-  '.md': { category: 'document', mime: 'text/markdown' },
-  '.mdx': { category: 'document', mime: 'text/markdown' },
-  '.rtf': { category: 'document', mime: 'application/rtf' },
-  '.csv': { category: 'document', mime: 'text/csv' },
-  '.log': { category: 'document', mime: 'text/plain' },
-
-  // Code
-  '.ts': { category: 'code', mime: 'text/typescript' },
-  '.tsx': { category: 'code', mime: 'text/tsx' },
-  '.js': { category: 'code', mime: 'text/javascript' },
-  '.jsx': { category: 'code', mime: 'text/jsx' },
-  '.mjs': { category: 'code', mime: 'text/javascript' },
-  '.cjs': { category: 'code', mime: 'text/javascript' },
-  '.json': { category: 'code', mime: 'application/json' },
-  '.yaml': { category: 'code', mime: 'application/yaml' },
-  '.yml': { category: 'code', mime: 'application/yaml' },
-  '.toml': { category: 'code', mime: 'application/toml' },
-  '.xml': { category: 'code', mime: 'application/xml' },
-  '.html': { category: 'code', mime: 'text/html' },
-  '.htm': { category: 'code', mime: 'text/html' },
-  '.css': { category: 'code', mime: 'text/css' },
-  '.py': { category: 'code', mime: 'text/x-python' },
-  '.rs': { category: 'code', mime: 'text/x-rust' },
-  '.go': { category: 'code', mime: 'text/x-go' },
-
-  // Archives
-  '.zip': { category: 'archive', mime: 'application/zip' },
-  '.rar': { category: 'archive', mime: 'application/vnd.rar' },
-  '.7z': { category: 'archive', mime: 'application/x-7z-compressed' },
-  '.tar': { category: 'archive', mime: 'application/x-tar' },
-  '.gz': { category: 'archive', mime: 'application/gzip' },
-  '.zpaq': { category: 'archive', mime: 'application/octet-stream' },
+/**
+ * 扩展名 → 分类/MIME 由 `@folio/base-contract` 的单一注册表提供。
+ * 这里不再维护第二份表：新增格式只改注册表，扫描、缩略图与过滤同时生效。
+ */
+function buildExtMap(): Readonly<Record<string, ExtMeta>> {
+  const map: Record<string, ExtMeta> = {}
+  for (const format of MEDIA_FORMATS) {
+    map[format.ext] = { category: format.category, mime: format.mime }
+  }
+  return map
 }
 
+const EXT_MAP: Readonly<Record<string, ExtMeta>> = buildExtMap()
+
 /**
- * L0 misc blacklist mirrored for worker-thread project scanning:
- * plain text, config, source code, logs, temp files, and executables
- * are excluded from thumbnail generation; all other extensions are
- * Try-First eligible (automatically covering .cdr, .blend, .max, etc.).
+ * L0 忽略名单：注册表里标记 `thumbEligible: false` 的格式（纯文本、配置、源码、
+ * 日志、临时文件、可执行文件）。名单本身不再是第二份需要人工同步的数据。
  */
-const THUMB_IGNORED_EXTS = new Set([
-  '.txt',
-  '.md',
-  '.mdx',
-  '.rtf',
-  '.csv',
-  '.tsv',
-  '.json',
-  '.jsonc',
-  '.json5',
-  '.yaml',
-  '.yml',
-  '.toml',
-  '.xml',
-  '.ini',
-  '.cfg',
-  '.conf',
-  '.env',
-  '.properties',
-  '.db',
-  '.sqlite',
-  '.sqlite3',
-  '.wal',
-  '.shm',
-  '.log',
-  '.tmp',
-  '.temp',
-  '.bak',
-  '.swp',
-  '.swo',
-  '.part',
-  '.crdownload',
-  '.lnk',
-  '.url',
-  '.desktop',
-  '.exe',
-  '.dll',
-  '.sys',
-  '.drv',
-  '.ocx',
-  '.com',
-  '.msi',
-  '.msu',
-  '.bat',
-  '.cmd',
-  '.ps1',
-  '.psm1',
-  '.psd1',
-  '.vbs',
-  '.wsf',
-  '.sh',
-  '.bash',
-  '.zsh',
-  '.ts',
-  '.tsx',
-  '.mts',
-  '.cts',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.css',
-  '.scss',
-  '.sass',
-  '.less',
-  '.html',
-  '.htm',
-  '.xhtml',
-  '.map',
-  '.lock',
-  '.py',
-  '.pyc',
-  '.pyo',
-  '.rs',
-  '.go',
-  '.java',
-  '.class',
-  '.c',
-  '.h',
-  '.cpp',
-  '.hpp',
-  '.cc',
-  '.cs',
-  '.php',
-  '.rb',
-  '.lua',
-  '.sql',
-])
+const THUMB_IGNORED_EXTS: ReadonlySet<string> = new Set(
+  MEDIA_FORMATS.filter(format => !format.thumbEligible).map(format => format.ext),
+)
 
-const ALPHA_EXTS = new Set(['.png', '.webp', '.gif', '.ico', '.svg', '.psd', '.psb'])
+const ALPHA_EXTS: ReadonlySet<string> = new Set(
+  MEDIA_FORMATS.filter(format => format.alpha === true).map(format => format.ext),
+)
 
-const STREAMABLE_MEDIA_EXTS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.jfif',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.ico',
-  '.avif',
-  '.svg',
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.mov',
-  '.mp3',
-  '.wav',
-  '.ogg',
-  '.flac',
-  '.m4a',
-  '.aac',
-])
+const STREAMABLE_MEDIA_EXTS: ReadonlySet<string> = new Set(
+  MEDIA_FORMATS.filter(format => format.streamable === true).map(format => format.ext),
+)
 
 export const META_DIR_NAME = '.folio-meta'
 
@@ -266,7 +66,7 @@ export function classifyProjectFile(
   readonly mime: string
   readonly thumbSupported: boolean
 } {
-  const ext = path.extname(fileName).toLowerCase()
+  const ext = normalizeMediaExtension(fileName)
   const known = EXT_MAP[ext]
   const explicitlySupported = Boolean(supportedThumbExts && supportedThumbExts.has(ext))
   const thumbSupported = Boolean(ext) && (explicitlySupported || !THUMB_IGNORED_EXTS.has(ext))

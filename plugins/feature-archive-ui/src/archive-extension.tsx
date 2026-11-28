@@ -6,7 +6,7 @@ import type {
   ProjectsUiProjectInfo,
   TaskSnapshot,
 } from '@folio/base-contract'
-import { rpcCall } from '@folio/base-contract/rpc'
+import { rpcCall, rpcCallWithConfirmation } from '@folio/base-contract/rpc'
 import { Archive, Download, FolderDown } from 'lucide-react'
 import { Badge, Button } from '@folio/base-ui-kit/client'
 import { ArchiveInspectorSection } from './components/ArchiveInspectorSection.js'
@@ -82,10 +82,18 @@ async function cleanUnmodifiedExtractedFiles(
   ctx: ProjectsUiExtensionContext,
   projectId: string,
 ): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.confirm === 'function' &&
+    !window.confirm('确认直接删除已归档项目中未修改的临时提取文件？此操作不可逆，原始归档包不受影响。')
+  ) {
+    return
+  }
   try {
-    const res = await rpcCall<{ removedCount: number }>('archive.project.cleanExtracted', {
-      projectId,
-    })
+    const res = await rpcCallWithConfirmation<{ removedCount: number }>(
+      'archive.project.cleanExtracted',
+      { projectId },
+    )
     await Promise.all([ctx.refreshSelectedProject(), ctx.refreshProjects()])
     if (res.removedCount > 0) {
       ctx.notify(`已直接删除 ${res.removedCount} 个未修改的归档提取文件`, true)

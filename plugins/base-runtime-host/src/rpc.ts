@@ -3,7 +3,8 @@ import { Hono } from 'hono'
 import {
   FolioError,
   normalizeError,
-  type ActionSource,
+  type ActionConfirmation,
+  type ActionExecuteOptions,
   type EventBus,
   type FolioRouteHandler,
   type FolioRouteMethod,
@@ -13,6 +14,14 @@ import {
 
 const MAX_RPC_BODY_BYTES = 2 * 1024 * 1024 // 2 MB
 const SSE_HEARTBEAT_MS = 25_000
+
+/** 危险动作确认所需的请求头。放在头部而不是请求体，动作的 Zod 输入结构不必被确认字段污染。 */
+export const CONFIRM_HEADERS = {
+  idempotencyKey: 'x-folio-idempotency-key',
+  challengeId: 'x-folio-challenge-id',
+  planHash: 'x-folio-plan-hash',
+  acknowledged: 'x-folio-acknowledged',
+} as const
 
 const rawNodeRequests = new WeakMap<Request, IncomingMessage>()
 
@@ -118,7 +127,7 @@ export interface CreateRpcOptions {
   readonly executeAction: (
     id: string,
     rawInput: unknown,
-    options?: { source?: ActionSource; signal?: AbortSignal },
+    options?: ActionExecuteOptions,
   ) => Promise<unknown>
   readonly hasAction: (id: string) => boolean
   readonly events: ManagedEventBus
@@ -273,14 +282,25 @@ export function createRpcApp(options: CreateRpcOptions): FolioRpc {
     }
 
     try {
+      const idempotencyKey = c.req.header(CONFIRM_HEADERS.idempotencyKey)?.trim() || undefined
+      const challengeId = c.req.header(CONFIRM_HEADERS.challengeId)?.trim()
+      const planHash = c.req.header(CONFIRM_HEADERS.planHash)?.trim()
+      const acknowledged = c.req.header(CONFIRM_HEADERS.acknowledged)?.trim() === 'true'
+      const confirmation: ActionConfirmation | undefined =
+        acknowledged && challengeId && planHash
+          ? { challengeId, planHash, acknowledged: true }
+          : undefined
+
       const data = await options.executeAction(actionId, rawBody, {
         source: 'rpc',
         signal: c.req.raw.signal,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(confirmation === undefined ? {} : { confirmation }),
       })
       return c.json({ ok: true, data }, 200)
     } catch (error) {
       const { status, payload } = normalizeError(error)
-      return c.json({ ok: false, error: payload }, status as 400 | 403 | 404 | 500)
+      return c.json({ ok: false, error: payload }, status as 400 | 403 | 404 | 409 | 500)
     }
   })
 

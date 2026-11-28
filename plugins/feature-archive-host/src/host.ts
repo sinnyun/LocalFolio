@@ -401,6 +401,7 @@ export function registerFeatureArchiveHost(
         let succeeded = 0
         let failed = 0
         let lastError: string | null = null
+        const succeededRelPaths: string[] = []
         const report = (message: string): void => {
           helpers.reportProgress({
             current: succeeded + failed,
@@ -428,6 +429,7 @@ export function registerFeatureArchiveHost(
             if (!ready) throw new Error('本机取图链路未生成缩略图')
             helpers.items.succeed(file.relPath)
             succeeded += 1
+            succeededRelPaths.push(file.relPath)
           } catch (err) {
             helpers.throwIfAborted()
             const message = err instanceof Error ? err.message : String(err)
@@ -436,6 +438,12 @@ export function registerFeatureArchiveHost(
             lastError = `${file.relPath}：${message}`
           }
           report(`已处理 ${succeeded + failed}/${selected.length} 个文件`)
+        }
+        if (succeededRelPaths.length > 0) {
+          runtime.events.emitEvent('thumbs:updated', {
+            projectId: project.id,
+            relPaths: succeededRelPaths,
+          })
         }
         if (succeeded === 0 && lastError) {
           throw new FolioError('archive_thumbs_failed', lastError, 422)
@@ -980,6 +988,7 @@ export function registerFeatureArchiveHost(
         id: 'archive.project.cleanExtracted',
         title: '直接删除已归档项目中未修改的临时提取文件',
         tier: 'modify',
+        risk: 'critical',
         input: z.object({
           projectId: z.string().min(1),
           relPaths: z.array(z.string().min(1)).optional(),

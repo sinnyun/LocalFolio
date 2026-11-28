@@ -214,11 +214,13 @@ export function registerFeatureThumbsEagleHost(
             },
           })
 
+          const readyFilePaths = results.filter(r => r.status === 'READY').map(r => r.filePath)
+          let readyRelPaths: string[] = []
           // Mirror completed thumbnails into project .folio-meta if triggered from Project Library
           if (input.projectId && projectsHost) {
             const project = await projectsHost.resolveProject(input.projectId)
             if (project) {
-              const readyRelPaths = results
+              readyRelPaths = results
                 .filter(r => r.status === 'READY')
                 .map(r => path.relative(project.path, r.filePath).replace(/\\/g, '/'))
                 .filter(rel => rel && !rel.startsWith('..') && !path.isAbsolute(rel))
@@ -232,8 +234,16 @@ export function registerFeatureThumbsEagleHost(
             }
           }
 
-          runtime.events.emitInvalidate('projects')
-          runtime.events.emitInvalidate('files')
+          if (readyFilePaths.length > 0) {
+            runtime.events.emitEvent('thumbs:updated', {
+              ...(input.projectId ? { projectId: input.projectId } : {}),
+              ...(readyRelPaths.length > 0 ? { relPaths: readyRelPaths } : {}),
+              filePaths: readyFilePaths,
+            })
+          }
+          if (!input.projectId && readyFilePaths.length > 0) {
+            runtime.events.emitInvalidate('files', readyFilePaths[0])
+          }
           const result = {
             total: results.length,
             ready: results.filter(r => r.status === 'READY').length,

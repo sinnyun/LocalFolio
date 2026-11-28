@@ -1,16 +1,16 @@
 import { z } from 'zod'
+import { MEDIA_CATEGORIES, type MediaCategory } from './media-formats.js'
 
-export const FileCategorySchema = z.enum([
-  'image',
-  'video',
-  'audio',
-  'document',
-  'design',
-  'code',
-  'archive',
-  'other',
-])
-export type FileCategory = z.infer<typeof FileCategorySchema>
+/**
+ * 项目库的数据形状（单一来源）。
+ *
+ * 与 `projects.ts` 的分工：`projects.ts` 是服务接口（`FolioProjectsHostService` /
+ * `FolioProjectsUiService`），本文件是它们传输的数据结构。Host 与工作区界面都从这里
+ * 取类型，不再各写一份；`plugins/workspace-projects-host/src/types.ts` 只是转发。
+ */
+
+export const FileCategorySchema = z.enum(MEDIA_CATEGORIES)
+export type FileCategory = MediaCategory
 
 export const ProjectFileEntrySchema = z.object({
   relPath: z.string(),
@@ -75,6 +75,38 @@ export const ProjectAiTraceSchema = z.object({
 })
 export type ProjectAiTrace = z.infer<typeof ProjectAiTraceSchema>
 
+/**
+ * 内容层：人工编辑与 AI 生成分开保存。
+ *
+ * 规则：
+ * - AI 重新分析只替换 `ai` 层，永不覆盖 `manual` 层；
+ * - 展示与索引读的是「投影值」（Host 侧 `layers.ts`），标签取两层并集、单值字段人工优先；
+ * - `manifest.tags/summary/projectType` 保留为投影缓存，旧版本 UI 不必改就能继续工作。
+ */
+export const ProjectContentLayerSchema = z.object({
+  tags: z.array(z.string()).default([]),
+  summary: z.string().default(''),
+  projectType: z.string().default(''),
+  updatedAt: z.number().default(0),
+})
+export type ProjectContentLayer = z.infer<typeof ProjectContentLayerSchema>
+
+export const ProjectAiLayerSchema = ProjectContentLayerSchema.extend({
+  provider: z.string().default(''),
+  model: z.string().default(''),
+})
+export type ProjectAiLayer = z.infer<typeof ProjectAiLayerSchema>
+
+export const ProjectLayersSchema = z.object({
+  manual: ProjectContentLayerSchema,
+  ai: ProjectAiLayerSchema.nullable().default(null),
+})
+export type ProjectLayers = z.infer<typeof ProjectLayersSchema>
+
+export type ProjectArchiveSourceDisposal = 'recycle' | 'keep' | 'delete'
+export type ProjectArchiveLayout = 'single' | 'backup-chunk'
+export type ProjectArchiveCompressionMethod = 'default' | 'm9' | 'm7'
+
 export const ArchiveSourceDisposalSchema = z.enum(['recycle', 'keep', 'delete'])
 export type ArchiveSourceDisposal = z.infer<typeof ArchiveSourceDisposalSchema>
 
@@ -103,7 +135,10 @@ export const ProjectArchiveMetaSchema = z.object({
   versions: z.number().int().positive().default(1),
   extractedFiles: z.array(ProjectArchiveExtractedFileSchema).default([]),
 })
+/** 落盘形状：schema 默认值已生效，字段齐全。 */
 export type ProjectArchiveMeta = z.infer<typeof ProjectArchiveMetaSchema>
+/** 传入形状：可省字段由 schema 默认值补齐。服务接口接受这种形状。 */
+export type ProjectArchiveMetaInfo = z.input<typeof ProjectArchiveMetaSchema>
 
 export const ProjectManifestSchema = z.object({
   version: z.literal(1),
@@ -119,6 +154,8 @@ export const ProjectManifestSchema = z.object({
   tags: z.array(z.string()),
   aiExtractedAt: z.number().nullable(),
   aiLastTrace: ProjectAiTraceSchema.nullable().default(null),
+  /** 人工层与 AI 层。缺失表示旧版清单：此时扁平字段整体视为人工内容。 */
+  layers: ProjectLayersSchema.optional(),
   archive: ProjectArchiveMetaSchema.nullable().default(null),
   stats: ProjectStatsSchema,
   fingerprintDigest: z.string(),
@@ -163,6 +200,13 @@ export const ProjectSummarySchema = z.object({
 })
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>
 
+export const LibraryIndexSchema = z.object({
+  version: z.literal(1),
+  libraries: z.array(LibraryRootSchema),
+  projects: z.array(ProjectSummarySchema),
+})
+export type LibraryIndex = z.infer<typeof LibraryIndexSchema>
+
 export interface AiModelOption {
   readonly provider: string
   readonly model: string
@@ -176,28 +220,24 @@ export interface AiStatusResult {
   readonly reason?: string
 }
 
+/** AI 采样预览里的项目摘要（采样快照，不是持久化数据）。 */
+export interface ProjectSampleSummary {
+  readonly projectName: string
+  readonly fileCount: number
+  readonly folderCount: number
+  readonly totalBytes: number
+  readonly categories: Readonly<Record<string, number>>
+  readonly topExtensions: readonly { readonly ext: string; readonly count: number }[]
+  readonly treeLines: readonly string[]
+  readonly textSnippets: readonly { readonly relPath: string; readonly content: string }[]
+  readonly coverCandidates: readonly string[]
+}
+
 export interface ProjectAiSamplePreview {
-  readonly sample: {
-    readonly projectName: string
-    readonly fileCount: number
-    readonly folderCount: number
-    readonly totalBytes: number
-    readonly categories: Readonly<Record<string, number>>
-    readonly topExtensions: readonly { readonly ext: string; readonly count: number }[]
-    readonly treeLines: readonly string[]
-    readonly textSnippets: readonly { readonly relPath: string; readonly content: string }[]
-    readonly coverCandidates: readonly string[]
-  }
+  readonly sample: ProjectSampleSummary
   readonly systemPrompt: string
   readonly userPrompt: string
 }
-
-export const LibraryIndexSchema = z.object({
-  version: z.literal(1),
-  libraries: z.array(LibraryRootSchema),
-  projects: z.array(ProjectSummarySchema),
-})
-export type LibraryIndex = z.infer<typeof LibraryIndexSchema>
 
 export interface ProjectDetailResult {
   readonly summary: ProjectSummary

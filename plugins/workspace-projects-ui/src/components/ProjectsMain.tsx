@@ -26,7 +26,7 @@ import {
   EmptyTitle,
   cn,
 } from '@folio/base-ui-kit/client'
-import { useProjects } from '../context.js'
+import { useProjectFileThumbRevision, useProjects, useProjectsSelection } from '../context.js'
 import {
   buildProjectFileGroups,
   buildProjectThumbUrl,
@@ -63,19 +63,121 @@ const SORT_OPTIONS = [
   { value: 'type', label: '按文件类型' },
 ] as const
 
-export function ProjectsMain(props: FrameViewProps): React.ReactElement {
+interface ProjectFileCardProps {
+  readonly projectId: string
+  readonly file: ProjectFileEntry
+  readonly layout: CollectionItemRenderLayout
+  readonly isSelected: boolean
+  readonly onSelect: (file: ProjectFileEntry) => void
+  readonly onDoubleClick: (file: ProjectFileEntry) => void
+  readonly onContextMenu: (file: ProjectFileEntry, clientX: number, clientY: number) => void
+}
+
+const ProjectFileCard = React.memo(function ProjectFileCard({
+  projectId,
+  file,
+  layout,
+  isSelected,
+  onSelect,
+  onDoubleClick,
+  onContextMenu,
+}: ProjectFileCardProps): React.ReactElement {
+  const thumbRevision = useProjectFileThumbRevision(projectId, file.relPath)
+  const thumbSrc = file.thumbSupported
+    ? buildProjectThumbUrl(projectId, file.relPath, file.thumbKey, thumbRevision)
+    : null
+  const interactionProps = {
+    type: 'button' as const,
+    'data-lf-project-card': file.relPath,
+    onClick: () => onSelect(file),
+    onDoubleClick: () => onDoubleClick(file),
+    onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault()
+      onSelect(file)
+      onContextMenu(file, event.clientX, event.clientY)
+    },
+  }
+
+  if (layout.mode === 'list') {
+    return (
+      <button
+        {...interactionProps}
+        className={cn(
+          'grid h-full w-full grid-cols-[1fr_116px_76px_120px] items-center gap-2 rounded px-3 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none',
+          isSelected && 'bg-accent text-accent-foreground',
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <LazyThumbImage
+            src={thumbSrc}
+            alt={file.name}
+            category={file.category}
+            ext={file.ext}
+            compact
+            fallbackIconSize={16}
+            objectFit="contain"
+            className="size-7 shrink-0"
+          />
+          <span className="truncate font-medium">{file.name}</span>
+        </div>
+        <span className="truncate text-[11px] text-muted-foreground">
+          {categoryLabel(file.category)}
+        </span>
+        <span className="text-right text-[11px] tabular-nums text-muted-foreground">
+          {formatBytes(file.size)}
+        </span>
+        <span className="text-right text-[11px] tabular-nums text-muted-foreground">
+          {formatDateTime(file.mtimeMs)}
+        </span>
+      </button>
+    )
+  }
+
+  return (
+    <button
+      {...interactionProps}
+      className={cn(
+        'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card p-2 text-left transition-colors',
+        isSelected
+          ? 'border-primary ring-1 ring-primary/40'
+          : 'border-border hover:border-primary/40',
+      )}
+    >
+      <div className="relative min-h-0 w-full flex-1">
+        <LazyThumbImage
+          src={thumbSrc}
+          alt={file.name}
+          category={file.category}
+          ext={file.ext}
+          objectFit={layout.mode === 'grid' ? 'contain' : 'cover'}
+          onAspectRatio={layout.reportAspectRatio}
+          className="h-full w-full"
+        />
+      </div>
+      <div className="mt-1.5 min-w-0">
+        <div className="truncate text-xs font-medium" title={file.name}>
+          {file.name}
+        </div>
+        <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+          <span>{categoryLabel(file.category)}</span>
+          <span>{formatBytes(file.size)}</span>
+        </div>
+      </div>
+    </button>
+  )
+})
+
+export const ProjectsMain = React.memo(function ProjectsMain(props: FrameViewProps): React.ReactElement {
   const { overviewActive } = useProjects()
   return overviewActive ? <ProjectsOverview {...props} /> : <ProjectFilesView {...props} />
-}
+})
 
 function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
   const {
     libraries,
     selectedProject,
-    thumbnailRevision,
     detailLoading,
     projectManifest,
-    selectedFile,
     fileSearchQuery,
     categoryFilter,
     viewMode,
@@ -89,7 +191,6 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     extensionContext,
     lightbox,
     closeProject,
-    selectFile,
     setFileSearchQuery,
     setCategoryFilter,
     setViewMode,
@@ -108,6 +209,7 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     setLightboxIndex,
     openFileContextMenu,
   } = useProjects()
+  const { selectedFile, selectFile } = useProjectsSelection()
 
   const filteredGroups = React.useMemo(
     () =>
@@ -129,123 +231,53 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     setCollapsedGroups(new Set())
   }, [selectedProject?.id])
 
-  const toggleGroupCollapsed = (key: string): void => {
+  const toggleGroupCollapsed = React.useCallback((key: string): void => {
     setCollapsedGroups(prev => {
       const next = new Set(prev)
       if (next.has(key)) next.delete(key)
       else next.add(key)
       return next
     })
-  }
+  }, [])
 
   const allCollapsed =
     filteredGroups.length > 0 && filteredGroups.every(group => collapsedGroups.has(group.relPath))
 
-  const toggleAllGroups = (collapse: boolean): void => {
-    setCollapsedGroups(collapse ? new Set(filteredGroups.map(group => group.relPath)) : new Set())
-  }
+  const toggleAllGroups = React.useCallback(
+    (collapse: boolean): void => {
+      setCollapsedGroups(collapse ? new Set(filteredGroups.map(group => group.relPath)) : new Set())
+    },
+    [filteredGroups],
+  )
 
-  const handleCardDoubleClick = (file: ProjectFileEntry): void => {
-    if (file.category === 'image') {
-      openLightboxForFile(file)
-    } else {
-      void openFile(file)
-    }
-  }
+  const handleCardDoubleClick = React.useCallback(
+    (file: ProjectFileEntry): void => {
+      if (file.category === 'image') {
+        openLightboxForFile(file)
+      } else {
+        void openFile(file)
+      }
+    },
+    [openFile, openLightboxForFile],
+  )
 
-  const renderFile = (
-    file: ProjectFileEntry,
-    layout: CollectionItemRenderLayout,
-  ): React.ReactElement => {
-    const isSelected = selectedFile?.relPath === file.relPath
-    const thumbSrc = file.thumbSupported
-      ? buildProjectThumbUrl(
-          selectedProject!.id,
-          file.relPath,
-          file.thumbKey,
-          thumbnailRevision,
-        )
-      : null
-    const interactionProps = {
-      type: 'button' as const,
-      'data-lf-project-card': file.relPath,
-      onClick: () => selectFile(file),
-      onDoubleClick: () => handleCardDoubleClick(file),
-      onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => {
-        event.preventDefault()
-        selectFile(file)
-        openFileContextMenu(file, event.clientX, event.clientY)
-      },
-    }
+  const selectedRelPath = selectedFile?.relPath ?? null
+  const activeProjectId = selectedProject?.id ?? ''
 
-    if (layout.mode === 'list') {
-      return (
-        <button
-          {...interactionProps}
-          className={cn(
-            'grid h-full w-full grid-cols-[1fr_116px_76px_120px] items-center gap-2 rounded px-3 text-left text-xs transition-colors hover:bg-accent/50',
-            isSelected && 'bg-accent text-accent-foreground',
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <LazyThumbImage
-              src={thumbSrc}
-              alt={file.name}
-              category={file.category}
-              ext={file.ext}
-              compact
-              fallbackIconSize={16}
-              objectFit="contain"
-              className="size-7 shrink-0"
-            />
-            <span className="truncate font-medium">{file.name}</span>
-          </div>
-          <span className="truncate text-[11px] text-muted-foreground">
-            {categoryLabel(file.category)}
-          </span>
-          <span className="text-right text-[11px] tabular-nums text-muted-foreground">
-            {formatBytes(file.size)}
-          </span>
-          <span className="text-right text-[11px] tabular-nums text-muted-foreground">
-            {formatDateTime(file.mtimeMs)}
-          </span>
-        </button>
-      )
-    }
-
-    return (
-      <button
-        {...interactionProps}
-        className={cn(
-          'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card p-2 text-left transition-colors',
-          isSelected
-            ? 'border-primary ring-1 ring-primary/40'
-            : 'border-border hover:border-primary/40',
-        )}
-      >
-        <div className="relative min-h-0 w-full flex-1">
-          <LazyThumbImage
-            src={thumbSrc}
-            alt={file.name}
-            category={file.category}
-            ext={file.ext}
-            objectFit={layout.mode === 'grid' ? 'contain' : 'cover'}
-            onAspectRatio={layout.reportAspectRatio}
-            className="h-full w-full"
-          />
-        </div>
-        <div className="mt-1.5 min-w-0">
-          <div className="truncate text-xs font-medium" title={file.name}>
-            {file.name}
-          </div>
-          <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-            <span>{categoryLabel(file.category)}</span>
-            <span>{formatBytes(file.size)}</span>
-          </div>
-        </div>
-      </button>
-    )
-  }
+  const renderFile = React.useCallback(
+    (file: ProjectFileEntry, layout: CollectionItemRenderLayout): React.ReactElement => (
+      <ProjectFileCard
+        projectId={activeProjectId}
+        file={file}
+        layout={layout}
+        isSelected={selectedRelPath === file.relPath}
+        onSelect={selectFile}
+        onDoubleClick={handleCardDoubleClick}
+        onContextMenu={openFileContextMenu}
+      />
+    ),
+    [activeProjectId, selectedRelPath, selectFile, handleCardDoubleClick, openFileContextMenu],
+  )
 
   if (libraries.length === 0) {
     return (

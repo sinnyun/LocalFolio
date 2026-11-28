@@ -6,7 +6,7 @@ import type {
   AiStatusResult,
   ProjectAiTrace,
   ProjectManifest,
-} from './types.js'
+} from '@folio/base-contract'
 
 export interface DshLlmProviderInfoLike {
   readonly id: string

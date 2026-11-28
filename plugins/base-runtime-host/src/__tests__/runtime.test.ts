@@ -207,8 +207,7 @@ describe('@folio/base-runtime-host', () => {
     expect(afterDispose.status).toBe(404)
   })
 
-  it('keeps ctx.signal un-aborted across POST body read and async action execution in nodeHandler', async () => {
-    let abortedAtStart = true
+  it('keeps ctx.signal un-aborted across POST body read and async action execution in nodeHandler', async () => {    let abortedAtStart = true
     let abortedAfterYield = true
 
     const off = runtime.registerAction(
@@ -257,5 +256,246 @@ describe('@folio/base-runtime-host', () => {
       off()
       await new Promise<void>(resolve => server.close(() => resolve()))
     }
+  })
+})
+
+describe('@folio/base-runtime-host · 危险动作二次确认与幂等键', () => {
+  let tmpDir: string
+  let runtime: ManagedFolioRuntime
+  let executions: number
+  let disposeDemo: () => void
+
+  const demoInput = z.object({ targetId: z.string().min(1), recursive: z.boolean().default(false) })
+
+  beforeEach(async () => {
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'folio-critical-'))
+    executions = 0
+    runtime = createFolioRuntimeService({
+      storage: createFolioStorageService({ dataDir: tmpDir }),
+      admit: () => true,
+    })
+    disposeDemo = runtime.registerAction(
+      defineAction({
+        id: 'demo.purge',
+        title: '永久清理演示数据',
+        tier: 'delete',
+        risk: 'critical',
+        input: demoInput,
+        run: async input => {
+          executions += 1
+          return { removed: input.targetId }
+        },
+      }),
+    )
+    runtime.registerAction(
+      defineAction({
+        id: 'demo.normal',
+        title: '普通读写',
+        tier: 'modify',
+        input: demoInput,
+        run: async input => {
+          executions += 1
+          return { touched: input.targetId }
+        },
+      }),
+    )
+  })
+
+  afterEach(async () => {
+    disposeDemo()
+    runtime.dispose()
+    await fsp.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  const detailsOf = (error: unknown): Record<string, unknown> => {
+    const cast = error as { code?: string; details?: Record<string, unknown> }
+    expect(cast.code).toBe('confirmation_required')
+    return cast.details ?? {}
+  }
+
+  it('普通动作不受影响', async () => {
+    await expect(
+      runtime.executeAction('demo.normal', { targetId: 'a' }),
+    ).resolves.toEqual({ touched: 'a' })
+    expect(executions).toBe(1)
+  })
+
+  it('危险动作首次调用只返回风险说明，不执行', async () => {
+    let captured: unknown
+    try {
+      await runtime.executeAction('demo.purge', { targetId: 'x' }, { idempotencyKey: 'k1' })
+    } catch (error) {
+      captured = error
+    }
+    const details = detailsOf(captured)
+    expect(executions).toBe(0)
+    expect(details).toMatchObject({
+      actionId: 'demo.purge',
+      risk: 'critical',
+      idempotencyKey: 'k1',
+      recoverable: false,
+    })
+    expect(typeof details.challengeId).toBe('string')
+    expect(typeof details.planHash).toBe('string')
+    expect(Number(details.expiresAt)).toBeGreaterThan(Number(details.issuedAt))
+  })
+
+  it('缺幂等键直接拒绝', async () => {
+    await expect(runtime.executeAction('demo.purge', { targetId: 'x' })).rejects.toMatchObject({
+      code: 'idempotency_key_required',
+      status: 400,
+    })
+    expect(executions).toBe(0)
+  })
+
+  it('带正确确认后执行一次，重放同一幂等键返回缓存结果', async () => {
+    let details: Record<string, unknown> = {}
+    try {
+      await runtime.executeAction('demo.purge', { targetId: 'y' }, { idempotencyKey: 'k2' })
+    } catch (error) {
+      details = detailsOf(error)
+    }
+
+    const confirmation = {
+      challengeId: String(details.challengeId),
+      planHash: String(details.planHash),
+      acknowledged: true as const,
+    }
+    await expect(
+      runtime.executeAction(
+        'demo.purge',
+        { targetId: 'y' },
+        { idempotencyKey: 'k2', confirmation },
+      ),
+    ).resolves.toEqual({ removed: 'y' })
+    expect(executions).toBe(1)
+
+    // 重放：不再执行，直接返回缓存
+    await expect(
+      runtime.executeAction('demo.purge', { targetId: 'y' }, { idempotencyKey: 'k2' }),
+    ).resolves.toEqual({ removed: 'y' })
+    expect(executions).toBe(1)
+
+    // 同幂等键换动作或换参数必须报冲突，不能复用旧结果
+    await expect(
+      runtime.executeAction('demo.purge', { targetId: 'other' }, { idempotencyKey: 'k2' }),
+    ).rejects.toMatchObject({ code: 'idempotency_conflict', status: 409 })
+    await expect(
+      runtime.executeAction('demo.normal', { targetId: 'y' }, { idempotencyKey: 'k2' }),
+    ).rejects.toMatchObject({ code: 'idempotency_conflict', status: 409 })
+  })
+
+  it('参数被篡改时计划指纹不匹配且不执行', async () => {
+    let details: Record<string, unknown> = {}
+    try {
+      await runtime.executeAction('demo.purge', { targetId: 'z' }, { idempotencyKey: 'k3' })
+    } catch (error) {
+      details = detailsOf(error)
+    }
+
+    await expect(
+      runtime.executeAction(
+        'demo.purge',
+        { targetId: 'z', recursive: true },
+        {
+          idempotencyKey: 'k3',
+          confirmation: {
+            challengeId: String(details.challengeId),
+            planHash: String(details.planHash),
+            acknowledged: true,
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'confirmation_mismatch', status: 409 })
+    expect(executions).toBe(0)
+  })
+
+  it('伪造的挑战与重复消费都被拒绝', async () => {
+    let details: Record<string, unknown> = {}
+    try {
+      await runtime.executeAction('demo.purge', { targetId: 'w' }, { idempotencyKey: 'k4' })
+    } catch (error) {
+      details = detailsOf(error)
+    }
+
+    await expect(
+      runtime.executeAction(
+        'demo.purge',
+        { targetId: 'w' },
+        {
+          idempotencyKey: 'k4',
+          confirmation: {
+            challengeId: 'not-a-real-challenge',
+            planHash: String(details.planHash),
+            acknowledged: true,
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'confirmation_not_found' })
+
+    const confirmation = {
+      challengeId: String(details.challengeId),
+      planHash: String(details.planHash),
+      acknowledged: true as const,
+    }
+    await expect(
+      runtime.executeAction(
+        'demo.purge',
+        { targetId: 'w' },
+        { idempotencyKey: 'k4', confirmation },
+      ),
+    ).resolves.toEqual({ removed: 'w' })
+
+    // 换一个幂等键复用同一份已消费的确认
+    await expect(
+      runtime.executeAction(
+        'demo.purge',
+        { targetId: 'w' },
+        { idempotencyKey: 'k4-other', confirmation },
+      ),
+    ).rejects.toMatchObject({ code: 'confirmation_consumed' })
+    expect(executions).toBe(1)
+  })
+
+  it('HTTP 头上完成两步确认', async () => {
+    const base = 'http://127.0.0.1:3081/lf/rpc/demo.purge'
+    const first = await runtime.rpc.fetch(
+      new Request(base, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3081',
+          origin: 'http://127.0.0.1:3081',
+          'content-type': 'application/json',
+          'x-folio-idempotency-key': 'http-key-1',
+        },
+        body: JSON.stringify({ targetId: 'h' }),
+      }),
+    )
+    expect(first.status).toBe(409)
+    const firstBody = (await first.json()) as {
+      ok: boolean
+      error: { code: string; details: { challengeId: string; planHash: string } }
+    }
+    expect(firstBody.error.code).toBe('confirmation_required')
+    expect(executions).toBe(0)
+
+    const second = await runtime.rpc.fetch(
+      new Request(base, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:3081',
+          origin: 'http://127.0.0.1:3081',
+          'content-type': 'application/json',
+          'x-folio-idempotency-key': 'http-key-1',
+          'x-folio-challenge-id': firstBody.error.details.challengeId,
+          'x-folio-plan-hash': firstBody.error.details.planHash,
+          'x-folio-acknowledged': 'true',
+        },
+        body: JSON.stringify({ targetId: 'h' }),
+      }),
+    )
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual({ ok: true, data: { removed: 'h' } })
+    expect(executions).toBe(1)
   })
 })

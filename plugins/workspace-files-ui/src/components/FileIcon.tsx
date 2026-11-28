@@ -14,6 +14,7 @@ export interface FileCategoryIconProps {
 export interface FileThumbnailProps {
   readonly entry: FileEntry
   readonly sizePx: number
+  readonly thumbRevision?: string
   readonly compact?: boolean
   readonly objectFit?: 'cover' | 'contain'
   readonly onAspectRatio?: (naturalWidth: number, naturalHeight: number) => void
@@ -23,13 +24,15 @@ export interface FileThumbnailProps {
 export function FileThumbnail({
   entry,
   sizePx,
+  thumbRevision,
   compact = false,
   objectFit = 'contain',
   onAspectRatio,
   className,
 }: FileThumbnailProps): React.ReactElement {
   const bucket = snapThumbBucket(sizePx)
-  const thumbUrl = entry.thumbSupported ? buildThumbUrl(entry, bucket) : null
+  const baseThumbUrl = entry.thumbSupported ? buildThumbUrl(entry, bucket) : null
+  const thumbUrl = baseThumbUrl && thumbRevision ? `${baseThumbUrl}&rev=${encodeURIComponent(thumbRevision)}` : baseThumbUrl
   const iconSize = compact ? 18 : Math.max(28, Math.min(56, Math.round(sizePx * 0.36)))
 
   return (

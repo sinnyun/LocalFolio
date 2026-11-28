@@ -28,7 +28,15 @@ import {
   cn,
   toast,
 } from '@folio/base-ui-kit/client'
-import { useFiles } from '../context.js'
+import {
+  useFileEntryRevision,
+  useFileMetaRecord,
+  useFileThumbRevision,
+  useFilesActions,
+  useFilesActiveLocation,
+  useFilesSelection,
+  useFilesTags,
+} from '../context.js'
 import {
   categoryLabel,
   formatBytes,
@@ -37,26 +45,22 @@ import {
 import type { FileInspectResult } from '../types.js'
 import { FileCategoryIcon } from './FileIcon.js'
 
-export function FilesInspector(_props: FrameViewProps): React.ReactElement {
+export const FilesInspector = React.memo(function FilesInspector(_props: FrameViewProps): React.ReactElement {
+  const { tags } = useFilesTags()
+  const activeLocation = useFilesActiveLocation()
+  const { selectedEntry, selectedPaneId } = useFilesSelection()
   const {
-    metadata,
-    panes,
-    activePaneId,
-    selectedEntry,
-    selectedPaneId,
     navigatePane,
     revealInExplorer,
     openLightboxForEntry,
     isFavoritePath,
     addFavorite,
     removeFavorite,
-    getFileMeta,
     setFileMeta,
     createTag,
     setTagManagerOpen,
-  } = useFiles()
+  } = useFilesActions()
 
-  const activePane = panes[activePaneId]
   const [inspect, setInspect] = React.useState<FileInspectResult | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -64,7 +68,9 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
   const [thumbFailed, setThumbFailed] = React.useState(false)
 
   const targetPath = selectedEntry?.path ?? null
-  const currentMeta = targetPath ? getFileMeta(targetPath) : null
+  const currentMeta = useFileMetaRecord(targetPath)
+  const entryRev = useFileEntryRevision(targetPath)
+  const thumbRev = useFileThumbRevision(targetPath)
   const currentRating = currentMeta?.rating ?? 0
   const currentTagIds = currentMeta?.tagIds ?? []
   const savedNote = currentMeta?.note ?? ''
@@ -80,7 +86,7 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
     }
 
     const controller = new AbortController()
-    setLoading(true)
+    setLoading(prev => (inspect?.entry.path === targetPath ? prev : true))
     setError(null)
     void rpcCall<FileInspectResult>('files.inspect', { path: targetPath }, { signal: controller.signal })
       .then(res => {
@@ -99,7 +105,7 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
     return () => {
       controller.abort()
     }
-  }, [targetPath])
+  }, [targetPath, entryRev])
 
   const handleCopyPath = async (value: string): Promise<void> => {
     const ok = await copyTextToClipboard(value)
@@ -145,18 +151,18 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
           </EmptyHeader>
         </Empty>
 
-        {activePane.mode === 'directory' && activePane.path ? (
+        {activeLocation.mode === 'directory' && activeLocation.path ? (
           <div className="space-y-2 rounded-lg border border-border bg-background p-3">
             <div className="font-medium text-muted-foreground">当前浏览目录</div>
             <div className="break-all font-mono text-[11px] text-foreground">
-              {activePane.path}
+              {activeLocation.path}
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
                 data-lf-inspector-copy-path=""
-                onClick={() => void handleCopyPath(activePane.path)}
+                onClick={() => void handleCopyPath(activeLocation.path)}
               >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? '已复制' : '复制目录地址'}</span>
@@ -165,7 +171,7 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
                 variant="outline"
                 size="sm"
                 data-lf-inspector-reveal=""
-                onClick={() => void revealInExplorer(activePane.path)}
+                onClick={() => void revealInExplorer(activeLocation.path)}
               >
                 <ExternalLink size={13} />
                 <span>在资源管理器中打开</span>
@@ -241,7 +247,7 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
         ) : inspect?.thumbUrl && !thumbFailed ? (
           <div className="flex h-44 items-center justify-center bg-muted/40 p-2">
             <img
-              src={inspect.thumbUrl}
+              src={thumbRev ? `${inspect.thumbUrl}&rev=${encodeURIComponent(thumbRev)}` : inspect.thumbUrl}
               alt={entry.name}
               onError={() => setThumbFailed(true)}
               className="max-h-40 max-w-full rounded object-contain"
@@ -341,7 +347,7 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
 
         {/* 标签选择与快速添加 */}
         <ColoredTagChipsEditor
-          allTags={metadata.tags}
+          allTags={tags}
           selectedTagIds={currentTagIds}
           onToggleTag={handleToggleTag}
           onQuickCreate={handleQuickCreateTag}
@@ -441,4 +447,4 @@ export function FilesInspector(_props: FrameViewProps): React.ReactElement {
       </dl>
     </div>
   )
-}
+})

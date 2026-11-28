@@ -38,6 +38,14 @@ import {
 } from './classify.js'
 import { createProjectMetaStore } from './meta-store.js'
 import {
+  applyAiContent,
+  applyManualContent,
+  clearAiContent,
+  removeTagsFromAllLayers,
+  resolveProjectLayers,
+  type ProjectContentPatch,
+} from './layers.js'
+import {
   buildEntriesForRelPaths,
   checkProjectChanges,
   classifyArchivedLiveFiles,
@@ -61,7 +69,7 @@ import {
   type ProjectFileEntry,
   type ProjectManifest,
   type ProjectSummary,
-} from './types.js'
+} from '@folio/base-contract'
 
 const EMPTY_CHANGE_SUMMARY: ProjectChangeSummary = { added: 0, modified: 0, removed: 0 }
 
@@ -105,9 +113,10 @@ function normalizeArchiveMeta(
     originalBytes: archive.originalBytes,
     archivedFileCount: archive.archivedFileCount,
     archivedAt: archive.archivedAt,
-    verifiedAt: archive.verifiedAt,
+    // 服务接口接受「可省字段」的传入形状，落盘形状要求齐全，因此在这里显式补默认值。
+    verifiedAt: archive.verifiedAt ?? null,
     sourceDisposal: archive.sourceDisposal,
-    versions: archive.versions,
+    versions: archive.versions ?? 1,
     extractedFiles: (archive.extractedFiles ?? []).map(item => ({
       relPath: item.relPath,
       fingerprint: item.fingerprint,
@@ -431,13 +440,15 @@ export function createWorkspaceProjectsHost(
         : manifest.coverRelPath
 
     const now = Date.now()
+    // AI 结果整层原子替换：人工标签/摘要/类型保持不动，扁平字段重新投影。
+    const withAi = applyAiContent(
+      manifest,
+      extracted,
+      { provider: trace.provider, model: trace.model },
+      now,
+    )
     const mergedManifest: ProjectManifest = {
-      ...manifest,
-      updatedAt: now,
-      projectType: extracted.projectType,
-      summary: extracted.summary,
-      tags: extracted.tags,
-      aiExtractedAt: now,
+      ...withAi,
       aiLastTrace: trace,
       coverRelPath: nextCoverRelPath,
     }
@@ -485,6 +496,7 @@ export function createWorkspaceProjectsHost(
         const total = targets.length
         const progress = createProjectTaskProgress(helpers, targets)
         const results: ProjectSummary[] = []
+        let pendingFlush: ProjectSummary[] = []
         let lastInvalidateAt = 0
 
         for (let i = 0; i < discovered.length; i += 1) {
@@ -519,6 +531,7 @@ export function createWorkspaceProjectsHost(
                 metaWritable: true,
               })
               results.push(summary)
+              pendingFlush.push(summary)
             } else {
               const scanRes = await runScanInWorker(item.path, null, helpers.signal)
               const coverThumbFile = await ensureCoverThumbnail(
@@ -533,17 +546,17 @@ export function createWorkspaceProjectsHost(
                 coverThumbFile,
               }
               const writeRes = await metaStore.writeManifest(item.path, finalManifest)
-              results.push(
-                buildProjectSummary({
-                  libraryId: library.id,
-                  projectPath: item.path,
-                  manifest: finalManifest,
-                  hasChanges: false,
-                  changeSummary: EMPTY_CHANGE_SUMMARY,
-                  missing: false,
-                  metaWritable: writeRes.metaWritable,
-                }),
-              )
+              const summary = buildProjectSummary({
+                libraryId: library.id,
+                projectPath: item.path,
+                manifest: finalManifest,
+                hasChanges: false,
+                changeSummary: EMPTY_CHANGE_SUMMARY,
+                missing: false,
+                metaWritable: writeRes.metaWritable,
+              })
+              results.push(summary)
+              pendingFlush.push(summary)
             }
           } catch (err) {
             progress.setStatus(i, helpers.signal.aborted ? 'cancelled' : 'failed', err)
@@ -553,9 +566,10 @@ export function createWorkspaceProjectsHost(
           progress.setStatus(i, 'completed')
 
           const now = Date.now()
-          if (now - lastInvalidateAt > 800) {
+          if (now - lastInvalidateAt > 800 && pendingFlush.length > 0) {
             lastInvalidateAt = now
-            await upsertProjectsInIndex(library.id, null, results, false)
+            await upsertProjectsInIndex(library.id, null, pendingFlush, false)
+            pendingFlush = []
             runtime.events.emitInvalidate('projects', library.id)
           }
         }
@@ -623,6 +637,7 @@ export function createWorkspaceProjectsHost(
         let succeeded = 0
         let failed = 0
         let lastError: string | null = null
+        const succeededRelPaths: string[] = []
         for (const relPath of relPaths) {
           await helpers.items.checkpoint()
           const file = files.get(relPath)
@@ -649,6 +664,7 @@ export function createWorkspaceProjectsHost(
             }
             helpers.items.succeed(relPath)
             succeeded += 1
+            succeededRelPaths.push(relPath)
           } catch (err) {
             helpers.throwIfAborted()
             const message = err instanceof Error ? err.message : String(err)
@@ -657,7 +673,12 @@ export function createWorkspaceProjectsHost(
             lastError = `${relPath}：${message}`
           }
         }
-        runtime.events.emitInvalidate('projects', input.projectId)
+        if (succeededRelPaths.length > 0) {
+          runtime.events.emitEvent('thumbs:updated', {
+            projectId: input.projectId,
+            relPaths: succeededRelPaths,
+          })
+        }
         if (succeeded === 0 && lastError) {
           throw new FolioError('projects_thumbs_failed', lastError, 422)
         }
@@ -728,8 +749,34 @@ export function createWorkspaceProjectsHost(
         id: 'projects.libraries.list',
         title: '获取项目库与项目轻量索引',
         tier: 'read',
-        input: z.object({}).default({}),
-        run: async () => indexStore.read(),
+        input: z
+          .object({
+            libraryId: z.string().optional(),
+          })
+          .default({}),
+        run: async input => {
+          const idx = await indexStore.read()
+          if (!input.libraryId) return idx
+          return {
+            version: idx.version,
+            libraries: idx.libraries.filter(l => l.id === input.libraryId),
+            projects: idx.projects.filter(p => p.libraryId === input.libraryId),
+          }
+        },
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
+        id: 'projects.project.get',
+        title: '按 ID 获取单个项目的轻量索引摘要',
+        tier: 'read',
+        input: z.object({
+          projectId: z.string().min(1),
+        }),
+        run: async input => ({
+          summary: await resolveProjectById(input.projectId),
+        }),
       }),
     ),
 
@@ -956,6 +1003,7 @@ export function createWorkspaceProjectsHost(
           summary: z.string().optional(),
           projectType: z.string().optional(),
           tags: z.array(z.string()).optional(),
+          removeTags: z.array(z.string()).optional(),
           coverRelPath: z.string().nullable().optional(),
         }),
         run: async (input): Promise<ProjectDetailResult> => {
@@ -985,17 +1033,29 @@ export function createWorkspaceProjectsHost(
             }
           }
 
+          const removeSet = new Set(
+            (input.removeTags ?? []).map(t => t.trim()).filter(Boolean),
+          )
+          const afterRemove =
+            removeSet.size > 0 ? removeTagsFromAllLayers(manifest, removeSet) : manifest
+
           const cleanTags =
             input.tags !== undefined
               ? Array.from(new Set(input.tags.map(t => t.trim()).filter(Boolean)))
-              : manifest.tags
+              : undefined
+
+          // 人工编辑只写 manual 层；AI 层原样保留，扁平字段由此重新投影。
+          const patch: ProjectContentPatch = {
+            ...(input.summary === undefined ? {} : { summary: input.summary }),
+            ...(input.projectType === undefined ? {} : { projectType: input.projectType }),
+            ...(cleanTags === undefined ? {} : { tags: cleanTags }),
+          }
+          const withContent =
+            Object.keys(patch).length > 0 ? applyManualContent(afterRemove, patch) : afterRemove
 
           const updatedManifest: ProjectManifest = {
-            ...manifest,
+            ...withContent,
             updatedAt: Date.now(),
-            summary: input.summary !== undefined ? input.summary : manifest.summary,
-            projectType: input.projectType !== undefined ? input.projectType : manifest.projectType,
-            tags: cleanTags,
             coverRelPath: nextCoverRelPath,
           }
           const coverThumbFile = await ensureCoverThumbnail(currentSummary.path, updatedManifest)
@@ -1017,6 +1077,70 @@ export function createWorkspaceProjectsHost(
           await upsertProjectsInIndex(currentSummary.libraryId, null, [nextSummary], false)
           runtime.events.emitInvalidate('projects', currentSummary.id)
           return { summary: nextSummary, manifest: finalManifest }
+        },
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
+        id: 'projects.meta.clearAi',
+        title: '清空项目 AI 内容（保留人工内容与技术元信息）',
+        tier: 'modify',
+        input: z.object({
+          projectId: z.string().min(1),
+        }),
+        run: async (
+          input,
+        ): Promise<ProjectDetailResult & { cleared: boolean; reason?: 'no-ai-content' | 'legacy-manifest' }> => {
+          const currentSummary = await resolveProjectById(input.projectId)
+          if (!currentSummary) {
+            throw new FolioError('project_not_found', `项目不存在: ${input.projectId}`, 404)
+          }
+          const manifest = await metaStore.readManifest(currentSummary.path, currentSummary.id)
+          if (!manifest) {
+            throw new FolioError('project_not_found', `项目清单缺失: ${input.projectId}`, 404)
+          }
+
+          // 旧版清单没有分层：清空只会把旧内容整体留作人工内容，等于静默无效。
+          if (manifest.layers === undefined) {
+            return {
+              summary: currentSummary,
+              manifest,
+              cleared: false,
+              reason: 'legacy-manifest',
+            }
+          }
+
+          const cleared = clearAiContent(manifest)
+          const changed = cleared !== manifest
+          const finalManifest = changed ? cleared : manifest
+          const coverThumbFile = changed
+            ? await ensureCoverThumbnail(currentSummary.path, finalManifest)
+            : (finalManifest.coverThumbFile ?? null)
+          const nextManifest: ProjectManifest = { ...finalManifest, coverThumbFile }
+
+          if (!changed) {
+            return {
+              summary: currentSummary,
+              manifest: nextManifest,
+              cleared: false,
+              reason: 'no-ai-content',
+            }
+          }
+
+          const writeRes = await metaStore.writeManifest(currentSummary.path, nextManifest)
+          const nextSummary = buildProjectSummary({
+            libraryId: currentSummary.libraryId,
+            projectPath: currentSummary.path,
+            manifest: nextManifest,
+            hasChanges: currentSummary.hasChanges,
+            changeSummary: currentSummary.changeSummary,
+            missing: currentSummary.missing,
+            metaWritable: writeRes.metaWritable,
+          })
+          await upsertProjectsInIndex(currentSummary.libraryId, null, [nextSummary], false)
+          runtime.events.emitInvalidate('projects', currentSummary.id)
+          return { summary: nextSummary, manifest: nextManifest, cleared: true }
         },
       }),
     ),
@@ -1361,17 +1485,15 @@ export function createWorkspaceProjectsHost(
               const scanRes = await runScanInWorker(summary.path, null)
               manifest = { ...scanRes.manifest, projectId: summary.id, name: summary.name }
             }
-            const nextTags = Array.from(
-              new Set([
-                ...manifest.tags.filter(t => !removeSet.has(t)),
-                ...addClean,
-              ]),
-            )
-            const nextManifest: ProjectManifest = {
-              ...manifest,
-              updatedAt: Date.now(),
-              tags: nextTags,
-            }
+            // 移除标签是显式意图，作用于人工层与 AI 层；新增标签只写人工层。
+            const afterRemove = removeTagsFromAllLayers(manifest, removeSet)
+            const manualTags = resolveProjectLayers(afterRemove).manual.tags
+            const nextManifest: ProjectManifest =
+              addClean.length > 0
+                ? applyManualContent(afterRemove, {
+                    tags: Array.from(new Set([...manualTags, ...addClean])),
+                  })
+                : afterRemove
             const writeRes = await metaStore.writeManifest(summary.path, nextManifest)
             updatedSummaries.push(
               buildProjectSummary({
@@ -1866,7 +1988,8 @@ export function apply(ctx: Context): void {
 
 export default { name, inject, apply }
 
-export * from './types.js'
+// 这里不再 `export * from '@folio/base-contract'`：那会让每个 import 本模块的 Host 代码
+// 在运行时加载整个契约 barrel（含 rpc-client → React）。数据形状请直接从契约层导入。
 export * from './classify.js'
 export * from './scanner-core.js'
 export * from './ai-sampler.js'

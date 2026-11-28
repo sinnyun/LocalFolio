@@ -13,6 +13,11 @@
     "check:artifacts": "node scripts/check-artifacts.mjs",
     "pack:workbench": "node scripts/pack-workbench.mjs",
     "test": "vitest run",
+    "test:server": "vitest run --project=server",
+    "test:ui": "vitest run --project=ui",
+    "test:plugin": "node scripts/scope.mjs test",
+    "test:changed": "vitest run --changed",
+    "typecheck:plugin": "node scripts/scope.mjs typecheck",
     "test:watch": "vitest",
     "verify": "pnpm run typecheck && pnpm run build && pnpm run check:artifacts && pnpm run test"
   },

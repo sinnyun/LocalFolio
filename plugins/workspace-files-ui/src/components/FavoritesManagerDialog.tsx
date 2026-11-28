@@ -27,15 +27,19 @@ import {
   SelectValue,
   cn,
 } from '@folio/base-ui-kit/client'
-import { useFiles } from '../context.js'
+import {
+  useFilesActions,
+  useFilesActiveLocation,
+  useFilesDialogs,
+  useFilesSidebarData,
+} from '../context.js'
 import { TAG_COLOR_PALETTE } from '../format.js'
 
 export function FavoritesManagerDialog(): React.ReactElement {
+  const { favorites } = useFilesSidebarData()
+  const activeLocation = useFilesActiveLocation()
+  const { favoritesManagerOpen } = useFilesDialogs()
   const {
-    favorites,
-    panes,
-    activePaneId,
-    favoritesManagerOpen,
     setFavoritesManagerOpen,
     navigateActivePane,
     addFavorite,
@@ -45,11 +49,10 @@ export function FavoritesManagerDialog(): React.ReactElement {
     updateFavoriteGroup,
     deleteFavoriteGroup,
     isFavoritePath,
-  } = useFiles()
+  } = useFilesActions()
 
-  const activePane = panes[activePaneId]
-  const canFavCurrent = activePane.mode === 'directory' && Boolean(activePane.path)
-  const currentAlreadyFav = canFavCurrent && isFavoritePath(activePane.path)
+  const canFavCurrent = activeLocation.mode === 'directory' && Boolean(activeLocation.path)
+  const currentAlreadyFav = canFavCurrent && isFavoritePath(activeLocation.path)
 
   const [selectedGroupId, setSelectedGroupId] = React.useState<string>('all')
   const [newGroupName, setNewGroupName] = React.useState('')
@@ -68,10 +71,10 @@ export function FavoritesManagerDialog(): React.ReactElement {
 
   React.useEffect(() => {
     if (favoritesManagerOpen && canFavCurrent) {
-      const parts = activePane.path.split(/[\\/]+/).filter(Boolean)
-      setAddAlias(parts[parts.length - 1] || activePane.path)
+      const parts = activeLocation.path.split(/[\\/]+/).filter(Boolean)
+      setAddAlias(parts[parts.length - 1] || activeLocation.path)
     }
-  }, [favoritesManagerOpen, canFavCurrent, activePane.path])
+  }, [favoritesManagerOpen, canFavCurrent, activeLocation.path])
 
   React.useEffect(() => {
     if (selectedGroupId !== 'all' && !favorites.groups.some(g => g.id === selectedGroupId)) {
@@ -340,7 +343,7 @@ export function FavoritesManagerDialog(): React.ReactElement {
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-foreground">收藏当前目录</span>
                   <span className="truncate font-mono text-[11px] text-muted-foreground">
-                    {activePane.path}
+                    {activeLocation.path}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -367,7 +370,7 @@ export function FavoritesManagerDialog(): React.ReactElement {
                     type="button"
                     size="sm"
                     data-lf-fav-dialog-add-current=""
-                    onClick={() => void addFavorite(activePane.path, addAlias, addGroupId)}
+                    onClick={() => void addFavorite(activeLocation.path, addAlias, addGroupId)}
                   >
                     <Star size={13} />
                     <span>{currentAlreadyFav ? '更新收藏' : '添加到收藏夹'}</span>

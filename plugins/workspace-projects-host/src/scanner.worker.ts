@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { checkProjectChanges, scanProjectDirectory } from './scanner-core.js'
-import type { ProjectManifest } from './types.js'
+import type { ProjectManifest } from '@folio/base-contract'
 
 type ScannerWorkerInput =
   | {

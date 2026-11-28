@@ -43,7 +43,13 @@ import {
   Skeleton,
   cn,
 } from '@folio/base-ui-kit/client'
-import { useFiles } from '../context.js'
+import {
+  useFilesActions,
+  useFilesActiveLocation,
+  useFilesSidebarData,
+  useFilesTags,
+  useFilesTree,
+} from '../context.js'
 import { formatBytes } from '../format.js'
 import type { DriveInfo, QuickFolder } from '../types.js'
 
@@ -82,20 +88,18 @@ interface TreeBranchProps {
   readonly depth: number
 }
 
-function TreeBranch({ path, name, hasSubdirs, depth }: TreeBranchProps): React.ReactElement {
-  const {
-    panes,
-    activePaneId,
-    treeChildren,
-    treeExpanded,
-    treeLoading,
-    toggleTreeNode,
-    navigateActivePane,
-  } = useFiles()
+const TreeBranch = React.memo(function TreeBranch({
+  path,
+  name,
+  hasSubdirs,
+  depth,
+}: TreeBranchProps): React.ReactElement {
+  const activeLocation = useFilesActiveLocation()
+  const { treeChildren, treeExpanded, treeLoading } = useFilesTree()
+  const { toggleTreeNode, navigateActivePane } = useFilesActions()
 
-  const activePane = panes[activePaneId]
   const isCurrent =
-    activePane.mode === 'directory' && activePane.path.toLowerCase() === path.toLowerCase()
+    activeLocation.mode === 'directory' && activeLocation.path.toLowerCase() === path.toLowerCase()
   const isExpanded = treeExpanded.has(path)
   const isLoading = treeLoading.has(path)
   const children = treeChildren[path] ?? []
@@ -184,16 +188,13 @@ function TreeBranch({ path, name, hasSubdirs, depth }: TreeBranchProps): React.R
       ) : null}
     </div>
   )
-}
+})
 
-export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
+export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewProps): React.ReactElement {
+  const { roots, rootsLoading, favorites } = useFilesSidebarData()
+  const { tags, tagCounts } = useFilesTags()
+  const activeLocation = useFilesActiveLocation()
   const {
-    roots,
-    rootsLoading,
-    favorites,
-    metadata,
-    panes,
-    activePaneId,
     navigateActivePane,
     openTagViewActivePane,
     pinFolder,
@@ -204,12 +205,11 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
     isFavoritePath,
     setFavoritesManagerOpen,
     setTagManagerOpen,
-  } = useFiles()
+  } = useFilesActions()
 
-  const activePane = panes[activePaneId]
-  const activePathLower = activePane.mode === 'directory' ? activePane.path.toLowerCase() : ''
-  const canFavCurrent = activePane.mode === 'directory' && Boolean(activePane.path)
-  const currentIsFav = canFavCurrent && isFavoritePath(activePane.path)
+  const activePathLower = activeLocation.mode === 'directory' ? activeLocation.path.toLowerCase() : ''
+  const canFavCurrent = activeLocation.mode === 'directory' && Boolean(activeLocation.path)
+  const currentIsFav = canFavCurrent && isFavoritePath(activeLocation.path)
 
   const treeRoots = React.useMemo(() => {
     if (!roots) return []
@@ -238,8 +238,8 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
               title={currentIsFav ? '取消收藏当前目录' : '将当前目录添加到收藏夹'}
               onClick={() =>
                 void (currentIsFav
-                  ? removeFavorite({ path: activePane.path })
-                  : addFavorite(activePane.path))
+                  ? removeFavorite({ path: activeLocation.path })
+                  : addFavorite(activeLocation.path))
               }
               className="flex size-5 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             >
@@ -268,7 +268,7 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
                 <button
                   type="button"
                   data-lf-fav-empty-add=""
-                  onClick={() => void addFavorite(activePane.path)}
+                  onClick={() => void addFavorite(activeLocation.path)}
                   className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
                 >
                   <Plus size={12} />
@@ -361,7 +361,7 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
           <SlidersHorizontal size={13} />
         </SidebarGroupAction>
         <SidebarMenu>
-          {metadata.tags.length === 0 ? (
+          {tags.length === 0 ? (
             <div className="px-2 py-1 group-data-[collapsible=icon]:hidden">
               <button
                 type="button"
@@ -374,9 +374,9 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
               </button>
             </div>
           ) : (
-            metadata.tags.map(tag => {
-              const count = metadata.tagCounts[tag.id] ?? 0
-              const isActive = activePane.mode === 'tag' && activePane.activeTagId === tag.id
+            tags.map(tag => {
+              const count = tagCounts[tag.id] ?? 0
+              const isActive = activeLocation.mode === 'tag' && activeLocation.activeTagId === tag.id
               return (
                 <SidebarMenuItem key={tag.id}>
                   <SidebarMenuButton
@@ -411,7 +411,7 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
           <SidebarGroupAction
             title="将当前目录固定到快捷文件夹"
             aria-label="将当前目录固定到快捷文件夹"
-            onClick={() => void pinFolder(activePane.path)}
+            onClick={() => void pinFolder(activeLocation.path)}
           >
             <Plus size={14} />
           </SidebarGroupAction>
@@ -524,7 +524,7 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
             title="在文件树中定位当前目录"
             aria-label="在文件树中定位当前目录"
             data-lf-tree-locate=""
-            onClick={() => void locateInTree(activePane.path)}
+            onClick={() => void locateInTree(activeLocation.path)}
           >
             <Crosshair size={14} />
           </SidebarGroupAction>
@@ -543,4 +543,4 @@ export function FilesSidebar(_props: FrameViewProps): React.ReactElement {
       </SidebarGroup>
     </SidebarContent>
   )
-}
+})

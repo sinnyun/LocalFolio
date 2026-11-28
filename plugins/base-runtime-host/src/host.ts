@@ -6,12 +6,17 @@ import {
   PluginManifestSchema,
   defineAction,
   type ActionDef,
-  type ActionSource,
+  type ActionExecuteOptions,
   type AnyActionDef,
   type FolioRuntimeService,
   type FolioStorageService,
   type PluginManifest,
 } from '@folio/base-contract'
+import {
+  computePlanHash,
+  createConfirmationBroker,
+  toConfirmationDetails,
+} from './confirmation.js'
 import {
   createEventBus,
   createRpcApp,
@@ -629,6 +634,7 @@ export function createFolioRuntimeService(options: CreateFolioRuntimeOptions): M
   const routePrefix = options.routePrefix ?? '/lf'
   const events = createEventBus()
   const actions = new Map<string, AnyActionDef>()
+  const confirmations = createConfirmationBroker()
 
   // Reserve runtime's own isolated plugin namespace
   options.storage.forPlugin('base-runtime-host')
@@ -648,16 +654,91 @@ export function createFolioRuntimeService(options: CreateFolioRuntimeOptions): M
   const executeAction = async <T = unknown>(
     id: string,
     rawInput: unknown,
-    execOpts?: { source?: ActionSource; signal?: AbortSignal },
+    execOpts?: ActionExecuteOptions,
   ): Promise<T> => {
     const action = actions.get(id)
     if (!action) throw new FolioError('action_not_found', `未知动作: ${id}`, 404)
     const parsed = action.parseInput(rawInput)
-    return (await action.run(parsed, {
-      runtime,
-      source: execOpts?.source ?? 'internal',
-      signal: execOpts?.signal,
-    })) as T
+    const idempotencyKey = execOpts?.idempotencyKey?.trim() || undefined
+    const run = async (): Promise<T> =>
+      (await action.run(parsed, {
+        runtime,
+        source: execOpts?.source ?? 'internal',
+        signal: execOpts?.signal,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      })) as T
+
+    const planHash =
+      idempotencyKey || action.risk === 'critical' ? computePlanHash(id, parsed) : ''
+
+    // 幂等：同键必须绑定同一动作与参数指纹；命中缓存或正在执行中的同键任务直接复用。
+    if (idempotencyKey) {
+      const cached = confirmations.findResult(idempotencyKey, id, planHash)
+      if (cached.hit) return cached.data as T
+      if (cached.conflict) {
+        throw new FolioError(
+          'idempotency_conflict',
+          '同一幂等键不能用于不同的动作或参数',
+          409,
+          { actionId: id, idempotencyKey },
+        )
+      }
+      const runningStatus = confirmations.runningState(idempotencyKey, id, planHash)
+      if (runningStatus === 'conflict') {
+        throw new FolioError(
+          'idempotency_conflict',
+          '同一幂等键正在执行不同的动作或参数',
+          409,
+          { actionId: id, idempotencyKey },
+        )
+      }
+      if (runningStatus === 'same') {
+        return (await confirmations.runOnce(idempotencyKey, run, { actionId: id, planHash })) as T
+      }
+    }
+
+    if (action.risk === 'critical') {
+      if (!idempotencyKey) {
+        throw new FolioError(
+          'idempotency_key_required',
+          `危险动作必须带幂等键：${action.title}`,
+          400,
+          { actionId: id, risk: action.risk },
+        )
+      }
+      const confirmation = execOpts?.confirmation
+      if (!confirmation) {
+        const challenge = confirmations.issue(id, planHash, idempotencyKey)
+        throw new FolioError(
+          'confirmation_required',
+          `危险动作需要二次确认：${action.title}`,
+          409,
+          toConfirmationDetails(id, challenge),
+        )
+      }
+      const verdict = confirmations.verify(id, planHash, confirmation, idempotencyKey)
+      if (!verdict.ok) {
+        throw new FolioError(verdict.code, verdict.message, 409, {
+          actionId: id,
+          risk: action.risk,
+          planHash,
+        })
+      }
+      // 先消费再执行：宁可让客户端重新申请确认，也不允许同一份确认被执行两次。
+      confirmations.consume(confirmation.challengeId)
+    }
+
+    if (!idempotencyKey) return run()
+
+    return (await confirmations.runOnce(
+      idempotencyKey,
+      async () => {
+        const data = await run()
+        confirmations.cacheResult(idempotencyKey, data, id, planHash)
+        return data
+      },
+      { actionId: id, planHash },
+    )) as T
   }
 
   const rpc = createRpcApp({
@@ -681,6 +762,7 @@ export function createFolioRuntimeService(options: CreateFolioRuntimeOptions): M
     executeAction,
     dispose() {
       disposeBuiltins()
+      confirmations.dispose()
       rpc.dispose()
       events.dispose()
     },

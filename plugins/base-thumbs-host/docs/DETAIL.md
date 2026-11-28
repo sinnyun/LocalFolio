@@ -29,3 +29,37 @@ Standalone base capability plugin providing `ctx.folioThumbs` (`FolioThumbsServi
 - `thumbs.manual.run` — runs a specified `manualOnly` provider on selected files.
 - `thumbs.tools.status` / `thumbs.tools.config` — detects and configures L2 `magick` / `ffmpeg` paths.
 - `thumbs.cache.stats` / `thumbs.cache.clear` — inspects or clears the L0 index and central cache.
+
+## 媒体格式单一注册表（不再手写扩展名数组）
+
+扩展名知识统一由 `@folio/base-contract` 的 `MEDIA_FORMATS` 提供，本插件只消费：
+
+- `WIC_IMAGE_EXTS` = `extensionsForThumbGenerator('wic')`
+- `MAGICK_DESIGN_EXTS` = `extensionsForThumbGenerator('magick')`
+- `FFMPEG_VIDEO_EXTS` = `extensionsForThumbGenerator('ffmpeg')`
+- `SHELL_MEDIA_EXTS` = `extensionsForThumbGenerator('shell')`
+- L0 忽略名单 = 注册表里 `thumbEligible: false` 的格式
+- 重型设计文件 = `heavy: true`（当前仅 `.psd/.psb/.tif/.tiff`）；视频不再带 `heavy`，它们本来就由 FFmpeg 走 `thumbs-heavy`
+
+`base-fs-host`（文件系统分类）、`workspace-files-host`（文件浏览器）与 `workspace-projects-host`（项目库）已全部改为消费同一份注册表；三个入口的一致性由 `workspace-files-host/src/__tests__/classify-consistency.test.ts` 钉住。
+
+消费者能力（`textPreview` / `imageProbe` / `windowsThumb`）与格式表同处一个文件，通过 `isTextPreviewableExtension` 这类谓词暴露，不导出裸数组以免被二次复制。
+
+## 格式支持判定表
+
+新增格式的完成标准 —— 任一列为空只能写「部分支持」，不能写「支持」：
+
+| 消费者 | 要验证什么 | 判定位置 |
+|---|---|---|
+| `scan` | 能识别、索引、重扫、删除；分类与 MIME 正确 | `workspace-projects-host/src/classify.ts` + 注册表 |
+| `thumbnail` | 专项生成器或 Try-First 能出图；损坏文件有明确失败状态 | `providers.ts` + `thumbs-host.test.ts` |
+| `stream` | 能 Range 播放；不能播就不要标 `streamable` | `workspace-files-host` 媒体流 |
+| `preview` | 工作区能预览/查看，而不是只显示通用图标 | `workspace-files-ui` |
+| `filter` | 出现在格式过滤预设里 | 各工作区过滤项 |
+
+`mediaFormatSupportMatrix()` 只声明能力与「仍需验收的消费者」，不输出「已支持」布尔值：能力可以声明，验收必须留证据（需求条目 / 实现位置 `file:line` / 自动化测试 `test:line` / 人工平台证据）。
+
+已知的格式歧义（注册表是唯一裁决处）：
+
+- `.ts` / `.mts`：TypeScript 源码优先，归 `code` 且不做缩略图；FFmpeg 抽帧不认领它们，MPEG-TS 视频需另行决定扩展名策略。
+- `.tif` / `.tiff`：WIC 与 ImageMagick 都声明能力，但按历史行为**不带** `alpha` 标记（缩略图铺底策略未验收）。

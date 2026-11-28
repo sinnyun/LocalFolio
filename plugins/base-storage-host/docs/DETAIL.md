@@ -144,11 +144,42 @@ export function apply(ctx: Context): void {
 - **`jsonStore.write(data)`**：先 `schema.parse` 校验，再以 `JSON.stringify(parsed, null, 2)` 加结尾换行格式化写入，返回校验后的值。
 - **`jsonStore.update(updater)`**：读取 → 变换 → 写入串成一条 Promise 队列，同一 store 的并发更新按调用顺序串行执行；某次失败不会卡死后续调用。
 
+## 兼容纪律（JSON Store 版本信封）
+
+磁盘格式是**扁平对象 + 一个保留键** `__schemaVersion`，不是包一层 `{data}`：这样旧版本代码、人工排查与外部脚本读到的仍然是原来的字段。
+
+```json
+{ "__schemaVersion": 2, "tags": ["概念"], "summary": "…" }
+```
+
+调用方通过 `jsonStore(file, schema, defaultValue, { version, migrate })` 声明当前版本：
+
+| 场景 | 行为 |
+|---|---|
+| 文件不存在或为空 | 返回 `defaultValue()`，`readOnly: false` |
+| 文件没有 `__schemaVersion` | 按基线 v1 处理（历史文件），照常读取 |
+| `fileVersion < version` | 先跑 `migrate(raw, fromVersion)`，再用默认值补齐缺字段；写入时把标记升到当前版本 |
+| `fileVersion > version` | **只读降级**：读得到就返回，写入/更新抛 `json_store_read_only`（409），绝不覆盖未知结构 |
+| 缺字段 | `defaultValue()` 里有的字段逐层补齐，缺失不再让 `schema.parse` 抛错 |
+| 未知字段 | 记进 `unknownKeys`，下次写入原样保留 |
+| JSON 损坏 | 抛 `json_store_corrupt`（500），不静默重置 |
+| 补齐后仍不合 schema | 抛 `json_store_incompatible`（500），附带 `issues` 与 `fileVersion`，不静默清空用户数据 |
+
+`readEnvelope()` 返回 `{ data, schemaVersion, readOnly, migratedFrom, unknownKeys }`，界面或诊断可以在只读降级时给出提示；`read()` 仍然只返回数据，旧调用点无需改动。
+
+纪律（对应 ADR-0009）：
+
+1. **迁移只加不改**：不删字段、不改字段语义，只追加字段并在 `migrate` 里做等价换算。
+2. **宽容读取**：新代码必须能打开旧文件；缺字段走默认值，不崩、不重写。
+3. **不猜**：结构真的不兼容时报错并保留原文件，等人工处理。
+4. 升级 Code 前先想降级：只读降级比「旧代码把新文件写坏」便宜得多。
+
 ## 限制与边界
 
 - 队列只在单进程内生效：同一文件的并发写来自多个进程时不加锁，后写覆盖先写。
 - 只有 `local-node-fs` 保证“临时文件 + rename”的原子性；`dsh-ctx-fs` 的写入语义完全由 DSH 的 `ctx.fs` 决定。
-- 没有 schema 迁移、备份或版本号：结构变更要靠 `defaultValue()` + 调用方兼容旧字段，或自行重写文件。
+- 版本信封要求**对象根**：以数组为根的文件无法携带 `__schemaVersion`，会永远按 v1 读取，也无法保留未知字段；需要版本控制时改用对象根。
+- 迁移函数由调用方提供，本插件不内置迁移表；跨多个版本的升级链要在调用方自己串起来（`v1 → v2 → v3`）。
 - 不提供订阅/变更通知，也不做大小配额与清理策略；`cache/` 的清理由使用方负责。
 - 不在启动时扫描 `plugins/` 目录，`listRegisteredPlugins()` 只反映进程内已分配的命名空间。
 - 目录创建是同步的（`ensureDirSync`），在服务构造与首次 `forPlugin` 时发生，不做懒创建。
@@ -161,4 +192,4 @@ pnpm run build
 pnpm run verify
 ```
 
-`src/__tests__/storage.test.ts` 覆盖：按插件分配独立 `data`/`cache`、`listRegisteredPlugins` 排序、`jsonStore` 读写往返、`dataPath('..', ...)` 越界报错，以及在 Cordis Proxy 上安全探测 `ctx.get('fs')`。
+`src/__tests__/storage.test.ts` 覆盖：按插件分配独立 `data`/`cache`、`listRegisteredPlugins` 排序、`jsonStore` 读写往返、`dataPath('..', ...)` 越界报错，以及在 Cordis Proxy 上安全探测 `ctx.get('fs')`。兼容纪律另有一组用例：旧文件（无标记）可读、缺字段由默认值补齐、未知字段写入后保留、写入时打上当前版本标记、新版本文件只读降级、迁移只跑一次并升级标记、损坏 JSON 报 `json_store_corrupt`、结构不兼容报 `json_store_incompatible`。

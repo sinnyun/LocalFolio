@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import * as React from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FrameController } from '@folio/base-contract'
-import { dispatchFolioTopic } from '@folio/base-contract/rpc'
+import { dispatchFolioInvalidate, dispatchFolioTopic } from '@folio/base-contract/rpc'
 import { ProjectsInspector } from '../components/ProjectsInspector.js'
 import { ProjectsLeft } from '../components/ProjectsLeft.js'
 import { ProjectsMain } from '../components/ProjectsMain.js'
@@ -67,6 +67,10 @@ const sampleIndex: LibraryIndex = {
       changeSummary: { added: 1, modified: 0, removed: 0 },
       missing: false,
       metaWritable: true,
+      archived: false,
+      archiveBytes: null,
+      archiveFileName: null,
+      extractedUnmodified: 0,
     },
   ],
 }
@@ -112,6 +116,8 @@ const sampleDetail: ProjectDetailResult = {
     projectType: '平面设计',
     tags: ['KV'],
     aiExtractedAt: null,
+    aiLastTrace: null,
+    archive: null,
     stats: {
       fileCount: 2,
       folderCount: 1,
@@ -488,6 +494,7 @@ describe('@folio/workspace-projects-ui', () => {
   })
 
   afterEach(() => {
+    cleanup()
     vi.unstubAllGlobals()
   })
 
@@ -763,5 +770,131 @@ describe('@folio/workspace-projects-ui', () => {
     await waitFor(() => {
       expect(screen.getByText('item-60.jpg')).toBeTruthy()
     })
+  })
+
+  it('refreshes only targeted project summaries and changed file thumbnails without full list reload', async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly cb: IntersectionObserverCallback
+        constructor(cb: IntersectionObserverCallback) {
+          this.cb = cb
+        }
+        observe(target: Element): void {
+          this.cb([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+        takeRecords(): IntersectionObserverEntry[] {
+          return []
+        }
+        readonly root = null
+        readonly rootMargin = ''
+        readonly thresholds = []
+      },
+    )
+
+    const updatedSecondSummary = {
+      ...multiLibraryIndex.projects[1]!,
+      fileCount: 99,
+      hasChanges: true,
+      changeSummary: { added: 3, modified: 0, removed: 0 },
+    }
+    let listCalls = 0
+    let projectGetCalls = 0
+    let detailCalls = 0
+
+    fetchSpy.mockImplementation(async (url: string, init?: RequestInit) => {
+      const action = decodeURIComponent(String(url).split('/lf/rpc/')[1] ?? '')
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      if (action === 'projects.libraries.list') {
+        listCalls += 1
+        return new Response(JSON.stringify({ ok: true, data: multiLibraryIndex }), { status: 200 })
+      }
+      if (action === 'projects.project.get') {
+        projectGetCalls += 1
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: { summary: body.projectId === 'prj_2' ? updatedSecondSummary : null },
+          }),
+          { status: 200 },
+        )
+      }
+      if (action === 'projects.detail.get') {
+        detailCalls += 1
+        return new Response(JSON.stringify({ ok: true, data: sampleDetail }), { status: 200 })
+      }
+      if (action === 'projects.ai.status') {
+        return new Response(
+          JSON.stringify({ ok: true, data: { available: false, defaultRoute: null, models: [] } }),
+          { status: 200 },
+        )
+      }
+      if (action === 'tasks.list') {
+        return new Response(JSON.stringify({ ok: true, data: { tasks: [] } }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 })
+    })
+
+    const { container } = render(
+      <ProjectsProvider appId="projects.library" frame={mockFrame}>
+        <div className="flex h-[720px] w-[1200px]">
+          <ProjectsLeft appId="projects.library" frame={mockFrame} />
+          <ProjectsMain appId="projects.library" frame={mockFrame} />
+        </div>
+        <ProjectsStatus appId="projects.library" frame={mockFrame} />
+      </ProjectsProvider>,
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-lf-project-card="prj_2"]')).toBeTruthy()
+    })
+    expect(listCalls).toBe(1)
+
+    // 1. Targeted project invalidate fetches ONLY projects.project.get (never projects.libraries.list)
+    act(() => {
+      dispatchFolioInvalidate({ scope: 'projects', target: 'prj_2', ts: Date.now() })
+    })
+    await waitFor(() => {
+      expect(projectGetCalls).toBe(1)
+      expect(container.querySelector('[data-lf-project-card="prj_2"]')?.textContent).toContain('99 项')
+    })
+    expect(listCalls).toBe(1)
+
+    // 2. Enter prj_1 and dispatch per-file thumbs:updated for hero.jpg only
+    fireEvent.click(container.querySelector('[data-lf-project-card="prj_1"]') as HTMLButtonElement)
+    await waitFor(() => {
+      expect(container.querySelector('[data-lf-project-card="renders/hero.jpg"]')).toBeTruthy()
+      expect(container.querySelector('[data-lf-project-card="renders/brief.pdf"]')).toBeTruthy()
+    })
+    const initialDetailCalls = detailCalls
+
+    const briefImgBefore = container.querySelector(
+      '[data-lf-project-card="renders/brief.pdf"] img',
+    ) as HTMLImageElement | null
+    const briefSrcBefore = briefImgBefore?.getAttribute('src') ?? ''
+    expect(briefSrcBefore).not.toContain('rev=')
+
+    act(() => {
+      dispatchFolioTopic({
+        topic: 'thumbs:updated',
+        ts: Date.now(),
+        payload: { projectId: 'prj_1', relPaths: ['renders/hero.jpg'] },
+      })
+    })
+
+    await waitFor(() => {
+      const heroImgAfter = container.querySelector(
+        '[data-lf-project-card="renders/hero.jpg"] img',
+      ) as HTMLImageElement | null
+      expect(heroImgAfter?.getAttribute('src')).toContain('rev=')
+    })
+    const briefImgAfter = container.querySelector(
+      '[data-lf-project-card="renders/brief.pdf"] img',
+    ) as HTMLImageElement | null
+    expect(briefImgAfter?.getAttribute('src')).toBe(briefSrcBefore)
+    expect(listCalls).toBe(1)
+    expect(detailCalls).toBe(initialDetailCalls)
   })
 })

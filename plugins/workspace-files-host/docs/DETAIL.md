@@ -87,7 +87,14 @@ export function apply(ctx: Context): void {
 
 ## 5. 文件分类规则（`classify.ts`）
 
-分类是纯扩展名查表（`EXT_MAP`，小写扩展名），不看文件头：
+分类与能力判定全部来自 `@folio/base-contract` 的媒体格式注册表（`MEDIA_FORMATS` + 能力表），本插件不再维护自己的扩展名清单：
+
+- `EXT_MAP` 由注册表派生。文件浏览器不承认 `design` 这一档，派生时按历史行为降级：`.psd` → `image`，其余设计工程 → `other`。
+- `thumbSupported` = `isWindowsThumbExtension(ext)`（`windowsThumb` 能力表）。
+- `isTextPreviewable` = `isTextPreviewableExtension(ext)`；`isStreamableMediaExt` = `isStreamableMediaExtension(ext)`。
+- 目录恒为 `folder` + `inode/directory`；表外扩展名为 `other` + `application/octet-stream`。
+
+当前生效的分类（`design` 已按上述规则降级，故不出现）：
 
 | 类别 | 扩展名 |
 |---|---|
@@ -96,13 +103,12 @@ export function apply(ctx: Context): void {
 | `audio` | `.mp3 .wav .ogg .flac .m4a .aac .wma` |
 | `document` | `.pdf .doc .docx .xls .xlsx .ppt .pptx .txt .md .mdx .rtf .csv .log` |
 | `code` | `.ts .tsx .js .jsx .mjs .cjs .json .jsonc .yaml .yml .toml .xml .html .htm .css .scss .py .rs .go .java .c .cpp .h .cs .sh .ps1 .sql .ini .env` |
-| `archive` | `.zip .rar .7z .tar .gz .bz2 .xz` |
+| `archive` | `.zip .rar .7z .tar .gz .bz2 .xz .zpaq` |
 
-- 目录恒为 `folder` + `inode/directory`。
-- 表外扩展名为 `other` + `application/octet-stream`。
-- `thumbSupported` 由独立的 `WINDOWS_THUMB_EXTS` 判定，比 `image` 多：全部 15 个图片扩展名 + 视频容器（`.mp4 .m4v .webm .mov .mkv .avi .wmv`，不含 `.flv`）+ `.pdf` 与 Office 文档 + `.exe` / `.lnk`（后两者仍归 `other`）。音频、代码与压缩包即使有系统图标也返回 `false`。
-- 文本预览白名单 `TEXT_PREVIEW_EXTS` 在 `code` + 文本类 `document` 基础上含 `.svg`。
-- 可流式播放白名单 `STREAMABLE_MEDIA_EXTS` 不含 `.tif/.heic/.psd/.mkv/.avi` 等浏览器解不了的格式。
+`windowsThumb` 比 `image` 多：全部图片扩展名 + 视频容器（`.mp4 .m4v .webm .mov .mkv .avi .wmv`，不含 `.flv`）+ `.pdf` 与 Office 文档 + `.exe` / `.lnk`（后两者仍归 `other`）。音频、代码与压缩包即使有系统图标也返回 `false`。
+
+三处消费者（文件系统 `base-fs-host`、文件浏览器本插件、项目库 `workspace-projects-host`）与注册表的一致性由 `src/__tests__/classify-consistency.test.ts` 钉住：同一扩展名在三个入口的分类、MIME 与能力判定必须相同。
+
 - 路径规范化 `normalizeBrowsePath`：`C:` → `C:\`，盘符统一大写，其余走 `path.resolve`。
 
 图片尺寸靠读文件头 64 KB 解析，支持 PNG（IHDR）、JPEG（SOFn）、GIF87a/89a、WebP（VP8 / VP8L / VP8X）、BMP 与 SVG（`width`/`height` 或 `viewBox`），其余格式返回 `null`。

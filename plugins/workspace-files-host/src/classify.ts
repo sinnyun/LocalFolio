@@ -1,208 +1,42 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { BreadcrumbItem, FileCategory, ImageDimensions } from './types.js'
+import {
+  MEDIA_FORMATS,
+  isStreamableMediaExtension,
+  isTextPreviewableExtension,
+  isWindowsThumbExtension,
+  normalizeMediaExtension,
+  type MediaCategory,
+} from '@folio/base-contract'
 
 interface ExtMeta {
   readonly category: FileCategory
   readonly mime: string
 }
 
-const EXT_MAP: Readonly<Record<string, ExtMeta>> = {
-  // Images
-  '.png': { category: 'image', mime: 'image/png' },
-  '.jpg': { category: 'image', mime: 'image/jpeg' },
-  '.jpeg': { category: 'image', mime: 'image/jpeg' },
-  '.jfif': { category: 'image', mime: 'image/jpeg' },
-  '.webp': { category: 'image', mime: 'image/webp' },
-  '.gif': { category: 'image', mime: 'image/gif' },
-  '.bmp': { category: 'image', mime: 'image/bmp' },
-  '.ico': { category: 'image', mime: 'image/x-icon' },
-  '.avif': { category: 'image', mime: 'image/avif' },
-  '.svg': { category: 'image', mime: 'image/svg+xml' },
-  '.tif': { category: 'image', mime: 'image/tiff' },
-  '.tiff': { category: 'image', mime: 'image/tiff' },
-  '.heic': { category: 'image', mime: 'image/heic' },
-  '.heif': { category: 'image', mime: 'image/heif' },
-  '.psd': { category: 'image', mime: 'image/vnd.adobe.photoshop' },
-
-  // Videos
-  '.mp4': { category: 'video', mime: 'video/mp4' },
-  '.m4v': { category: 'video', mime: 'video/mp4' },
-  '.webm': { category: 'video', mime: 'video/webm' },
-  '.mov': { category: 'video', mime: 'video/quicktime' },
-  '.mkv': { category: 'video', mime: 'video/x-matroska' },
-  '.avi': { category: 'video', mime: 'video/x-msvideo' },
-  '.wmv': { category: 'video', mime: 'video/x-ms-wmv' },
-  '.flv': { category: 'video', mime: 'video/x-flv' },
-
-  // Audio
-  '.mp3': { category: 'audio', mime: 'audio/mpeg' },
-  '.wav': { category: 'audio', mime: 'audio/wav' },
-  '.ogg': { category: 'audio', mime: 'audio/ogg' },
-  '.flac': { category: 'audio', mime: 'audio/flac' },
-  '.m4a': { category: 'audio', mime: 'audio/mp4' },
-  '.aac': { category: 'audio', mime: 'audio/aac' },
-  '.wma': { category: 'audio', mime: 'audio/x-ms-wma' },
-
-  // Documents
-  '.pdf': { category: 'document', mime: 'application/pdf' },
-  '.doc': { category: 'document', mime: 'application/msword' },
-  '.docx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  },
-  '.xls': { category: 'document', mime: 'application/vnd.ms-excel' },
-  '.xlsx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  },
-  '.ppt': { category: 'document', mime: 'application/vnd.ms-powerpoint' },
-  '.pptx': {
-    category: 'document',
-    mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  },
-  '.txt': { category: 'document', mime: 'text/plain' },
-  '.md': { category: 'document', mime: 'text/markdown' },
-  '.mdx': { category: 'document', mime: 'text/markdown' },
-  '.rtf': { category: 'document', mime: 'application/rtf' },
-  '.csv': { category: 'document', mime: 'text/csv' },
-  '.log': { category: 'document', mime: 'text/plain' },
-
-  // Code / Config
-  '.ts': { category: 'code', mime: 'text/typescript' },
-  '.tsx': { category: 'code', mime: 'text/tsx' },
-  '.js': { category: 'code', mime: 'text/javascript' },
-  '.jsx': { category: 'code', mime: 'text/jsx' },
-  '.mjs': { category: 'code', mime: 'text/javascript' },
-  '.cjs': { category: 'code', mime: 'text/javascript' },
-  '.json': { category: 'code', mime: 'application/json' },
-  '.jsonc': { category: 'code', mime: 'application/json' },
-  '.yaml': { category: 'code', mime: 'application/yaml' },
-  '.yml': { category: 'code', mime: 'application/yaml' },
-  '.toml': { category: 'code', mime: 'application/toml' },
-  '.xml': { category: 'code', mime: 'application/xml' },
-  '.html': { category: 'code', mime: 'text/html' },
-  '.htm': { category: 'code', mime: 'text/html' },
-  '.css': { category: 'code', mime: 'text/css' },
-  '.scss': { category: 'code', mime: 'text/x-scss' },
-  '.py': { category: 'code', mime: 'text/x-python' },
-  '.rs': { category: 'code', mime: 'text/x-rust' },
-  '.go': { category: 'code', mime: 'text/x-go' },
-  '.java': { category: 'code', mime: 'text/x-java-source' },
-  '.c': { category: 'code', mime: 'text/x-c' },
-  '.cpp': { category: 'code', mime: 'text/x-c++src' },
-  '.h': { category: 'code', mime: 'text/x-chdr' },
-  '.cs': { category: 'code', mime: 'text/x-csharp' },
-  '.sh': { category: 'code', mime: 'application/x-sh' },
-  '.ps1': { category: 'code', mime: 'text/plain' },
-  '.sql': { category: 'code', mime: 'application/sql' },
-  '.ini': { category: 'code', mime: 'text/plain' },
-  '.env': { category: 'code', mime: 'text/plain' },
-
-  // Archives
-  '.zip': { category: 'archive', mime: 'application/zip' },
-  '.rar': { category: 'archive', mime: 'application/vnd.rar' },
-  '.7z': { category: 'archive', mime: 'application/x-7z-compressed' },
-  '.tar': { category: 'archive', mime: 'application/x-tar' },
-  '.gz': { category: 'archive', mime: 'application/gzip' },
-  '.bz2': { category: 'archive', mime: 'application/x-bzip2' },
-  '.xz': { category: 'archive', mime: 'application/x-xz' },
+/**
+ * 扩展名 → 分类/MIME 来自 `@folio/base-contract` 的媒体格式注册表。
+ * 文件浏览器不承认 `design` 这一档：设计工程按历史行为降级为 `psd → image`、其余 → `other`。
+ */
+function toBrowseCategory(ext: string, category: MediaCategory): FileCategory {
+  if (category !== 'design') return category
+  return ext === '.psd' ? 'image' : 'other'
 }
 
-const TEXT_PREVIEW_EXTS = new Set([
-  '.txt',
-  '.md',
-  '.mdx',
-  '.csv',
-  '.log',
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.json',
-  '.jsonc',
-  '.yaml',
-  '.yml',
-  '.toml',
-  '.xml',
-  '.html',
-  '.htm',
-  '.css',
-  '.scss',
-  '.py',
-  '.rs',
-  '.go',
-  '.java',
-  '.c',
-  '.cpp',
-  '.h',
-  '.cs',
-  '.sh',
-  '.ps1',
-  '.sql',
-  '.ini',
-  '.env',
-  '.svg',
-])
+function buildExtMap(): Readonly<Record<string, ExtMeta>> {
+  const map: Record<string, ExtMeta> = {}
+  for (const format of MEDIA_FORMATS) {
+    map[format.ext] = {
+      category: toBrowseCategory(format.ext, format.category),
+      mime: format.mime,
+    }
+  }
+  return map
+}
 
-const STREAMABLE_MEDIA_EXTS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.jfif',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.ico',
-  '.avif',
-  '.svg',
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.mov',
-  '.mp3',
-  '.wav',
-  '.ogg',
-  '.flac',
-  '.m4a',
-  '.aac',
-])
+const EXT_MAP: Readonly<Record<string, ExtMeta>> = buildExtMap()
 
-const WINDOWS_THUMB_EXTS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.jfif',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.ico',
-  '.avif',
-  '.svg',
-  '.tif',
-  '.tiff',
-  '.heic',
-  '.heif',
-  '.psd',
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.mov',
-  '.mkv',
-  '.avi',
-  '.wmv',
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.xls',
-  '.xlsx',
-  '.ppt',
-  '.pptx',
-  '.exe',
-  '.lnk',
-])
 
 export function classifyFile(
   fileName: string,
@@ -216,22 +50,22 @@ export function classifyFile(
       thumbSupported: true,
     }
   }
-  const ext = path.extname(fileName).toLowerCase()
+  const ext = normalizeMediaExtension(fileName)
   const known = EXT_MAP[ext]
   return {
     ext,
     category: known?.category ?? 'other',
     mime: known?.mime ?? 'application/octet-stream',
-    thumbSupported: WINDOWS_THUMB_EXTS.has(ext),
+    thumbSupported: isWindowsThumbExtension(ext),
   }
 }
 
 export function isTextPreviewable(ext: string): boolean {
-  return TEXT_PREVIEW_EXTS.has(ext.toLowerCase())
+  return isTextPreviewableExtension(ext)
 }
 
 export function isStreamableMediaExt(ext: string): boolean {
-  return STREAMABLE_MEDIA_EXTS.has(ext.toLowerCase())
+  return isStreamableMediaExtension(ext)
 }
 
 export function isHiddenName(name: string): boolean {

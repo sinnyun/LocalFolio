@@ -3,6 +3,7 @@ import type { FrameViewProps } from '@folio/base-contract'
 import { StringTagChipsEditor } from '@folio/base-metadata-ui/client'
 import {
   CheckCircle2,
+  Eraser,
   ExternalLink,
   Eye,
   FolderOpen,
@@ -17,7 +18,7 @@ import {
   Input,
   Separator,
 } from '@folio/base-ui-kit/client'
-import { useProjects } from '../context.js'
+import { useProjectFileThumbRevision, useProjects, useProjectsSelection } from '../context.js'
 import {
   buildProjectThumbUrl,
   categoryLabel,
@@ -29,14 +30,14 @@ import { AiTraceDialog } from './AiTraceDialog.js'
 import { LazyThumbImage } from './LazyThumbImage.js'
 import { ProjectsOverviewInspector } from './ProjectsOverviewInspector.js'
 
-export function ProjectsInspector(props: FrameViewProps): React.ReactElement {
+export const ProjectsInspector = React.memo(function ProjectsInspector(props: FrameViewProps): React.ReactElement {
   const { selectedProject } = useProjects()
   return selectedProject ? (
     <ProjectDetailInspector {...props} />
   ) : (
     <ProjectsOverviewInspector />
   )
-}
+})
 
 function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
   const {
@@ -44,21 +45,22 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
     aiApplyCover,
     extractingProjectId,
     selectedProject,
-    thumbnailRevision,
     projectManifest,
-    selectedFile,
     syncingProjectId,
     checkingProjectId,
     extensions,
     extensionContext,
     setAiApplyCover,
     extractSelectedWithAi,
+    clearSelectedAiContent,
     checkSelectedChanges,
     syncSelectedProject,
     updateProjectMeta,
     openFile,
     revealPath,
   } = useProjects()
+  const { selectedFile } = useProjectsSelection()
+  const selectedFileThumbRev = useProjectFileThumbRevision(selectedProject?.id, selectedFile?.relPath)
 
   const [projectType, setProjectType] = React.useState('')
   const [summary, setSummary] = React.useState('')
@@ -66,17 +68,23 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
   const [saving, setSaving] = React.useState(false)
   const [traceOpen, setTraceOpen] = React.useState(false)
 
+  const manifestId = projectManifest?.projectId ?? null
+  const manifestType = projectManifest?.projectType ?? ''
+  const manifestSummary = projectManifest?.summary ?? ''
+  const manifestTags = projectManifest?.tags
+  const manifestTagsKey = manifestTags ? manifestTags.join('\0') : ''
+
   React.useEffect(() => {
-    if (!projectManifest) {
+    if (!manifestId) {
       setProjectType('')
       setSummary('')
       setTags([])
       return
     }
-    setProjectType(projectManifest.projectType)
-    setSummary(projectManifest.summary)
-    setTags([...projectManifest.tags])
-  }, [projectManifest])
+    setProjectType(manifestType)
+    setSummary(manifestSummary)
+    setTags(manifestTags ? [...manifestTags] : [])
+  }, [manifestId, manifestType, manifestSummary, manifestTagsKey])
 
   if (!selectedProject || !projectManifest) {
     return (
@@ -92,12 +100,62 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
   const isChecking = checkingProjectId === selectedProject.id
   const isSyncing = syncingProjectId === selectedProject.id
 
+  // 分层可见性：让人一眼看出哪些标签是 AI 贡献的，清空 AI 内容才不是盲操作。
+  const layerSummary = (() => {
+    const layers = projectManifest.layers
+    if (!layers) return null
+    const manualTags = layers.manual.tags
+    const aiTags = layers.ai?.tags ?? []
+    const aiOnlyTags = aiTags.filter(tag => !manualTags.includes(tag))
+    return {
+      manualTagCount: manualTags.length,
+      aiTagCount: aiTags.length,
+      aiOnlyTagCount: aiOnlyTags.length,
+      model: layers.ai?.model ?? '',
+      provider: layers.ai?.provider ?? '',
+      hasAiLayer: layers.ai !== null,
+    }
+  })()
+
   const handleSaveMeta = async (): Promise<void> => {
     setSaving(true)
+    const nextProjectType = projectType.trim()
+    const nextSummary = summary.trim()
+    const nextTags = Array.from(new Set(tags.map(t => t.trim()).filter(Boolean)))
+    const layers = projectManifest.layers
+
+    if (!layers) {
+      await updateProjectMeta({
+        projectType: nextProjectType,
+        summary: nextSummary,
+        tags: nextTags,
+      })
+      setSaving(false)
+      return
+    }
+
+    // 分层保护：未改动的 AI 回退字段不复制进 manual 层；
+    // 被用户在界面删掉的 AI 标签通过 removeTags 从两层同时移除，避免并集投影让它复现。
+    const aiTags = layers.ai?.tags ?? []
+    const manualTagSet = new Set(layers.manual.tags)
+    const aiOnlyTagSet = new Set(aiTags.filter(tag => !manualTagSet.has(tag)))
+    const nextTagSet = new Set(nextTags)
+
+    const removedAiTags = aiTags.filter(tag => !nextTagSet.has(tag))
+    const nextManualTags = nextTags.filter(tag => !aiOnlyTagSet.has(tag))
+    const manualTagsChanged =
+      nextManualTags.length !== layers.manual.tags.length ||
+      nextManualTags.some((tag, idx) => tag !== layers.manual.tags[idx])
+
     await updateProjectMeta({
-      projectType: projectType.trim(),
-      summary: summary.trim(),
-      tags,
+      ...(nextProjectType !== projectManifest.projectType || layers.manual.projectType.trim().length > 0
+        ? { projectType: nextProjectType }
+        : {}),
+      ...(nextSummary !== projectManifest.summary || layers.manual.summary.trim().length > 0
+        ? { summary: nextSummary }
+        : {}),
+      ...(manualTagsChanged ? { tags: nextManualTags } : {}),
+      ...(removedAiTags.length > 0 ? { removeTags: removedAiTags } : {}),
     })
     setSaving(false)
   }
@@ -280,6 +338,26 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
             </div>
           ) : null}
 
+          {layerSummary ? (
+            <div
+              data-lf-projects-layers=""
+              className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground"
+            >
+              <span>人工标签 {layerSummary.manualTagCount}</span>
+              <span>
+                AI 标签 {layerSummary.aiTagCount}
+                {layerSummary.aiOnlyTagCount !== layerSummary.aiTagCount
+                  ? `（仅 AI ${layerSummary.aiOnlyTagCount}）`
+                  : ''}
+              </span>
+              {layerSummary.hasAiLayer && layerSummary.model ? (
+                <span className="truncate">
+                  {layerSummary.provider}/{layerSummary.model}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
           <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground select-none">
             <input
               type="checkbox"
@@ -321,6 +399,31 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
               查看输入/返回
             </Button>
           </div>
+
+          {/*
+            只在真的有 AI 内容层时给入口：旧版清单没有分层信息，
+            清空只会把旧内容整体留作人工内容，等于静默无效。
+          */}
+          {projectManifest.layers?.ai ? (
+            <Button              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 justify-start px-2 text-[11px] text-muted-foreground"
+              title="只移除 AI 生成的标签、摘要与类型；人工内容与技术元信息保持不动"
+              onClick={() => void clearSelectedAiContent()}
+            >
+              <Eraser size={12} className="mr-1.5" />
+              清空 AI 内容（保留人工内容）
+            </Button>
+          ) : projectManifest.aiExtractedAt !== null ? (
+            <p
+              data-lf-projects-layers-legacy=""
+              className="text-[10px] leading-relaxed text-muted-foreground"
+            >
+              此项目由旧版本提取，尚未分层：清空 AI 内容不可用。重新执行一次「AI
+              提取当前项目」即可建立分层，现有内容会按人工内容保留。
+            </p>
+          ) : null}
         </div>
 
         <AiTraceDialog open={traceOpen} onOpenChange={setTraceOpen} />
@@ -351,7 +454,7 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
                         selectedProject.id,
                         selectedFile.relPath,
                         selectedFile.thumbKey,
-                        thumbnailRevision,
+                        selectedFileThumbRev,
                       )
                     : null
                 }
@@ -404,7 +507,10 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
               ) : null}
               {extensions.map(ext => (
                 <React.Fragment key={ext.id}>
-                  {ext.renderFileActions?.(extensionContext, selectedFile)}
+                  {ext.renderFileActions?.(
+                    { ...extensionContext, selectedFile },
+                    selectedFile,
+                  )}
                 </React.Fragment>
               ))}
             </div>

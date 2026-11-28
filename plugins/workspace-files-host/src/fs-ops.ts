@@ -249,6 +249,37 @@ export async function listTreeChildren(options: {
   return nodes
 }
 
+export async function statEntries(
+  rawPaths: readonly string[],
+): Promise<Record<string, FileEntry | null>> {
+  const seen = new Set<string>()
+  const uniquePaths: string[] = []
+  for (const raw of rawPaths) {
+    const norm = normalizeBrowsePath(raw)
+    if (!norm) continue
+    const key = norm.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    uniquePaths.push(norm)
+  }
+
+  const out: Record<string, FileEntry | null> = {}
+  for (let i = 0; i < uniquePaths.length; i += STAT_BATCH_SIZE) {
+    const batch = uniquePaths.slice(i, i + STAT_BATCH_SIZE)
+    const entries = await Promise.all(
+      batch.map(async targetPath => {
+        const name = path.basename(targetPath) || targetPath
+        const entry = await buildFileEntry(targetPath, name)
+        return [targetPath, entry] as const
+      }),
+    )
+    for (const [targetPath, entry] of entries) {
+      out[targetPath] = entry
+    }
+  }
+  return out
+}
+
 export async function inspectFile(targetRawPath: string): Promise<FileInspectResult> {
   const targetPath = normalizeBrowsePath(targetRawPath)
   if (!targetPath) {

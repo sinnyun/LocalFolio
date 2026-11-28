@@ -4,6 +4,7 @@ import type { z } from 'zod'
 import type {
   FolioStorageService,
   JsonStore,
+  JsonStoreOptions,
   PluginStorageNamespace,
 } from '@folio/base-contract'
 import { createFsSeam, createJsonStore, createLocalFsSeam } from './fs-seam.js'
@@ -58,12 +59,14 @@ export function createFolioStorageService(
         relativeFile: string,
         schema: z.ZodType<T>,
         defaultValue: () => T,
+        options?: JsonStoreOptions<T>,
       ): JsonStore<T> {
         return createJsonStore(
           fsSeam,
           resolveSafeChildPath(dataDir, [relativeFile]),
           schema,
           defaultValue,
+          options,
         )
       },
     })
@@ -82,12 +85,14 @@ export function createFolioStorageService(
       relativeFile: string,
       schema: z.ZodType<T>,
       defaultValue: () => T,
+      options?: JsonStoreOptions<T>,
     ): JsonStore<T> {
       return createJsonStore(
         fsSeam,
         resolveSafeChildPath(sharedDir, [relativeFile]),
         schema,
         defaultValue,
+        options,
       )
     },
     forPlugin,

@@ -30,7 +30,7 @@
 | 中 `Main` | `FilesMain` | 一个或两个 `FilePane`、收藏夹/标签管理弹层、图片灯箱 |
 | 右 `Right` | `FilesInspector` | 单文件预览、快捷操作、星级/标签/备注、元数据与定位 |
 | 底 `Status` | `FilesStatus` | 当前栏位、目录名、计数与截断标记、已选文件摘要 |
-| `Provider` | `FilesProvider`（`src/context.tsx`） | 四区共用的 `useFiles()` 上下文，一次挂载 |
+| `Provider` | `FilesProvider`（`src/context.tsx`） | 分片 Context（侧栏/树/标签/布局/选中/对话框/元数据），一次挂载；状态容器在 `src/state/files-state.ts`，导航、数据与订阅分别在 `src/hooks/` 下 |
 
 其余字段要点：
 

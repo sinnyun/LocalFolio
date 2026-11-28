@@ -14,7 +14,7 @@ pnpm run build      # 构建全部 plugins/* 到各自的 lib/
 - **只改了 Client（`*-ui`、`base-ui-kit`、样式）**：刷新 DSH 页面即可，boot payload 每次加载都会重新读取 `lib/client.js`。
 - **改了 Host（`*-host`）、Worker 或 `cordis.patch.yml`**：重启 DSH。
 - **想边改边看**：`pnpm run build:watch`，UI 改动自动重编并联带刷新 `base-ui-kit` 的共享 Tailwind 样式表。
-- **提交前**：`pnpm run verify`（类型检查 → 构建 → 产物语法检查 → 单元测试）。
+- **提交前**：只跑相关范围（`pnpm test:plugin <名>` / `pnpm typecheck:plugin <名>`，见 §5.1）；改了 `libs/base-contract` 或跨插件动作契约再跑 `pnpm test`。**全量 `pnpm run verify` 只在打 `v*` 标签发布前跑**，`release.bat` 已内置这道门禁。
 
 > 提示：`pnpm run verify` 的四步只要前一步失败，pnpm 会在末尾补一行
 > `[ELIFECYCLE] Command failed with exit code 1`。这行只是包装，**真正的原因永远在它上面第一段红色输出里**，
@@ -217,7 +217,7 @@ pnpm run test                                               # 行为
 
 ### 5.1 按插件验证（内环，日常开发用这个）
 
-项目是完全插件化的：每个 `plugins/*` 都是独立 DSH 插件，插件之间只经 Cordis 服务与 `ctx.folioRuntime` 动作协作，没有跨插件 `import`。所以改一个插件**不需要**跑全量套件——全量留给改契约层和提交前。
+项目是完全插件化的：每个 `plugins/*` 都是独立 DSH 插件，插件之间只经 Cordis 服务与 `ctx.folioRuntime` 动作协作，没有跨插件 `import`。所以改一个插件**不需要**跑全量套件——全量只留给带 `v*` 标签的发布提交。
 
 ```powershell
 pnpm test:plugin base-thumbs-host                    # 只跑这个插件的测试（2–4s）
@@ -235,15 +235,18 @@ pnpm run verify                                      # 全量：typecheck + buil
 
 | 范围 | 命令 | 耗时 | 什么时候用 |
 |---|---|---|---|
-| 单插件 | `test:plugin` / `typecheck:plugin` | 0.6–4s | 改一个插件的实现与测试时 |
+| 单插件 | `test:plugin` / `typecheck:plugin` | 0.6–4s | 改一个插件的实现与测试时（日常默认） |
 | 按环境层 | `test:server` / `test:ui` | ~8s / ~17s | 改了共享 UI 原子或 Host 侧公共逻辑 |
-| 全量 | `verify` | ~50s（受机器负载影响） | 改契约层、跨插件动作契约、提交前 |
+| 全量测试 | `test` | ~25s | 改了契约层或跨插件动作契约时 |
+| 全量门禁 | `verify` | ~50s | **只在打 `v*` 标签发布前**（`release.bat` 已内置） |
 
-**必须回到全量的三种改动**（窄范围不够用）：
+**局部检查覆盖不到的三种改动**（范围要放大到 `pnpm test`）：
 
 1. **改 `libs/base-contract`**：它是所有插件的编译期依赖，`typecheck:plugin` 只覆盖被改插件的传递依赖，其他插件的消费点不会被检查。
 2. **改 Host 动作的入参/返回结构**：RPC 是字符串寻址的，消费方拿不到编译期检查，只有跨插件集成测试（`archive-host.test.ts` 这类会真实组起 5 个插件的用例）能发现。
-3. **改打包相关的东西**（`dsh.client` 声明、`external`、新增依赖）：有些问题只在 bundle 阶段暴露——例如一个 `export * from '@folio/base-contract'` 的转发壳会把 React 拖进 Host 产物，类型检查和单插件测试都是绿的。
+3. **改打包相关的东西**（`dsh.client` 声明、`external`、新增依赖）：有些问题只在 bundle 阶段暴露——例如一个 `export * from '@folio/base-contract'` 的转发壳会把 React 拖进 Host 产物，类型检查和单插件测试都是绿的。这类改动顺带跑一次 `pnpm run build` 即可，不必上 `verify`。
+
+**全量门禁的触发点是发布，不是提交**：`release.bat` 在第 4 步跑 `pnpm run verify`，通过后才 commit + tag + push（除非显式 `--skip-verify`）；GitHub Actions 只监听 `v*` tag，会在 CI 里再跑一遍 `verify` 与 `pack:workbench`。所以日常 `git commit` / `git push` 不含标签时，不需要全量。
 
 > 已知的单插件 tsc 误报：`workspace-files-ui` / `workspace-materials-ui` 这类间接引入 cordis 的界面插件，会报一条 `libs/base-contract/src/index.ts(21): Interface 'Context' incorrectly extends ... 'effect'`。全量 tsc 为绿，`scope.mjs` 会把它降级成警告而不是失败；真错误照常报红。
 

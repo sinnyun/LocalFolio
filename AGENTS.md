@@ -47,12 +47,14 @@
 
   `<名>` 可写 `base-thumbs-host` 或 `@folio/base-thumbs-host`，`libs/` 下的库同样适用；`node scripts/scope.mjs list` 列出全部可用名字。`test:changed` 是 vitest 的 git 比对模式，**不能再接路径过滤**（会和 `git diff` 参数冲突），要按插件收窄就用 `test:plugin`。
 
-- **下面三种改动必须回到全量 `pnpm run verify`**（局部检查覆盖不到）：
+- **局部检查覆盖不到的三种改动**（范围要放大，见下一条）：
   1. **改 `libs/base-contract`**：所有插件的编译期依赖，别的插件的消费点不在局部检查范围里。
   2. **改 Host 动作的入参 / 返回结构**：RPC 按字符串寻址，没有编译期约束，只有跨插件集成测试（如 `archive-host.test.ts` 会真实组起多个插件）能抓到消费方不匹配。
   3. **改打包相关**（`dsh.client` 声明、`external`、新增依赖）：有些问题只在 bundle 阶段暴露——例如一个 `export * from '@folio/base-contract'` 的转发壳会把 React 拖进 Host 产物，而类型检查与单插件测试都是绿的。
 
-  提交前一律跑一次全量。
+- **放大到什么程度**：改了上面三类 → 提交前跑一次 `pnpm test`（全量测试约 25s）；确实改到打包再顺带 `pnpm run build`（约 15s）。
+
+- **全量门禁只在发布**：带 `v*` 标签的提交与推送**之前**必须 `pnpm run verify`。`release.bat` 已内置这道门禁（除非显式 `--skip-verify`），CI 也只在 `v*` tag 上触发并再跑一遍。**日常提交不需要跑全量**——按上面的内环跑相关范围即可。
 
 - **测试文件放置与分层**：`<plugin>/src/__tests__/*.test.ts` 归 `server` project（node 环境）；`*.test.tsx` 归 `ui` project，**必须首行写 `// @vitest-environment happy-dom`**。不要用错后缀，也不要关 `isolate`（界面测试依赖每文件重置的模块状态）。
 - **已知的单插件 tsc 误报**：`workspace-files-ui` / `workspace-materials-ui` 会报一条 `libs/base-contract/src/index.ts: Interface 'Context' incorrectly extends … 'effect'`，全量 tsc 为绿。`scripts/scope.mjs` 已把这一条降级为警告，其他类型错误照常失败。

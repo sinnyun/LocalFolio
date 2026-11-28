@@ -7,7 +7,8 @@
 ## 1. 现状
 
 基线（`f818b59`）：367 个源码文件 / 93,107 行（不含 `lib/` 构建产物），**18 个文件超过 800 行**。
-P0/P1 完成后（`a8a8360` 之后）：374 个文件 / 93,377 行，**剩余 13 个**。
+P0/P1 完成后（`a8a8360`）：374 个文件 / 93,377 行，剩余 13 个。
+P2/P3 完成后（`3511dea`）：387 个文件 / 94,160 行，**剩余 8 个**（3 个 UI Provider + 3 个测试 + 2 个次轮候选）。
 
 ### 1.1 超线清单
 
@@ -34,7 +35,7 @@ P0/P1 完成后（`a8a8360` 之后）：374 个文件 / 93,377 行，**剩余 13
 
 > 统计**必须**排除 `plugins/*/lib/**`：`lib/` 是 esbuild 产物（`.gitignore:2`），其中 `workspace-canvas-ui/lib/client.js` 单文件 12.8 万行，算进去会让所有指标失真。
 >
-> 下表是基线快照，便于对照原始体量。P0/P1 已归零的 5 项：`base-runtime-host/host.ts` 868→288、`base-thumbs-host/host.ts` 911→689、`FilePane.tsx` 1008→731、`workspace-materials-ui/context.tsx` 964→365、`archive-host.test.ts` 933→拆为 245 + 315 + 384。
+> 下表是基线快照，便于对照原始体量。P0/P1 已归零的 5 项：`base-runtime-host/host.ts` 868→288、`base-thumbs-host/host.ts` 911→689、`FilePane.tsx` 1008→731、`workspace-materials-ui/context.tsx` 964→365、`archive-host.test.ts` 933→拆为 245 + 315 + 384。P2/P3 再归零 5 项：`workspace-projects-host/host.ts` 1996→237、`workspace-materials-host/host.ts` 1265→331、`feature-archive-host/host.ts` 1581→223、`archive-service.ts` 1000→501、`base-tasks-host/task-manager.ts` 1250→94。
 
 ### 1.2 成因：12 个巨型单元
 
@@ -63,7 +64,7 @@ P0/P1 完成后（`a8a8360` 之后）：374 个文件 / 93,377 行，**剩余 13
 
 ## 2. 拆分原则
 
-1. **粒度**：目标 400–700 行，硬上限 800；低于 350 行不单独成文件（barrel、纯类型、纯常量文件除外）。某个目标文件溢出时，再抽一个 400 行左右的域，而不是退回 200 行碎片。
+1. **粒度**：目标 400–700 行，硬上限 800；低于 350 行不单独成文件（barrel、纯类型、纯常量文件除外）。某个目标文件溢出时，再抽一个 400 行左右的域，而不是退回 200 行碎片。**入口/组合根不受 350 下限约束**——`src/host.ts`、`src/context.tsx`、`task-manager.ts` 这类只做装配与身份声明的文件天然短（实测 94–331 行），强行凑行数只会把编排拆散。
 2. **缝的位置**：选在**闭包依赖边界**。函数体顶层的局部声明就是天然的依赖清单，搬移时按它构造显式对象。
 3. **Host 侧形状**：`Deps 对象 + registerXxxActions(host)`，动作模块只依赖签名，不 import 兄弟模块。
 4. **UI 侧形状**：`runtime 容器（refs/setters/store，成员身份稳定）+ 域 hook + barrel`。不用 `useReducer`（要重写形态各异的 `setPanes`/`setState` 调用），不做模块级单例（`canvas` 的 tldraw `atom` 必须是 Provider 实例级，否则多实例与测试隔离互相污染）。
@@ -374,10 +375,10 @@ $rows | Where-Object { $_.行数 -gt 800 } | Sort-Object 行数 -Descending |
 - [x] **P1-2** `base-thumbs-host`：`host.ts` **689** + `thumb-pipeline.ts` **290**。偏差：方案估 600/330，因 `generateAutoBatch`/`queryStatus`/`generateManual` 按约定留在 host，实搬 230 行（`bc0a473`）
 - [x] **P1-3** `FilePane.tsx`：**731** + `FileEntryRow.tsx` **358**；`data-lf-*` 29 处 / 27 个名字不变，卡片与 ref 位置未动（`354f1a6`）
 - [x] **P1-4** `workspace-materials-ui`：`context.tsx` **365** + `context/use-materials-actions.ts` **694**；62 个成员逐一比对无缺无重，`value` 仍非 memo（`91824a6`）
-- [ ] **P2-1** `workspace-projects-host`：6 文件，20 个 action 的 id/tier 不变
-- [ ] **P2-2** `workspace-materials-host`：3 文件，25 处 invalidate target 不变
-- [ ] **P2-3** `feature-archive-host`：host 420 + tasks 470 + 两个 action 文件 + zpaq-runner 470 + service 480
-- [ ] **P3** `base-tasks-host`：`task-core.ts` 620 + `task-run.ts` 470 + 根 300，补 `wholeTask` 重试用例
+- [x] **P2-1** `workspace-projects-host`：**5** 个文件 —— `host.ts` 237 / `scan.ts` 658（含原 project-ops）/ `service.ts` 425 / `actions-library.ts` 438 / `actions-project.ts` 542；6→5 与 2 个文件低于 350 的偏差已在第一轮后重组掉（`054202e`）
+- [x] **P2-2** `workspace-materials-host`：`host.ts` **331** + `actions-pages.ts` **619** + `actions-catalog.ts` **411** + `host-context.ts` **39**（纯类型，方案允许的 4 个文件）；25 处 invalidate target 逐处照搬（`ce1c511`）
+- [x] **P2-3** `feature-archive-host`：`host.ts` **223** + `archive-tasks.ts` **372** + `archive-actions-tools.ts` **437** + `archive-actions-project.ts` **671** + `zpaq-runner.ts` **517** + `archive-service.ts` **501**；20 个 action 与 `export *` 面不变（`3511dea`）
+- [x] **P3** `base-tasks-host`：`task-core.ts` **799** + `task-run.ts` **561** + 根 **94**；9 个用例全绿。`wholeTask` 重试用例仍未补，留作独立提交（`21cbc9f`）
 - [ ] **P4-1** `workspace-projects-ui`：3 文件
 - [ ] **P4-2** `workspace-files-ui`：5 文件，删 `FilesContext`/`useFiles`
 - [ ] **P4-3** `workspace-canvas-ui`：5 文件，`attachEditor` 身份稳定性手测

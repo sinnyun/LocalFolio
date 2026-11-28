@@ -6,7 +6,8 @@
 
 ## 1. 现状
 
-367 个源码文件 / 93,107 行（不含 `lib/` 构建产物）；**18 个文件超过 800 行**。
+基线（`f818b59`）：367 个源码文件 / 93,107 行（不含 `lib/` 构建产物），**18 个文件超过 800 行**。
+P0/P1 完成后（`a8a8360` 之后）：374 个文件 / 93,377 行，**剩余 13 个**。
 
 ### 1.1 超线清单
 
@@ -32,6 +33,8 @@
 | 18 | 840 | `plugins/workspace-materials-ui/src/components/MaterialDataManagerView.tsx` | 次轮候选 |
 
 > 统计**必须**排除 `plugins/*/lib/**`：`lib/` 是 esbuild 产物（`.gitignore:2`），其中 `workspace-canvas-ui/lib/client.js` 单文件 12.8 万行，算进去会让所有指标失真。
+>
+> 下表是基线快照，便于对照原始体量。P0/P1 已归零的 5 项：`base-runtime-host/host.ts` 868→288、`base-thumbs-host/host.ts` 911→689、`FilePane.tsx` 1008→731、`workspace-materials-ui/context.tsx` 964→365、`archive-host.test.ts` 933→拆为 245 + 315 + 384。
 
 ### 1.2 成因：12 个巨型单元
 
@@ -364,11 +367,13 @@ $rows | Where-Object { $_.行数 -gt 800 } | Sort-Object 行数 -Descending |
 
 ## 附录 B 批次勾选表
 
-- [ ] **P0** archive 测试拆出 `helpers/archive-host-harness.ts` + 2 个场景文件，用例数与断言不变
-- [ ] **P1-1** `base-runtime-host`：`host.ts` 290 + `default-manifest.ts` 520，5 处文档路径同步
-- [ ] **P1-2** `base-thumbs-host`：`host.ts` 600 + `thumb-pipeline.ts` 330
-- [ ] **P1-3** `FilePane.tsx`：700 + `FileEntryRow.tsx` 330，`data-lf-*` 计数不变
-- [ ] **P1-4** `workspace-materials-ui`：`context.tsx` 500 + `use-materials-actions.ts` 560
+> 勾选行附实际行数与提交号；预估与实际有出入的地方就地标注。
+
+- [x] **P0** archive 测试：`helpers/archive-host-harness.ts` 245 + `archive-pack-lifecycle.test.ts` 315 + `archive-extract-restore.test.ts` 384；6 个 `it` 标题一致，110 条 `expect` 无增减，拆分前后均 6 passed / 0 skipped（`a8a8360`）
+- [x] **P1-1** `base-runtime-host`：`host.ts` **288** + `default-manifest.ts` **507** + `dsh-admission.ts` **88**；4 处文档路径同步（方案原写 5 处，`docs/agents/domain.md` 第 48 行只提函数名无路径，故未动）（`f12cf01`）
+- [x] **P1-2** `base-thumbs-host`：`host.ts` **689** + `thumb-pipeline.ts` **290**。偏差：方案估 600/330，因 `generateAutoBatch`/`queryStatus`/`generateManual` 按约定留在 host，实搬 230 行（`bc0a473`）
+- [x] **P1-3** `FilePane.tsx`：**731** + `FileEntryRow.tsx` **358**；`data-lf-*` 29 处 / 27 个名字不变，卡片与 ref 位置未动（`354f1a6`）
+- [x] **P1-4** `workspace-materials-ui`：`context.tsx` **365** + `context/use-materials-actions.ts` **694**；62 个成员逐一比对无缺无重，`value` 仍非 memo（`91824a6`）
 - [ ] **P2-1** `workspace-projects-host`：6 文件，20 个 action 的 id/tier 不变
 - [ ] **P2-2** `workspace-materials-host`：3 文件，25 处 invalidate target 不变
 - [ ] **P2-3** `feature-archive-host`：host 420 + tasks 470 + 两个 action 文件 + zpaq-runner 470 + service 480

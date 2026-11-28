@@ -28,7 +28,7 @@
 ## Naming, Suites & Workspace Checklist
 
 - **包命名与套件隔离**：采用 `@folio/<角色>-<功能>-<形态>`（`base-*` 通用基础能力、`workspace-*` 工作区、`feature-*` 功能插件、`bridge-*` 桥接插件、`test-*` 测试界面）；`test-*` 仅允许加入 `bundles/test-suite`，严禁进入 `bundles/workbench-suite`。
-- **新增插件/工作区必查清单**：必须同步更新套件（`package.json` 与 `cordis.patch.yml`）、`plugins/base-runtime-host/src/host.ts` 中的 `createDefaultPluginManifest()`，以及 `scripts/lfdev.ps1` 的 `$ExpectedClientPlugins`。
+- **新增插件/工作区必查清单**：必须同步更新套件（`package.json` 与 `cordis.patch.yml`）、`plugins/base-runtime-host/src/default-manifest.ts` 中的 `createDefaultPluginManifest()`，以及 `scripts/lfdev.ps1` 的 `$ExpectedClientPlugins`。
 - **四区布局约定**：形态 A 工作区将 `MainView` 设为 `ctx.folioFrame.WorkspaceHost`，由框架托管四区与布局记忆；全屏工作区（形态 B）直接渲染自身内容。
 
 ## Local Dev & Verification

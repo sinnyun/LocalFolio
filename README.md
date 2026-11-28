@@ -228,7 +228,7 @@ release.bat --skip-verify      # 跳过本地 verify（CI 仍会跑）
    - 如需给基础能力补充通用 shadcn 原语：直接运行 `pnpm run ui:add <组件名或URL>`。
 3. **补齐显示与安装元信息**：参考同类插件的 `package.json`，声明 `engines.dsh`、构建后的 Host 和 Client 入口、图标和语言文件的导出。`files` 列出要随归档发布的 `lib`、`locale`、`icon.svg` 和实际存在的文档目录。写好 `locale/zh.json` 和 `locale/en.json` 的 `meta.title` 与 `meta.description`。
 4. **加入套件**：产品工作区加进 `bundles/workbench-suite/{package.json,cordis.patch.yml}`；验证用的临时界面加进 `bundles/test-suite` 的同名两处，不要进产品套件。
-5. **登记到插件清单**：在 `plugins/base-runtime-host/src/host.ts` 的 `createDefaultPluginManifest()` 里补一条 `category: 'workspace'` 的记录（内嵌第三方引擎另登记到 `internalExtensions`），否则设置页「我的插件」里看不到它。
+5. **登记到插件清单**：在 `plugins/base-runtime-host/src/default-manifest.ts` 的 `createDefaultPluginManifest()` 里补一条 `category: 'workspace'` 的记录（内嵌第三方引擎另登记到 `internalExtensions`），否则设置页「我的插件」里看不到它。
 6. **同步验证名单**：`scripts/lfdev.ps1` 的 `$ExpectedClientPlugins` 加上新的 client 插件包名，`lfdev.ps1 verify` 才会校验它确实进入 boot payload。
 7. 新增 workspace 包或改动依赖后，运行 `pnpm install` 并提交更新后的 `pnpm-lock.yaml`。运行 `pnpm run verify`，再重启开发实例验证加载。
 

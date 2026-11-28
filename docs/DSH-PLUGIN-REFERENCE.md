@@ -1340,7 +1340,7 @@ export function apply(ctx: Context): void {
 3. `plugins/workspace-xxx-ui`：`dsh.client.inject: ['@folio/base-ui-kit', '@folio/base-shell-ui', '@folio/base-frame-ui']`、`dsh.client.external: ['@folio/base-ui-kit']`、`inject: ['folioFrame', 'folioShell']`；向 `ctx.folioShell.registerWorkspace` 注册工作区，`MainView` 直接写 `ctx.folioFrame.WorkspaceHost`（认领宿主由它自己完成，不需要再设 `hideStatusBar`）。工作区内部的功能插件只 `inject: ['folioFrame']`，用 `registerApp({ id, title, Left, Main, Right, Status })` 声明四个区域。页面自带骨架的工作区可以完全不用框架，直接渲染自己的全屏主视图。
 4. 需要模型能力再加 `bridge-*`：`ctx.tools.register()`，工具名避开 §9。
 5. 各包的 `package.json` + 图标 + `locale/zh.json`（+ 可选 `meta.detail`），补 `engines.dsh`。
-6. 加入对应套件**并登记清单**：产品工作区加进 `bundles/workbench-suite/package.json` 与 `cordis.patch.yml`；验证用界面加进 `bundles/test-suite` 的同名两处；同时在 `plugins/base-runtime-host/src/host.ts` 的 `createDefaultPluginManifest()` 补一条 `category: 'workspace'` 记录（内嵌第三方引擎登记进 `internalExtensions`），否则设置页「我的插件」里看不到它。
+6. 加入对应套件**并登记清单**：产品工作区加进 `bundles/workbench-suite/package.json` 与 `cordis.patch.yml`；验证用界面加进 `bundles/test-suite` 的同名两处；同时在 `plugins/base-runtime-host/src/default-manifest.ts` 的 `createDefaultPluginManifest()` 补一条 `category: 'workspace'` 记录（内嵌第三方引擎登记进 `internalExtensions`），否则设置页「我的插件」里看不到它。
 7. `scripts/lfdev.ps1` 的 `$ExpectedClientPlugins` 加上新的 client 插件包名；然后 `pnpm install --offline && pnpm run verify`，用 `scripts/lfdev.ps1` 在隔离 profile 实测后再进日常 profile。
 
 ---

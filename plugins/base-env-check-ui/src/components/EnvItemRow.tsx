@@ -92,7 +92,8 @@ export function EnvItemRow({
   const meta = ENV_STATE_META[item.state]
   const Icon = CATEGORY_ICONS[item.category]
   const showInstall = item.canAutoInstall
-  const installLabel = item.state === 'ok' ? '重新安装' : '一键安装'
+  const installLabel =
+    item.state === 'outdated' ? '一键升级' : item.state === 'ok' ? '重新安装' : '一键安装'
 
   return (
     <li

@@ -164,14 +164,14 @@ describe('面板', () => {
     expect(screen.getByText('已检查 2 项')).toBeTruthy()
   })
 
-  it('点击一键安装会调用安装动作并进入任务态', async () => {
+  it('版本过低时的按钮是一键升级，点击会调用安装动作并进入任务态', async () => {
     const fetchMock = stubFetch(makeScan())
     render(<EnvCheckPanel {...panelProps} />)
     await screen.findByText('zpaqfranz')
 
     const row = screen.getByText('zpaqfranz').closest('li')
     expect(row).toBeTruthy()
-    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: '一键安装' }))
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: '一键升级' }))
 
     await waitFor(() => {
       const installCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('envcheck.install'))

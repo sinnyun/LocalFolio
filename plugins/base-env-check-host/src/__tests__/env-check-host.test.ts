@@ -16,10 +16,14 @@ import {
   applyMirrorPrefix,
   archiveExtension,
   installFromSpec,
+  resolve7zBinary,
   resolveGithubAsset,
   resolveGithubDirectUrl,
 } from '../download.js'
 import { createEnvCheckService } from '../service.js'
+import { dedupePaths, packageManagerCandidates } from '../candidates.js'
+import { findBuiltinItem } from '../catalog.js'
+import { probeBinary } from '../probe.js'
 
 const tempDirs: string[] = []
 const execFileAsync = promisify(execFile)
@@ -327,6 +331,32 @@ describe('托管下载落位', () => {
     expect(leftovers.some(name => name.startsWith('.staging-'))).toBe(false)
   })
 
+  it('7z 解码器：托管目录已有 7zr.exe 时直接复用，不重复下载', async () => {
+    const root = await makeTempDir('lf-env-7z-')
+    const decoderDir = path.join(root, 'decoders')
+    await fs.mkdir(decoderDir, { recursive: true })
+    const managed = path.join(decoderDir, '7zr.exe')
+    await fs.writeFile(managed, peBuffer())
+    const fetchImpl = vi.fn(async () => new Response('nope', { status: 500 }))
+
+    const found = await resolve7zBinary({ decoderDir, fetchImpl, installedCandidates: [] })
+    expect(found).toBe(managed)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('7z 解码器：下载到 HTML 时返回 null 并清掉半成品', async () => {
+    const root = await makeTempDir('lf-env-7z-')
+    const decoderDir = path.join(root, 'decoders')
+    const fetchImpl = vi.fn(
+      async () => new Response('<html>not found</html>', { status: 200 }),
+    )
+
+    const found = await resolve7zBinary({ decoderDir, fetchImpl, installedCandidates: [] })
+    expect(found).toBeNull()
+    const leftovers = await fs.readdir(decoderDir).catch(() => [] as string[])
+    expect(leftovers).not.toContain('7zr.exe')
+  })
+
   it('下载到 HTML 错误页时拒绝落位', async () => {
     const root = await makeTempDir('lf-env-install-')
     const fetchImpl = vi.fn(async () => new Response('<html>not found</html>', { status: 200 }))
@@ -520,6 +550,60 @@ describe('依赖软件配置', () => {
       },
     })
     await expect(service2.configure('vectorcraft', { cliPath: 'x' })).rejects.toThrow(/不可用/)
+  })
+})
+
+describe('候选路径与版本门槛', () => {
+  it('候选去重不区分大小写，包管理器目录按约定拼接', () => {
+    expect(dedupePaths(['C:\\A\\x.exe', 'c:\\a\\X.EXE', 'C:\\B\\y.exe'])).toEqual([
+      'C:\\A\\x.exe',
+      'C:\\B\\y.exe',
+    ])
+    const candidates = packageManagerCandidates(
+      { USERPROFILE: 'C:\\Users\\u', ProgramData: 'C:\\ProgramData' },
+      ['ffmpeg.exe'],
+    )
+    expect(candidates).toContain('C:\\Users\\u\\scoop\\shims\\ffmpeg.exe')
+    expect(candidates).toContain('C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe')
+  })
+
+  it('托管副本不满足最低版本时继续找系统安装', async () => {
+    const probe = await probeBinary({
+      managedCandidates: [path.join(os.tmpdir(), 'lf-missing-managed-es.exe')],
+      commonCandidates: [process.execPath],
+      command: 'lf-definitely-missing-command-xyz',
+      versionArgs: ['--version'],
+      parseVersion: raw => /v(\d+\.\d+\.\d+)/.exec(raw)?.[1] ?? null,
+      timeoutMs: 5_000,
+      minimumVersion: '1.0.0',
+    })
+    expect(probe.installed).toBe(true)
+    expect(probe.source).toBe('system')
+    expect(probe.binaryPath).toBe(process.execPath)
+    expect(probe.version).not.toBeNull()
+  })
+
+  it('所有候选都低于最低版本时仍报告命中，由上层标成版本过低', async () => {
+    const probe = await probeBinary({
+      commonCandidates: [process.execPath],
+      command: 'lf-definitely-missing-command-xyz',
+      versionArgs: ['--version'],
+      parseVersion: raw => /v(\d+\.\d+\.\d+)/.exec(raw)?.[1] ?? null,
+      timeoutMs: 5_000,
+      minimumVersion: '9999.0.0',
+    })
+    expect(probe.installed).toBe(true)
+    expect(probe.version).not.toBeNull()
+  })
+
+  it('es.exe 改为从 voidtools/ES 发布下载，不再用停在 1.1.0.18 的 es.zip', () => {
+    const item = findBuiltinItem('everything-es')
+    expect(item?.download?.source).toMatchObject({ kind: 'github-direct', repo: 'voidtools/ES' })
+    const source = item?.download?.source
+    if (source?.kind !== 'github-direct') throw new Error('unexpected download source')
+    const assetName = source.assetName
+    const resolved = typeof assetName === 'function' ? assetName('1.1.1.40') : assetName
+    expect(resolved).toBe('ES-1.1.1.40.x64.zip')
   })
 })
 

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { FolioError } from '@folio/base-contract'
@@ -252,20 +253,119 @@ export async function downloadFile(options: {
   return { bytes: received }
 }
 
+/** 7-Zip 官方的独立解码器：只有 600KB、免安装、支持 LZMA/LZMA2。 */
+const SEVEN_ZIPR_URL = 'https://www.7-zip.org/a/7zr.exe'
+
+function fileExists(candidate: string): Promise<boolean> {
+  return fsp
+    .stat(candidate)
+    .then(stat => stat.isFile())
+    .catch(() => false)
+}
+
+function sevenZipInstallCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
+  const programFiles = env['ProgramFiles'] || 'C:\\Program Files'
+  const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'
+  const localAppData = env['LOCALAPPDATA'] || ''
+  const candidates = [
+    path.win32.join(programFiles, '7-Zip', '7z.exe'),
+    path.win32.join(programFilesX86, '7-Zip', '7z.exe'),
+  ]
+  if (localAppData) {
+    candidates.push(path.win32.join(localAppData, 'Microsoft', 'WinGet', 'Links', '7z.exe'))
+  }
+  return candidates
+}
+
+export interface DecoderOptions {
+  /** 解码器托管目录（`7zr.exe` 落在这里）。 */
+  readonly decoderDir: string
+  readonly fetchImpl?: FetchLike
+  readonly signal?: AbortSignal
+  readonly onProgress?: (progress: DownloadProgress) => void
+  /** 已安装 7-Zip 的候选路径；默认按 Program Files 探测，测试可传空数组。 */
+  readonly installedCandidates?: readonly string[]
+}
+
+/**
+ * 找一个能解 7z 的 7-Zip 可执行文件。
+ *
+ * 顺序：已安装的 7-Zip → 之前下载过的托管 `7zr.exe` → 现下 `7zr.exe`。
+ * 用户的 `tar.exe` 可能没编入 liblzma（`LZMA codec is unsupported`），所以 7z 包
+ * 不再指望 bsdtar；`7zr.exe` 是官方独立解码器，免安装、只认 7z 格式，恰好够用。
+ */
+export async function resolve7zBinary(options: DecoderOptions): Promise<string | null> {
+  const installed = options.installedCandidates ?? sevenZipInstallCandidates()
+  for (const candidate of installed) {
+    if (await fileExists(candidate)) return candidate
+  }
+
+  const managed = path.join(options.decoderDir, '7zr.exe')
+  if (await fileExists(managed)) return managed
+
+  try {
+    options.onProgress?.({ current: 0, total: null, message: '正在准备 7-Zip 解码器…' })
+    await downloadFile({
+      url: SEVEN_ZIPR_URL,
+      destination: managed,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    })
+    if (await isValidWindowsExecutable(managed)) return managed
+    await fsp.rm(managed, { force: true }).catch(() => {})
+    return null
+  } catch {
+    await fsp.rm(managed, { force: true }).catch(() => {})
+    return null
+  }
+}
+
 /**
  * 解压下载包。
  *
- * 统一交给系统自带的 bsdtar：同一台机器上 `.zip` 与 `.7z` 走一条路径，
- * 也不必依赖 `powershell.exe` 指向哪一版 PowerShell（PS 7 的 Archive 模块
- * 在某些 .NET 版本上会因 `ExtractToDirectory` 重载缺失而静默解压失败）。
- * bsdtar 从 3.2 起就能读 7-Zip，ImageMagick 便携包正是 .7z。
+ * - `.zip` 交给系统 bsdtar（zip 不需要 LZMA，这条路径最稳）。
+ * - `.7z` 优先 7-Zip / 托管的 `7zr.exe`；bsdtar 只作为最后兜底——它是否支持 7z
+ *   取决于构建时有没有链入 liblzma，Windows 自带版本并不可靠。
  */
-export async function extractArchive(archivePath: string, targetDir: string): Promise<void> {
+export async function extractArchive(
+  archivePath: string,
+  targetDir: string,
+  options: DecoderOptions,
+): Promise<void> {
   await fsp.mkdir(targetDir, { recursive: true })
-  await execFileAsync('tar.exe', ['-xf', archivePath, '-C', targetDir], {
-    timeout: 180_000,
-    windowsHide: true,
-  })
+
+  if (/\.zip$/i.test(archivePath)) {
+    await execFileAsync('tar.exe', ['-xf', archivePath, '-C', targetDir], {
+      timeout: 180_000,
+      windowsHide: true,
+    })
+    return
+  }
+
+  const sevenZip = await resolve7zBinary(options)
+  if (sevenZip) {
+    // 7-Zip 要求的输出目录写法是紧贴的 `-o<dir>`；参数以数组传入，空格路径不会被 shell 拆开。
+    await execFileAsync(sevenZip, ['x', '-y', `-o${targetDir}`, archivePath], {
+      timeout: 180_000,
+      windowsHide: true,
+    })
+    return
+  }
+
+  try {
+    await execFileAsync('tar.exe', ['-xf', archivePath, '-C', targetDir], {
+      timeout: 180_000,
+      windowsHide: true,
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    throw new FolioError(
+      'env_archive_codec_unsupported',
+      `无法解压 .7z：系统 tar 不支持 LZMA，且 7-Zip 解码器不可用（${message}）。请安装 7-Zip 后重试，或点「导入」选择本地 magick.exe。`,
+      500,
+    )
+  }
 }
 
 /** 在解压目录里按正则找可执行文件，浅层优先。 */
@@ -400,6 +500,8 @@ export async function installFromSpec(options: {
   readonly fetchImpl?: FetchLike
   readonly signal?: AbortSignal
   readonly onProgress?: (progress: DownloadProgress) => void
+  /** 7-Zip 解码器托管目录；缺省落在系统临时目录下。 */
+  readonly decoderDir?: string
 }): Promise<InstallOutcome> {
   const { spec } = options
   const resolvedUrl = await resolveDownloadUrl(spec, {
@@ -447,7 +549,12 @@ export async function installFromSpec(options: {
     options.onProgress?.({ current: bytes, total: bytes, message: '正在解压下载包…' })
 
     const unpackDir = path.join(stagingDir, 'unpacked')
-    await extractArchive(archivePath, unpackDir)
+    await extractArchive(archivePath, unpackDir, {
+      decoderDir: options.decoderDir ?? path.join(os.tmpdir(), 'localfolio-env-decoders'),
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    })
     const located = await findExecutable(unpackDir, spec.exePattern)
     if (!located) {
       const tree = await describeTree(unpackDir)

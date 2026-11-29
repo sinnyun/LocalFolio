@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | zpaqfranz | `archive.tool.status` + 路径 | 65.11（分卷追加） | 面板自己下载 `zpaqfranz-full.exe`，写回 `archive.settings.update.customBinaryPath` |
 | Everything | `search.status` 的 HTTP 通道 + 路径 | — | 引导官方下载页 |
-| Everything es.exe | `search.status` 的 es 通道 + 路径 | 1.1.1 | 下载 `es.zip` 并写回 `search.settings.update` |
+| Everything es.exe | `search.status` 的 es 通道 + 路径 | 1.1.1（`-json` 支持） | 下载 GitHub `voidtools/ES` 的 `ES-<tag>.x64.zip` 并写回 `search.settings.update` |
 | FFmpeg | `thumbs.tools.status` + 路径 | 4.0 | 下载 gyan.dev essentials 包并写回 `thumbs.tools.config` |
 | ImageMagick | `thumbs.tools.status` + 路径 | 7.0 | 下载 GitHub 便携包并写回 `thumbs.tools.config` |
 | Eagle | 安装路径 + `folioEagle.ping()` | — | 引导官方下载页 |
@@ -63,15 +63,22 @@
 下载落位在 `%LOCALAPPDATA%/LocalFolio/plugins/base-env-check-host/data/tools/<id>/`：
 
 - 单文件（zpaqfranz）直接落 exe，并校验 PE 头（`MZ`）。
-- zip 包（FFmpeg / ImageMagick / es.exe）解压后剥掉唯一顶层目录，整棵树落位，再在树里定位 exe。
+- zip 包（FFmpeg / es.exe）交给系统 `tar.exe` 解压；7z 包（ImageMagick 官方只发 `.7z`）走独立的解码器链：已安装的 7-Zip → 托管的 `7zr.exe` → 现下官方 `7zr.exe`（约 600KB，落在 `data/tools/_decoders/`）→ 最后才回退 `tar.exe`。**不指望 bsdtar 解 7z**：Windows 自带版本的 libarchive 可能没编入 liblzma，会报 `LZMA codec is unsupported`。
+- 解压后剥掉唯一顶层目录，整棵树落位，再在树里定位 exe。
 - 落位后调用依赖插件的配置动作写回路径，让功能立即生效；动作不存在时只在结果里说明，不静默失败。
 
 所有下载都跑在 `folioTasks` 的 `envcheck` scope / `env-install` 队列里，可取消、有节流进度，
 任务监控面板与面板内的进度条读的是同一份快照。
 
+## 安装位置探测
+
+按 `配置路径 → 托管目录 → PATH → 注册表 App Paths → 常见安装目录 → 其它盘符浅扫 → 包管理器目录` 顺序找可执行文件。
+盘符只探固定层级（如 `<drive>:\Eagle\Eagle.exe`、`<drive>:\ffmpeg\bin\ffmpeg.exe`），不做全盘递归；
+盘符与注册表结果缓存 60 秒。托管副本低于最低版本时会继续找系统安装，避免旧副本挡住系统里的新版。
+
 ## 限制
 
 - 面板不静默安装系统级软件：Everything、Eagle、VectorCraft、QuickLook 只引导官方下载页。
-- 镜像前缀原样拼在源 URL 前，不做 URL 改写；GitHub API 与资产地址都会套用。
+- 镜像前缀原样拼在源 URL 前，不做 URL 改写；GitHub API 与资产地址都会套用。`7zr.exe` 走官方直链，不套镜像——镜像通常只转发 GitHub，套在 7-zip.org 上反而会失败。
 - 扫描缓存 8 秒；需要绝对实时结果时传 `refresh: true`。
 - 自定义检测项只做「存在性 + 版本命令」两件事，不写注册表、不改 PATH。

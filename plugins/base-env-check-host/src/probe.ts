@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import fsp from 'node:fs/promises'
+import { meetsMinimumEnvVersion } from '@folio/base-contract'
 import type { BinaryProbe, CommandResult } from './types.js'
 
 export function isBareCommand(command: string): boolean {
@@ -86,6 +87,11 @@ export async function probeBinary(options: {
   readonly parseVersion: (raw: string) => string | null
   readonly timeoutMs: number
   readonly signal?: AbortSignal
+  /**
+   * 最低可用版本。托管副本低于它时继续找系统安装：面板早期下载的旧副本会写在
+   * 依赖插件的配置里，若不继续找，系统里更新的版本会被旧副本挡住。
+   */
+  readonly minimumVersion?: string | null
 }): Promise<BinaryProbe> {
   const spec: VersionProbeSpec = {
     command: options.command,
@@ -95,6 +101,9 @@ export async function probeBinary(options: {
     signal: options.signal,
   }
   const existsOnly = options.versionArgs.length === 0
+  const minimum = options.minimumVersion ?? null
+  const satisfies = (version: string | null): boolean =>
+    minimum === null || existsOnly ? true : meetsMinimumEnvVersion(version, minimum)
 
   const checkCandidate = async (
     candidate: string,
@@ -122,53 +131,66 @@ export async function probeBinary(options: {
     }
   }
 
+  // 显式配置永远优先，哪怕版本低：那是用户自己的选择。
   const configured = options.configuredPath?.trim()
   if (configured) {
     const hit = await checkCandidate(configured, 'configured', '使用手动配置的路径')
     if (hit) return hit
   }
 
+  const managedHits: BinaryProbe[] = []
   for (const candidate of options.managedCandidates ?? []) {
     const hit = await checkCandidate(candidate, 'managed', '使用环境面板托管的副本')
-    if (hit) return hit
+    if (hit) managedHits.push(hit)
   }
+  const managedOk = managedHits.find(hit => satisfies(hit.version))
+  if (managedOk) return managedOk
+
+  const otherHits: BinaryProbe[] = []
 
   if (existsOnly) {
     const resolved = await resolveOnPath(options.command)
     if (resolved && (await isFilePath(resolved))) {
-      return {
+      otherHits.push({
         installed: true,
         version: null,
         binaryPath: resolved,
         source: 'system',
         detail: `来自 PATH：${resolved}`,
-      }
+      })
     }
   } else {
     const pathVersion = await probeVersion(options.command, spec)
     if (pathVersion) {
       const resolved = await resolveOnPath(options.command)
-      return {
+      otherHits.push({
         installed: true,
         version: pathVersion,
         binaryPath: resolved ?? options.command,
         source: 'system',
         detail: resolved ? `来自 PATH：${resolved}` : `来自 PATH：${options.command}`,
-      }
+      })
     }
   }
 
   for (const candidate of options.commonCandidates) {
     const hit = await checkCandidate(candidate, 'system', '来自常见安装位置')
-    if (hit) return hit
+    if (hit) otherHits.push(hit)
   }
+
+  const otherOk = otherHits.find(hit => satisfies(hit.version))
+  if (otherOk) return otherOk
+
+  // 都达不到最低版本：仍然报告最靠前的命中，由上层标成「版本过低」并给出升级入口。
+  const fallback = otherHits[0] ?? managedHits[0]
+  if (fallback) return fallback
 
   return {
     installed: false,
     version: null,
     binaryPath: null,
     source: 'missing',
-    detail: `未找到 ${options.command}（已查 PATH 与常见安装位置）`,
+    detail: `未找到 ${options.command}（已查 PATH、常见安装位置与其它盘）`,
   }
 }
 

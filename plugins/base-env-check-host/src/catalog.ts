@@ -1,6 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { SearchStatusResult, ThumbExternalToolInfo } from '@folio/base-contract'
+import {
+  appPathFromRegistry,
+  cachedCandidates,
+  dedupePaths,
+  driveScanCandidates,
+  packageManagerCandidates,
+  wingetPackageCandidates,
+} from './candidates.js'
 import type { AggregatedProbe, BuiltinEnvItem } from './types.js'
 
 /**
@@ -25,6 +33,17 @@ function localAppData(env: NodeJS.ProcessEnv): string {
 function withLocal(env: NodeJS.ProcessEnv, ...rest: string[]): string[] {
   const base = localAppData(env)
   return base ? [path.win32.join(base, ...rest)] : []
+}
+
+/** 安装器登记在 App Paths 里的主程序路径（没有就返回空数组，方便展开）。 */
+function withRegistry(exeName: string): string[] {
+  const found = appPathFromRegistry(exeName)
+  return found ? [found] : []
+}
+
+/** 盘符浅扫的通用目录组合：`<drive>:\<dir>\<exe>`。 */
+function scanDrives(directoryPaths: readonly (readonly string[])[], fileName: string): string[] {
+  return driveScanCandidates({ fileNames: [fileName], directoryPaths })
 }
 
 export function builtinEnvItems(): readonly BuiltinEnvItem[] {
@@ -122,11 +141,19 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       parseVersion: () => null,
       minimumVersion: null,
       requirements: [{ pluginId: '@folio/feature-search-ui', label: '全盘搜索工作区（HTTP 通道）' }],
-      candidates: env => [
-        path.win32.join(programFiles(env), 'Everything', 'Everything.exe'),
-        path.win32.join(programFilesX86(env), 'Everything', 'Everything.exe'),
-        ...withLocal(env, 'Programs', 'Everything', 'Everything.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('everything', () =>
+          dedupePaths([
+            ...withRegistry('Everything.exe'),
+            path.win32.join(programFiles(env), 'Everything', 'Everything.exe'),
+            path.win32.join(programFilesX86(env), 'Everything', 'Everything.exe'),
+            ...withLocal(env, 'Programs', 'Everything', 'Everything.exe'),
+            ...scanDrives(
+              [['Everything'], ['Program Files', 'Everything'], ['Program Files (x86)', 'Everything'], ['Programs', 'Everything']],
+              'Everything.exe',
+            ),
+          ]),
+        ),
       installKind: 'manual',
       installLabel: '打开官方下载页',
       canImportLocal: false,
@@ -184,11 +211,19 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       parseVersion: raw => /(\d+\.\d+(?:\.\d+)*)/.exec(raw)?.[1] ?? null,
       minimumVersion: '1.1.1',
       requirements: [{ pluginId: '@folio/feature-search-ui', label: '全盘搜索工作区（es.exe 通道）' }],
-      candidates: env => [
-        path.win32.join(programFiles(env), 'Everything', 'es.exe'),
-        path.win32.join(programFilesX86(env), 'Everything', 'es.exe'),
-        ...withLocal(env, 'Programs', 'Everything', 'es.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('everything-es', () =>
+          dedupePaths([
+            ...withRegistry('es.exe'),
+            path.win32.join(programFiles(env), 'Everything', 'es.exe'),
+            path.win32.join(programFilesX86(env), 'Everything', 'es.exe'),
+            ...withLocal(env, 'Programs', 'Everything', 'es.exe'),
+            ...scanDrives(
+              [['Everything'], ['Program Files', 'Everything'], ['Program Files (x86)', 'Everything'], ['Programs', 'Everything']],
+              'es.exe',
+            ),
+          ]),
+        ),
       installKind: 'managed-download',
       installLabel: '一键下载 es.exe',
       canImportLocal: true,
@@ -223,7 +258,13 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
         },
       },
       download: {
-        source: { kind: 'direct-zip', url: 'https://www.voidtools.com/es.zip' },
+        // 官方 es.zip 停在 1.1.0.18，不支持 `-json`；持续更新的是 GitHub 上的 ES 仓库，
+        // 资产名固定为 `ES-<tag>.x64.zip`，包里只有一个 es.exe。
+        source: {
+          kind: 'github-direct',
+          repo: 'voidtools/ES',
+          assetName: tag => `ES-${tag}.x64.zip`,
+        },
         exePattern: /^es\.exe$/i,
         exeName: 'es.exe',
       },
@@ -246,11 +287,29 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
         { pluginId: '@folio/base-thumbs-host', label: '视频缩略图（L2 抽帧）' },
         { pluginId: '@folio/workspace-projects-ui', label: '项目库视频封面' },
       ],
-      candidates: env => [
-        path.win32.join(programFiles(env), 'ffmpeg', 'bin', 'ffmpeg.exe'),
-        'C:\\ffmpeg\\bin\\ffmpeg.exe',
-        ...withLocal(env, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('ffmpeg', () =>
+          dedupePaths([
+            ...withRegistry('ffmpeg.exe'),
+            path.win32.join(programFiles(env), 'ffmpeg', 'bin', 'ffmpeg.exe'),
+            path.win32.join(programFilesX86(env), 'ffmpeg', 'bin', 'ffmpeg.exe'),
+            'C:\\ffmpeg\\bin\\ffmpeg.exe',
+            ...withLocal(env, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'),
+            ...packageManagerCandidates(env, ['ffmpeg.exe']),
+            // winget 的包目录形如 Gyan.FFmpeg_<hash>\ffmpeg-<版本>-essentials_build\bin\
+            ...wingetPackageCandidates(env, 'Gyan.FFmpeg', 'ffmpeg.exe', [['bin']]),
+            ...scanDrives(
+              [
+                ['ffmpeg', 'bin'],
+                ['Program Files', 'ffmpeg', 'bin'],
+                ['Program Files (x86)', 'ffmpeg', 'bin'],
+                ['Tools', 'ffmpeg', 'bin'],
+                ['soft', 'ffmpeg', 'bin'],
+              ],
+              'ffmpeg.exe',
+            ),
+          ]),
+        ),
       installKind: 'managed-download',
       installLabel: '一键下载安装',
       canImportLocal: true,
@@ -336,10 +395,26 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
         { pluginId: '@folio/base-eagle-host', label: 'Eagle Web API 通信' },
         { pluginId: '@folio/feature-thumbs-eagle-ui', label: 'Eagle 缩略图手动补全' },
       ],
-      candidates: env => [
-        path.win32.join(programFiles(env), 'Eagle', 'Eagle.exe'),
-        ...withLocal(env, 'Programs', 'Eagle', 'Eagle.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('eagle', () =>
+          dedupePaths([
+            // Eagle 安装器不一定写 App Paths；下面再用盘符浅扫兜住「装在 D 盘」的情况。
+            ...withRegistry('Eagle.exe'),
+            path.win32.join(programFiles(env), 'Eagle', 'Eagle.exe'),
+            path.win32.join(programFilesX86(env), 'Eagle', 'Eagle.exe'),
+            ...withLocal(env, 'Programs', 'Eagle', 'Eagle.exe'),
+            ...scanDrives(
+              [
+                ['Eagle'],
+                ['Program Files', 'Eagle'],
+                ['Program Files (x86)', 'Eagle'],
+                ['Programs', 'Eagle'],
+                ['Tools', 'Eagle'],
+              ],
+              'Eagle.exe',
+            ),
+          ]),
+        ),
       installKind: 'manual',
       installLabel: '打开官方下载页',
       canImportLocal: false,
@@ -386,10 +461,23 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
         { pluginId: '@folio/workspace-materials-host', label: '物料画板读写与导出' },
         { pluginId: '@folio/workspace-materials-ui', label: '物料工作区界面' },
       ],
-      candidates: env => [
-        path.win32.join(programFiles(env), 'VectorCraft', 'vectorcraft-cli.exe'),
-        path.win32.join(programFilesX86(env), 'VectorCraft', 'vectorcraft-cli.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('vectorcraft', () =>
+          dedupePaths([
+            path.win32.join(programFiles(env), 'VectorCraft', 'vectorcraft-cli.exe'),
+            path.win32.join(programFilesX86(env), 'VectorCraft', 'vectorcraft-cli.exe'),
+            ...withLocal(env, 'Programs', 'VectorCraft', 'vectorcraft-cli.exe'),
+            ...scanDrives(
+              [
+                ['VectorCraft'],
+                ['Program Files', 'VectorCraft'],
+                ['Program Files (x86)', 'VectorCraft'],
+                ['Programs', 'VectorCraft'],
+              ],
+              'vectorcraft-cli.exe',
+            ),
+          ]),
+        ),
       installKind: 'manual',
       installLabel: '打开官方下载页',
       canImportLocal: false,
@@ -469,11 +557,24 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
         { pluginId: '@folio/base-native-host', label: '空格键 Quick Look 预览' },
         { pluginId: '@folio/workspace-files-ui', label: '文件浏览器快速预览' },
       ],
-      candidates: env => [
-        ...withLocal(env, 'Programs', 'QuickLook', 'QuickLook.exe'),
-        path.win32.join(programFiles(env), 'QuickLook', 'QuickLook.exe'),
-        path.win32.join(programFilesX86(env), 'QuickLook', 'QuickLook.exe'),
-      ],
+      candidates: env =>
+        cachedCandidates('quicklook', () =>
+          dedupePaths([
+            ...withRegistry('QuickLook.exe'),
+            ...withLocal(env, 'Programs', 'QuickLook', 'QuickLook.exe'),
+            path.win32.join(programFiles(env), 'QuickLook', 'QuickLook.exe'),
+            path.win32.join(programFilesX86(env), 'QuickLook', 'QuickLook.exe'),
+            ...scanDrives(
+              [
+                ['QuickLook'],
+                ['Program Files', 'QuickLook'],
+                ['Program Files (x86)', 'QuickLook'],
+                ['Programs', 'QuickLook'],
+              ],
+              'QuickLook.exe',
+            ),
+          ]),
+        ),
       installKind: 'manual',
       installLabel: '打开官方下载页',
       canImportLocal: false,

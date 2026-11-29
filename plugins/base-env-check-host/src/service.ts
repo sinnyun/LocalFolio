@@ -23,7 +23,7 @@ import {
 } from '@folio/base-contract'
 import { builtinEnvItems, findBuiltinItem } from './catalog.js'
 import { installFromSpec, importBinary, type FetchLike } from './download.js'
-import { firstVersionNumber, probeBinary } from './probe.js'
+import { firstVersionNumber, probeBinary, probeVersion } from './probe.js'
 import {
   EnvCheckSettingsDefaults,
   EnvCheckSettingsSchema,
@@ -249,6 +249,8 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
       versionArgs: item.versionArgs,
       parseVersion: item.parseVersion,
       timeoutMs,
+      // 托管副本低于最低版本时继续找系统安装，避免旧副本挡住系统里的新版。
+      minimumVersion: item.minimumVersion,
     })
 
     const aggregateInstalled = aggregate?.probe.installed === true
@@ -392,6 +394,29 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     }
   }
 
+  /**
+   * 落位后先确认版本达标，再写回依赖插件的配置。
+   *
+   * 「已经下载成功」与「可以启用」是两件事：官方 es.zip 停在 1.1.0.18 且不支持 `-json`，
+   * 把它写进 `search.settings.esPath` 会让搜索通道看起来可用、实际查询失败。
+   */
+  const applyAfterVersionCheck = async (
+    item: BuiltinEnvItem,
+    binaryPath: string,
+  ): Promise<string | null> => {
+    if (!item.minimumVersion) return applyBinaryToDependents(item, binaryPath)
+    const version = await probeVersion(binaryPath, {
+      command: item.command,
+      versionArgs: item.versionArgs,
+      parseVersion: item.parseVersion,
+      timeoutMs: 4_000,
+    }).catch(() => null)
+    if (meetsMinimumEnvVersion(version, item.minimumVersion)) {
+      return applyBinaryToDependents(item, binaryPath)
+    }
+    return `已落位 ${version ?? '未知版本'}，低于最低版本 ${item.minimumVersion}，未写回依赖插件配置`
+  }
+
   const service: ManagedEnvCheckService = {
     async scan(options = {}) {
       if (!options.refresh && cache && now() - cache.at < SCAN_CACHE_MS && !options.items) {
@@ -446,8 +471,10 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
               fetchImpl: deps.fetchImpl,
               signal: helpers.signal,
               onProgress: progress => helpers.reportProgress(progress),
+              // 7z 包（ImageMagick）需要 7-Zip 解码器；托管在本插件目录里，只下载一次。
+              decoderDir: storage.dataPath('tools', '_decoders'),
             })
-            const applied = await applyBinaryToDependents(item, outcome.binaryPath)
+            const applied = await applyAfterVersionCheck(item, outcome.binaryPath)
             helpers.reportProgress({
               current: outcome.bytes,
               total: outcome.bytes,

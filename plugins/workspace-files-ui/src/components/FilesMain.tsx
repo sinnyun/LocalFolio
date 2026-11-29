@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
 import { useFilesLayout } from '../context.js'
 import { FavoritesManagerDialog } from './FavoritesManagerDialog.js'
+import { FileOpsDialogs } from './FileOpsDialogs.js'
 import { FilePane } from './FilePane.js'
 import { TagManagerDialog } from './TagManagerDialog.js'
 
@@ -20,6 +21,7 @@ export const FilesMain = React.memo(function FilesMain(_props: FrameViewProps): 
 
       <FavoritesManagerDialog />
       <TagManagerDialog />
+      <FileOpsDialogs />
     </div>
   )
 })

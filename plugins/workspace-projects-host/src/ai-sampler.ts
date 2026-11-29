@@ -166,20 +166,35 @@ export async function buildProjectSample(
   }
 }
 
-export function buildAiExtractionPrompts(sample: ProjectSample): {
+/**
+ * 内置默认系统指令。用户可在界面上覆盖它，但恢复默认时回到这份文本；
+ * 数据结构（JSON 字段）与采样格式强绑定，覆盖版必须保留同样的输出约定。
+ */
+export const DEFAULT_AI_SYSTEM_PROMPT = [
+  '你是一个归档项目整理助手。根据提供的项目目录结构采样、文件类型分布与说明文本，提炼结构化的中文项目元数据。',
+  '请严格只输出一个合法 JSON 对象，不要附加 markdown 代码块标记或解释文字，字段如下：',
+  '{',
+  '  "projectType": "简短的项目类型（例如：品牌视觉设计 / 三维渲染 / 影视剪辑 / 前端工程 / 文档资料，不超过15字）",',
+  '  "tags": ["1到8个核心中文或英文短标签"],',
+  '  "summary": "一句话项目简介（20到120字，概括交付物与主题）",',
+  '  "recommendedCoverRelPath": "从候选封面路径中选出最适合作为项目封面的一条相对路径；若无合适候选填 null"',
+  '}',
+].join('\n')
+
+/** 调用方可选的提示词覆盖；空值一律回落到默认行为。 */
+export interface AiPromptOverrides {
+  readonly systemPrompt?: string | null
+  readonly userPromptExtra?: string | null
+}
+
+export function buildAiExtractionPrompts(
+  sample: ProjectSample,
+  overrides: AiPromptOverrides = {},
+): {
   readonly system: string
   readonly user: string
 } {
-  const system = [
-    '你是一个归档项目整理助手。根据提供的项目目录结构采样、文件类型分布与说明文本，提炼结构化的中文项目元数据。',
-    '请严格只输出一个合法 JSON 对象，不要附加 markdown 代码块标记或解释文字，字段如下：',
-    '{',
-    '  "projectType": "简短的项目类型（例如：品牌视觉设计 / 三维渲染 / 影视剪辑 / 前端工程 / 文档资料，不超过15字）",',
-    '  "tags": ["1到8个核心中文或英文短标签"],',
-    '  "summary": "一句话项目简介（20到120字，概括交付物与主题）",',
-    '  "recommendedCoverRelPath": "从候选封面路径中选出最适合作为项目封面的一条相对路径；若无合适候选填 null"',
-    '}',
-  ].join('\n')
+  const system = overrides.systemPrompt?.trim() || DEFAULT_AI_SYSTEM_PROMPT
 
   const parts: string[] = [
     `项目名称: ${sample.projectName}`,
@@ -203,6 +218,12 @@ export function buildAiExtractionPrompts(sample: ProjectSample): {
     '候选封面相对路径 (recommendedCoverRelPath 必须严格等于以下之一或 null):',
     sample.coverCandidates.length > 0 ? sample.coverCandidates.join('\n') : '(无可用封面候选)',
   )
+
+  const userPromptExtra = overrides.userPromptExtra?.trim()
+  if (userPromptExtra) {
+    // 补充要求放在最后：前面的采样字段与封面候选约束不能被它挤掉。
+    parts.push('', '补充要求（仍需遵守上面的 JSON 输出约定）:', userPromptExtra)
+  }
 
   return {
     system,

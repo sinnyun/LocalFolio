@@ -1,28 +1,16 @@
 import * as React from 'react'
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   ChevronsDownUp,
   ChevronsUpDown,
-  Columns2,
   Eye,
   EyeOff,
+  FilePlus2,
   FolderOpen,
-  Pencil,
-  RefreshCw,
-  Star,
-  X,
+  FolderPlus,
+  Search,
 } from 'lucide-react'
 import {
-  Badge,
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
   Button,
   Empty,
   EmptyContent,
@@ -30,7 +18,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -46,6 +33,7 @@ import {
   useFilesActions,
   useFilesLayout,
   useFilesMetadataFiles,
+  useFilesOps,
   useFilesPane,
   useFilesTags,
 } from '../context.js'
@@ -60,6 +48,7 @@ import type {
   TagDef,
 } from '../types.js'
 import { FileEntryCard, useFileEntryInteractions } from './FileEntryRow.js'
+import { FilePaneToolbar } from './FilePaneToolbar.js'
 
 export interface FilePaneProps {
   readonly paneId: PaneId
@@ -113,6 +102,8 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     setGroupBy,
     setShowHidden,
     selectEntry,
+    selectAll,
+    clearSelection,
     previewEntry,
     isFavoritePath,
     addFavorite,
@@ -120,6 +111,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     setTagManagerOpen,
     pruneMissingTaggedFiles,
   } = useFilesActions()
+  const ops = useFilesOps()
 
   const isActive = activePaneId === paneId
   const activeTag =
@@ -133,25 +125,9 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     return map
   }, [tags])
 
-  const [editingPath, setEditingPath] = React.useState(false)
-  const [pathDraft, setPathDraft] = React.useState(pane.path)
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
-  const pathContainerRef = React.useRef<HTMLFormElement | null>(null)
+  const [editPathSignal, setEditPathSignal] = React.useState(0)
   const paneSectionRef = React.useRef<HTMLElement | null>(null)
-
-  React.useEffect(() => {
-    if (!editingPath) {
-      setPathDraft(pane.path)
-    }
-  }, [pane.path, editingPath])
-
-  React.useEffect(() => {
-    if (editingPath) {
-      const input = pathContainerRef.current?.querySelector('input')
-      input?.focus()
-      input?.select()
-    }
-  }, [editingPath])
 
   const groups = React.useMemo(
     () =>
@@ -182,25 +158,23 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     ],
   )
 
+  const orderedEntries = React.useMemo(
+    () => groups.flatMap(group => group.entries),
+    [groups],
+  )
+  const cutPaths = ops.clipboard?.mode === 'cut' ? new Set(ops.clipboard.paths) : null
+  const isAggregateMode = pane.mode !== 'directory'
+
   const canGoBack = pane.historyIndex > 0
   const canGoForward = pane.historyIndex < pane.history.length - 1
-  const canGoUp = pane.mode === 'tag' || Boolean(pane.parentPath)
+  const canGoUp = pane.mode === 'tag' || pane.mode === 'search' || Boolean(pane.parentPath)
   const hasFilter =
     Boolean(pane.filterQuery.trim()) || pane.categoryFilter !== 'all' || pane.minRating > 0
   const isCurrentFav = pane.mode === 'directory' && Boolean(pane.path) && isFavoritePath(pane.path)
   const allCollapsed = groups.length > 0 && groups.every(group => collapsedGroups.has(group.key))
 
   const startPathEdit = (): void => {
-    setPathDraft(pane.path)
-    setEditingPath(true)
-  }
-
-  const submitPathEdit = (): void => {
-    const trimmed = pathDraft.trim()
-    setEditingPath(false)
-    if (trimmed && (pane.mode === 'tag' || trimmed !== pane.path)) {
-      void navigatePane(paneId, trimmed)
-    }
+    setEditPathSignal(value => value + 1)
   }
 
   const toggleGroupCollapsed = (key: string): void => {
@@ -226,10 +200,15 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     handlePaneKeyDown,
   } = useFileEntryInteractions({
     paneId,
+    pane,
+    orderedEntries,
     interactions,
+    ops,
     navigatePane,
     previewEntry,
     selectEntry,
+    selectAll,
+    clearSelection,
     goBack,
     goForward,
     goUp,
@@ -237,21 +216,14 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     paneSectionRef,
   })
 
-  const visibleBreadcrumbs = React.useMemo(() => {
-    if (pane.breadcrumbs.length <= 5) return pane.breadcrumbs
-    return [pane.breadcrumbs[0], ...pane.breadcrumbs.slice(-4)]
-  }, [pane.breadcrumbs])
-
-  const breadcrumbsCollapsed = pane.breadcrumbs.length > 5
-  const isTagMode = pane.mode === 'tag'
-
   const renderEntry = React.useCallback(
     (entry: FileEntry, layout: CollectionItemRenderLayout): React.ReactElement => (
       <FileEntryCard
         entry={entry}
         layout={layout}
-        selected={pane.selectedPath === entry.path}
-        isTagMode={isTagMode}
+        selected={pane.selectedPaths.includes(entry.path)}
+        cut={Boolean(cutPaths?.has(entry.path))}
+        isTagMode={isAggregateMode}
         tagById={tagById}
         onSelect={handleEntrySelect}
         onOpen={handleEntryOpen}
@@ -262,8 +234,9 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       />
     ),
     [
-      pane.selectedPath,
-      isTagMode,
+      pane.selectedPaths,
+      cutPaths,
+      isAggregateMode,
       tagById,
       handleEntrySelect,
       handleEntryOpen,
@@ -278,12 +251,16 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     ? '没有匹配的文件'
     : pane.mode === 'tag'
       ? '该标签下暂无文件'
-      : '此文件夹为空'
+      : pane.mode === 'search'
+        ? '没有找到匹配的文件'
+        : '此文件夹为空'
   const emptyDescription = hasFilter
     ? '尝试修改筛选关键词、星级或类型条件。'
     : pane.mode === 'tag'
       ? '选中任意文件并在右侧检查器中添加该标签后，文件会聚合显示在这里。'
-      : '当前目录下没有任何文件或子文件夹。'
+      : pane.mode === 'search'
+        ? '搜索限定在当前文件夹及其子目录，并设置了结果与时间上限；可以换关键词或缩小范围。'
+        : '当前目录下没有任何文件或子文件夹。'
 
   return (
     <section
@@ -294,249 +271,50 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       onMouseDown={() => {
         if (!isActive) setActivePane(paneId)
       }}
+      onContextMenu={event => {
+        if (!interactions) return
+        const target = event.target as HTMLElement
+        if (target.closest('[data-lf-file-item]')) return
+        if (target.closest('input, textarea, select, [contenteditable]')) return
+        event.preventDefault()
+        const dirPath =
+          pane.mode === 'directory' ? pane.path : pane.mode === 'search' ? pane.searchRoot : ''
+        interactions.openContextMenu(
+          { kind: 'folio.files.pane', value: { paneId, path: dirPath ?? '' } },
+          { x: event.clientX, y: event.clientY },
+        )
+      }}
       onKeyDown={handlePaneKeyDown}
       className={cn(
         'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none',
         dualPane && isActive && 'ring-1 ring-inset ring-primary/35',
       )}
     >
-      {/* Row 1: 导航按钮 + 面包屑 / 标签聚合头 + 双栏切换 */}
-      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2">
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-lf-files-back={paneId}
-            aria-label="后退"
-            title="后退 (Alt+←)"
-            disabled={!canGoBack}
-            onClick={() => void goBack(paneId)}
-          >
-            <ArrowLeft size={14} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-lf-files-forward={paneId}
-            aria-label="前进"
-            title="前进 (Alt+→)"
-            disabled={!canGoForward}
-            onClick={() => void goForward(paneId)}
-          >
-            <ArrowRight size={14} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-lf-files-up={paneId}
-            aria-label={pane.mode === 'tag' ? '返回目录' : '上一级'}
-            title={pane.mode === 'tag' ? '返回目录' : '上一级 (Alt+↑)'}
-            disabled={!canGoUp}
-            onClick={() => void goUp(paneId)}
-          >
-            <ArrowUp size={14} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-lf-files-refresh={paneId}
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => void refreshPane(paneId)}
-          >
-            <RefreshCw size={13} className={cn(pane.loading && 'animate-spin')} />
-          </Button>
-        </div>
-
-        {/* 面包屑导航 / 标签聚合头 / 可编辑输入 */}
-        <div className="flex min-w-0 flex-1 items-center">
-          {editingPath ? (
-            <form
-              ref={pathContainerRef}
-              className="flex w-full items-center gap-1"
-              onSubmit={ev => {
-                ev.preventDefault()
-                submitPathEdit()
-              }}
-            >
-              <Input
-                data-lf-files-path-input={paneId}
-                aria-label="输入文件夹路径"
-                value={pathDraft}
-                onChange={ev => setPathDraft(ev.target.value)}
-                onBlur={() => setEditingPath(false)}
-                onKeyDown={ev => {
-                  if (ev.key === 'Escape') {
-                    ev.stopPropagation()
-                    setPathDraft(pane.path)
-                    setEditingPath(false)
-                  }
-                }}
-                className="h-7 font-mono text-xs"
-              />
-            </form>
-          ) : pane.mode === 'tag' ? (
-            <div
-              data-lf-pane-tag-header={paneId}
-              className="flex h-7 min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-2 text-xs"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                {activeTag ? (
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: activeTag.color }}
-                  />
-                ) : null}
-                <span className="truncate font-semibold">
-                  标签聚合：{activeTag?.name ?? pane.activeTagId}
-                </span>
-                <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
-                  {pane.totalEntries}
-                </Badge>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setTagManagerOpen(true)}
-                  className="h-6 px-1.5 text-[11px]"
-                >
-                  管理标签
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  data-lf-files-edit-path={paneId}
-                  aria-label="输入目录路径"
-                  title="输入目录路径 (Ctrl+L)"
-                  onClick={startPathEdit}
-                >
-                  <Pencil size={12} />
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div
-              data-lf-files-breadcrumbs={paneId}
-              onClick={ev => {
-                if ((ev.target as HTMLElement).closest('button, a')) return
-                startPathEdit()
-              }}
-              className="flex h-7 min-w-0 flex-1 cursor-text items-center justify-between gap-1 rounded-md border border-border bg-muted/30 px-2 hover:border-ring/50"
-            >
-              <div className="no-scrollbar min-w-0 flex-1 overflow-x-auto">
-                <Breadcrumb>
-                  <BreadcrumbList className="flex-nowrap gap-1 text-xs sm:gap-1">
-                    {visibleBreadcrumbs.map((crumb, idx) => {
-                      const isLast = idx === visibleBreadcrumbs.length - 1
-                      return (
-                        <React.Fragment key={crumb.path}>
-                          {idx === 1 && breadcrumbsCollapsed ? (
-                            <>
-                              <BreadcrumbSeparator />
-                              <BreadcrumbItem>
-                                <span className="px-1 text-muted-foreground">…</span>
-                              </BreadcrumbItem>
-                            </>
-                          ) : null}
-                          {idx > 0 ? <BreadcrumbSeparator /> : null}
-                          <BreadcrumbItem className="shrink-0">
-                            {isLast ? (
-                              <BreadcrumbPage className="max-w-44 truncate font-medium">
-                                {crumb.name}
-                              </BreadcrumbPage>
-                            ) : (
-                              <BreadcrumbLink asChild>
-                                <button
-                                  type="button"
-                                  data-lf-breadcrumb-item={crumb.path}
-                                  onClick={ev => {
-                                    ev.stopPropagation()
-                                    void navigatePane(paneId, crumb.path)
-                                  }}
-                                  className="max-w-36 truncate rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
-                                >
-                                  {crumb.name}
-                                </button>
-                              </BreadcrumbLink>
-                            )}
-                          </BreadcrumbItem>
-                        </React.Fragment>
-                      )
-                    })}
-                  </BreadcrumbList>
-                </Breadcrumb>
-              </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                {pane.path ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    data-lf-pane-fav-toggle={paneId}
-                    aria-label={isCurrentFav ? '取消收藏当前目录' : '收藏当前目录'}
-                    title={isCurrentFav ? '已收藏，点击取消收藏' : '收藏当前目录'}
-                    onClick={ev => {
-                      ev.stopPropagation()
-                      void (isCurrentFav
-                        ? removeFavorite({ path: pane.path })
-                        : addFavorite(pane.path))
-                    }}
-                  >
-                    <Star
-                      size={12}
-                      className={cn(isCurrentFav && 'fill-amber-400 text-amber-500')}
-                    />
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  data-lf-files-edit-path={paneId}
-                  aria-label="编辑路径"
-                  title="编辑路径 (Ctrl+L)"
-                  onClick={ev => {
-                    ev.stopPropagation()
-                    startPathEdit()
-                  }}
-                >
-                  <Pencil size={12} />
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* 双栏控制 */}
-        {paneId === 'left' ? (
-          <Button
-            variant={dualPane ? 'secondary' : 'ghost'}
-            size="sm"
-            data-lf-files-dual-toggle=""
-            aria-pressed={dualPane}
-            title={dualPane ? '关闭双栏视图' : '开启双栏视图'}
-            onClick={toggleDualPane}
-            className="h-7 shrink-0 gap-1 px-2 text-xs"
-          >
-            <Columns2 size={13} />
-            <span className="hidden xl:inline">{dualPane ? '双栏' : '分栏'}</span>
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-lf-files-close-right=""
-            aria-label="关闭右栏"
-            title="关闭右栏"
-            onClick={closeSecondaryPane}
-          >
-            <X size={13} />
-          </Button>
-        )}
-      </div>
+      <FilePaneToolbar
+        paneId={paneId}
+        pane={pane}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        canGoUp={canGoUp}
+        dualPane={dualPane}
+        activeTag={activeTag}
+        isCurrentFav={isCurrentFav}
+        editPathSignal={editPathSignal}
+        onBack={() => void goBack(paneId)}
+        onForward={() => void goForward(paneId)}
+        onUp={() => void goUp(paneId)}
+        onRefresh={() => void refreshPane(paneId)}
+        onNavigate={path => void navigatePane(paneId, path)}
+        onToggleDualPane={toggleDualPane}
+        onCloseSecondary={closeSecondaryPane}
+        onToggleFavorite={() =>
+          void (isCurrentFav ? removeFavorite({ path: pane.path }) : addFavorite(pane.path))
+        }
+        onManageTags={() => setTagManagerOpen(true)}
+        onSearch={() =>
+          ops.requestSearch(pane.searchRoot ?? undefined, pane.searchQuery ?? undefined)
+        }
+      />
 
       {/* Row 2+: 统一集合视图（筛选 / 分类 / 星级 / 分组 / 排序 / 四视图） */}
       <CollectionBrowser<FileGroup, FileEntry>
@@ -639,16 +417,53 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
           dirDataAttr: { 'data-lf-files-sortdir': paneId },
         }}
         actions={
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            title={allCollapsed ? '展开全部分组' : '折叠全部分组'}
-            aria-label={allCollapsed ? '展开全部分组' : '折叠全部分组'}
-            onClick={() => toggleAllGroups(!allCollapsed)}
-          >
-            {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
-          </Button>
+          <>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              title="新建文件夹 (Ctrl+Shift+N)"
+              aria-label="新建文件夹"
+              data-lf-files-new-folder={paneId}
+              disabled={pane.mode === 'tag'}
+              onClick={() => ops.requestNewFolder()}
+            >
+              <FolderPlus size={14} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              title="新建文件"
+              aria-label="新建文件"
+              data-lf-files-new-file={paneId}
+              disabled={pane.mode === 'tag'}
+              onClick={() => ops.requestNewFile()}
+            >
+              <FilePlus2 size={14} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              title="搜索当前文件夹"
+              aria-label="搜索当前文件夹"
+              data-lf-files-search={paneId}
+              onClick={() => ops.requestSearch()}
+            >
+              <Search size={14} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              title={allCollapsed ? '展开全部分组' : '折叠全部分组'}
+              aria-label={allCollapsed ? '展开全部分组' : '折叠全部分组'}
+              onClick={() => toggleAllGroups(!allCollapsed)}
+            >
+              {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
+            </Button>
+          </>
         }
         banner={
           pane.error || (pane.mode === 'tag' && pane.missingPaths.length > 0) ? (
@@ -723,6 +538,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
           </Empty>
         }
         scrollDataAttr={{ 'data-lf-files-viewport': paneId }}
+        scrollToItemKey={pane.selectedPath}
         metaHeight={56}
         resetKey={`${pane.path}:${pane.mode}:${pane.groupBy}:${pane.viewMode}`}
       />

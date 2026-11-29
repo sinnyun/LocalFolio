@@ -15,16 +15,18 @@ import {
   formatDateTime,
   getParentDirLabel,
 } from '../format.js'
-import type { FileEntry, PaneId, TagDef } from '../types.js'
+import type { FileEntry, PaneId, PaneState, TagDef } from '../types.js'
+import type { FilesOpsValue } from '../hooks/use-files-ops.js'
 import { FileThumbnail } from './FileIcon.js'
 
 export interface FileEntryCardProps {
   readonly entry: FileEntry
   readonly layout: CollectionItemRenderLayout
   readonly selected: boolean
+  readonly cut: boolean
   readonly isTagMode: boolean
   readonly tagById: ReadonlyMap<string, TagDef>
-  readonly onSelect: (entry: FileEntry) => void
+  readonly onSelect: (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>) => void
   readonly onOpen: (entry: FileEntry) => void
   readonly onPointerDown: (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>) => void
   readonly onDragStart: (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>) => void
@@ -36,6 +38,7 @@ export const FileEntryCard = React.memo(function FileEntryCard({
   entry,
   layout,
   selected,
+  cut,
   isTagMode,
   tagById,
   onSelect,
@@ -100,7 +103,9 @@ export const FileEntryCard = React.memo(function FileEntryCard({
     draggable: !entry.isDir,
     'data-lf-file-item': entry.path,
     'data-selected': selected ? 'true' : undefined,
-    onClick: () => onSelect(entry),
+    'data-cut': cut ? 'true' : undefined,
+    'aria-selected': selected,
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => onSelect(entry, event),
     onDoubleClick: () => onOpen(entry),
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPointerDown(entry, event),
     onDragStart: (event: React.DragEvent<HTMLButtonElement>) => onDragStart(entry, event),
@@ -115,6 +120,7 @@ export const FileEntryCard = React.memo(function FileEntryCard({
         className={cn(
           'grid h-full w-full grid-cols-[1fr_140px_76px_76px_120px] items-center gap-2 rounded px-3 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none',
           selected && 'bg-accent text-accent-foreground',
+          cut && 'opacity-50',
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -149,6 +155,7 @@ export const FileEntryCard = React.memo(function FileEntryCard({
       className={cn(
         'group flex h-full w-full min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-card/50 p-2 text-left transition-colors hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected && 'border-primary/60 bg-accent ring-1 ring-primary/40',
+        cut && 'opacity-50',
       )}
     >
       <div className="relative min-h-0 w-full flex-1">
@@ -180,10 +187,15 @@ export const FileEntryCard = React.memo(function FileEntryCard({
 
 export interface FileEntryInteractionsOptions {
   readonly paneId: PaneId
+  readonly pane: PaneState
+  readonly orderedEntries: readonly FileEntry[]
   readonly interactions: FilesActionsValue['interactions']
+  readonly ops: FilesOpsValue
   readonly navigatePane: FilesActionsValue['navigatePane']
   readonly previewEntry: FilesActionsValue['previewEntry']
   readonly selectEntry: FilesActionsValue['selectEntry']
+  readonly selectAll: FilesActionsValue['selectAll']
+  readonly clearSelection: FilesActionsValue['clearSelection']
   readonly goBack: FilesActionsValue['goBack']
   readonly goForward: FilesActionsValue['goForward']
   readonly goUp: FilesActionsValue['goUp']
@@ -193,7 +205,7 @@ export interface FileEntryInteractionsOptions {
 
 export interface FileEntryInteractions {
   handleEntryOpen: (entry: FileEntry) => void
-  handleEntrySelect: (entry: FileEntry) => void
+  handleEntrySelect: (entry: FileEntry, event: React.MouseEvent<HTMLElement>) => void
   handleEntryPointerDown: (
     entry: FileEntry,
     event: React.PointerEvent<HTMLButtonElement>,
@@ -209,10 +221,15 @@ export interface FileEntryInteractions {
 
 export function useFileEntryInteractions({
   paneId,
+  pane,
+  orderedEntries,
   interactions,
+  ops,
   navigatePane,
   previewEntry,
   selectEntry,
+  selectAll,
+  clearSelection,
   goBack,
   goForward,
   goUp,
@@ -232,10 +249,20 @@ export function useFileEntryInteractions({
   )
 
   const handleEntrySelect = React.useCallback(
-    (entry: FileEntry): void => {
-      selectEntry(paneId, entry)
+    (entry: FileEntry, event: React.MouseEvent<HTMLElement>): void => {
+      const mode = event.shiftKey
+        ? 'range'
+        : event.ctrlKey || event.metaKey
+          ? 'toggle'
+          : 'replace'
+      selectEntry(
+        paneId,
+        entry,
+        mode,
+        orderedEntries.map(item => item.path),
+      )
     },
-    [paneId, selectEntry],
+    [orderedEntries, paneId, selectEntry],
   )
 
   const dragSessionsRef = React.useRef<Map<string, FolioFileDragSession>>(new Map())
@@ -307,13 +334,20 @@ export function useFileEntryInteractions({
       if (!interactions) return
       event.preventDefault()
       event.stopPropagation()
-      selectEntry(paneId, entry)
+      if (!pane.selectedPaths.includes(entry.path)) {
+        selectEntry(
+          paneId,
+          entry,
+          'replace',
+          orderedEntries.map(item => item.path),
+        )
+      }
       interactions.openContextMenu(
         { kind: 'folio.files.entry', value: { paneId, path: entry.path } },
         { x: event.clientX, y: event.clientY },
       )
     },
-    [interactions, paneId, selectEntry],
+    [interactions, orderedEntries, pane.selectedPaths, paneId, selectEntry],
   )
 
   const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -335,16 +369,105 @@ export function useFileEntryInteractions({
     ) {
       return
     }
+
+    const selectedPaths = pane.selectedPaths
+    const primaryPath = pane.selectedPath ?? selectedPaths[selectedPaths.length - 1] ?? null
+    const primary = orderedEntries.find(item => item.path === primaryPath) ?? null
+
     if (event.altKey && event.key === 'ArrowLeft') {
       event.preventDefault()
       void goBack(paneId)
-    } else if (event.altKey && event.key === 'ArrowRight') {
+      return
+    }
+    if (event.altKey && event.key === 'ArrowRight') {
       event.preventDefault()
       void goForward(paneId)
-    } else if ((event.altKey && event.key === 'ArrowUp') || event.key === 'Backspace') {
+      return
+    }
+    if ((event.altKey && event.key === 'ArrowUp') || event.key === 'Backspace') {
       event.preventDefault()
       void goUp(paneId)
+      return
     }
+
+    if (event.ctrlKey || event.metaKey) {
+      const key = event.key.toLowerCase()
+      if (key === 'a') {
+        event.preventDefault()
+        selectAll(paneId, orderedEntries)
+        return
+      }
+      if (key === 'c') {
+        event.preventDefault()
+        ops.copySelection(paneId)
+        return
+      }
+      if (key === 'x') {
+        event.preventDefault()
+        ops.cutSelection(paneId)
+        return
+      }
+      if (key === 'v') {
+        event.preventDefault()
+        void ops.pasteInto(paneId)
+        return
+      }
+      if (event.shiftKey && key === 'n') {
+        event.preventDefault()
+        ops.requestNewFolder()
+        return
+      }
+    }
+
+    if (event.key === 'Escape') {
+      clearSelection(paneId)
+      return
+    }
+    if (event.key === 'F2') {
+      event.preventDefault()
+      if (selectedPaths.length === 1) ops.requestRename(selectedPaths[0]!)
+      return
+    }
+    if (event.key === 'Delete') {
+      event.preventDefault()
+      if (selectedPaths.length > 0) ops.requestDelete(selectedPaths, event.shiftKey)
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (primary) handleEntryOpen(primary)
+      return
+    }
+
+    const navigationKey =
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'ArrowLeft' ||
+      event.key === 'Home' ||
+      event.key === 'End'
+    if (!navigationKey || orderedEntries.length === 0) return
+    event.preventDefault()
+    const currentIndex = primaryPath
+      ? orderedEntries.findIndex(item => item.path === primaryPath)
+      : -1
+    let nextIndex = currentIndex
+    if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = orderedEntries.length - 1
+    else if (currentIndex < 0) nextIndex = 0
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = Math.min(orderedEntries.length - 1, currentIndex + 1)
+    } else {
+      nextIndex = Math.max(0, currentIndex - 1)
+    }
+    const next = orderedEntries[nextIndex]
+    if (!next) return
+    selectEntry(
+      paneId,
+      next,
+      'replace',
+      orderedEntries.map(item => item.path),
+    )
   }
 
   return {

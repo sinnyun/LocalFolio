@@ -8,6 +8,7 @@
 export type {
   AiExtractionOutput,
   AiModelOption,
+  AiPromptConfig,
   AiStatusResult,
   FileCategory,
   LibraryIndex,

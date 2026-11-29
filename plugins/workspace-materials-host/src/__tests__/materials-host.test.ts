@@ -475,6 +475,9 @@ describe('@folio/workspace-materials-host RPC & VectorCraft E2E', () => {
       )
       expect(notModified.status).toBe(304)
     },
-    30_000,
+    // Real-CLI E2E: ~a dozen vectorcraft-cli spawns. Isolated it runs in ~12s,
+    // but the full suite runs it beside ten other workers, so leave headroom
+    // instead of failing on CPU contention.
+    120_000,
   )
 })

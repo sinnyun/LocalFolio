@@ -48,6 +48,22 @@
 
 测试：`src/__tests__/layers.test.ts` 覆盖旧清单回落、逐字段投影、AI 不覆盖人工、重新分析原子替换、清空幂等、双层裁剪标签、以及新清单与旧清单都能通过 `ProjectManifestSchema` 往返。
 
+## AI 提示词覆盖
+
+系统指令原本写死在 `ai-sampler.ts` 的 `buildAiExtractionPrompts` 里，想调整输出风格只能改代码。现在拆成两层：
+
+- **默认值**（`DEFAULT_AI_SYSTEM_PROMPT`）：JSON 输出约定（`projectType` / `tags` / `summary` / `recommendedCoverRelPath`）与采样格式强绑定，覆盖版必须保留这些字段约定。
+- **用户覆盖**（`ai-prompt-store.ts`）：落在插件隔离存储的 `data/ai-prompts.json`，只有两个字段——`systemPrompt`（整段替换系统指令）与 `userPromptExtra`（追加在采样内容之后，位置在封面候选之后拉最后，不能挤掉采样字段）。两者为 `null` 或空串时回落默认。
+
+| 动作 | 作用 |
+|---|---|
+| `projects.ai.prompts.get` | 返回生效值、默认值与 `systemPromptCustom`，界面据此显示「自定义」徽章和「恢复默认」按钮 |
+| `projects.ai.prompts.update` | 传 `systemPrompt` / `userPromptExtra`；字段不给表示不改，传空串表示恢复默认 |
+
+提示词是**插件级全局设置**，不写进项目清单：所有项目共用一套，改一次全库生效，也不会出现「某个项目改了提示词、下次重扫又丢」。`projects.ai.previewSample` 与 `extractSingleProjectWithAi` 都从同一个 store 读覆盖，所以预览看到的就是下一次提取会发送的内容；成功/失败的 `aiLastTrace` 里记录的仍是**实际发送**的 system/user prompt，历史记录不会因为事后改提示词而变。单字段上限为系统指令 4000 字、附加要求 1000 字，超长直接报 `ai_prompt_too_long`，不静默截断。
+
+测试：`projects-host.test.ts` 覆盖默认配置读取、活动覆盖的预览与真实提取、空串恢复默认与持久化。
+
 ## 清单兼容读取（`manifest-compat.ts`）
 
 `.folio-meta/manifest.json` 是用户元数据的唯一副本，但它不经由 `@folio/base-storage-host` 的 JSON Store 落盘，拿不到那套版本信封。若严格校验失败就当作「没有清单」，紧接着的重扫会用空标签覆盖用户内容——这是最贵的一种数据丢失。

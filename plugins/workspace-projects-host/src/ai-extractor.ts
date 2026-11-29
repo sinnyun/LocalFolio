@@ -157,6 +157,11 @@ export async function extractProjectMetadataWithLlm(options: {
   readonly model?: string
   readonly signal?: AbortSignal
   readonly timeoutMs?: number
+  /** 用户自定义的提示词覆盖；缺省时使用内置系统指令、不追加补充要求。 */
+  readonly promptOverrides?: {
+    readonly systemPrompt?: string | null
+    readonly userPromptExtra?: string | null
+  }
   readonly onTrace?: (trace: ProjectAiTrace) => Promise<void> | void
 }): Promise<{
   readonly extracted: AiExtractionOutput
@@ -173,7 +178,7 @@ export async function extractProjectMetadataWithLlm(options: {
   }
 
   const sample = await buildProjectSample(projectPath, manifest)
-  const { system, user } = buildAiExtractionPrompts(sample)
+  const { system, user } = buildAiExtractionPrompts(sample, options.promptOverrides ?? {})
   const sampledFiles = sample.textSnippets.map(s => s.relPath)
 
   const controller = new AbortController()

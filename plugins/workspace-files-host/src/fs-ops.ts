@@ -28,7 +28,7 @@ const STAT_BATCH_SIZE = 32
 const TEXT_PREVIEW_BYTES = 8192
 const INSPECT_DIR_SCAN_CAP = 10_000
 
-function mapFsError(error: unknown, targetPath: string): FolioError {
+export function mapFsError(error: unknown, targetPath: string): FolioError {
   if (error instanceof FolioError) return error
   const code = (error as { code?: string } | null)?.code
   if (code === 'ENOENT') {

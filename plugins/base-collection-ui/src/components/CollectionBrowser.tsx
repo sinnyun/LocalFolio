@@ -67,6 +67,8 @@ export interface CollectionBrowserProps<TGroup, TItem> extends CollectionToolbar
   readonly stickyHeader?: boolean
   readonly resetKey?: string | number | null
   readonly scrollDataAttr?: Record<string, string>
+  /** 选中项变化时把它滚进视口，供键盘导航与外部定位使用。 */
+  readonly scrollToItemKey?: string | null
   readonly fallbackViewportWidth?: number
   readonly fallbackViewportHeight?: number
 }
@@ -97,6 +99,7 @@ export function CollectionBrowser<TGroup, TItem>({
   stickyHeader = true,
   resetKey,
   scrollDataAttr,
+  scrollToItemKey,
   fallbackViewportWidth = 960,
   fallbackViewportHeight = 680,
   viewMode,
@@ -200,6 +203,19 @@ export function CollectionBrowser<TGroup, TItem>({
       aspectFor,
     ],
   )
+
+  React.useEffect(() => {
+    if (!scrollEl || !scrollToItemKey) return
+    const row = layout.rows.find(item => item.kind === 'item' && item.key === scrollToItemKey)
+    if (!row) return
+    const top = row.y
+    const bottom = row.y + row.height
+    const viewTop = scrollEl.scrollTop
+    const viewBottom = viewTop + scrollEl.clientHeight
+    if (top >= viewTop && bottom <= viewBottom) return
+    scrollEl.scrollTop = Math.max(0, top - 24)
+    setScrollTop(scrollEl.scrollTop)
+  }, [scrollToItemKey, layout.rows, scrollEl])
 
   const overscanPx = 560
   const visibleRows = React.useMemo(

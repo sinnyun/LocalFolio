@@ -244,6 +244,120 @@ export function installFilesHarness(): void {
         return okJson({ revealedPath: body.path })
       }
 
+      // 文件写操作与搜索的替身：只记录调用并返回界面需要的最小结构。
+      if (actionId === 'files.ops.createFolder') {
+        const name = String(body.name)
+        return okJson({
+          entry: makeEntry({ name, path: `C:\\Data\\${name}`, isDir: true }),
+        })
+      }
+      if (actionId === 'files.ops.createFile') {
+        const name = String(body.name)
+        return okJson({
+          entry: makeEntry({ name, path: `C:\\Data\\${name}`, size: 0 }),
+        })
+      }
+      if (actionId === 'files.ops.rename') {
+        const target = String(body.path)
+        const newName = String(body.newName)
+        const found = allKnownEntries.find(e => e.path === target) ?? dataEntries[1]!
+        return okJson({
+          entry: { ...found, name: newName, path: `C:\\Data\\${newName}` },
+          oldPath: target,
+        })
+      }
+      if (actionId === 'files.ops.duplicate') {
+        const paths = (body.paths as string[]) ?? []
+        return okJson({
+          created: paths.map((p, i) =>
+            makeEntry({
+              name: `副本${i + 1}.txt`,
+              path: `C:\\Data\\副本${i + 1}.txt`,
+            }),
+          ),
+          failed: [],
+        })
+      }
+      if (actionId === 'files.ops.recycle') {
+        const paths = (body.paths as string[]) ?? []
+        return okJson({ requested: paths.length, recycled: paths.length, failed: [] })
+      }
+      if (actionId === 'files.ops.deletePermanent') {
+        const paths = (body.paths as string[]) ?? []
+        return okJson({ deleted: paths.length, failed: [] })
+      }
+      if (actionId === 'files.ops.batchRename') {
+        const paths = (body.paths as string[]) ?? []
+        return okJson({
+          renamed: paths.map(p => ({ oldPath: p, newPath: `C:\\Data\\renamed.txt` })),
+        })
+      }
+      if (actionId === 'files.ops.setHidden') {
+        const paths = (body.paths as string[]) ?? []
+        return okJson({ updated: paths.length, failed: [] })
+      }
+      if (actionId === 'files.ops.planTransfer') {
+        const sources = (body.sources as string[]) ?? []
+        const destDir = String(body.destDir ?? 'C:\\Data')
+        return okJson({
+          mode: body.mode === 'move' ? 'move' : 'copy',
+          destDir,
+          sources,
+          items: sources.map(sourcePath => ({
+            path: sourcePath,
+            name: sourcePath.split('\\').pop() ?? sourcePath,
+            isDir: false,
+            bytes: 1024,
+            files: 1,
+            folders: 0,
+          })),
+          collisions: [],
+          blocked: [],
+          totalBytes: sources.length * 1024,
+          totalFiles: sources.length,
+          totalFolders: 0,
+          complete: true,
+        })
+      }
+      if (actionId === 'files.ops.transfer') {
+        return okJson({ task: { id: 'task_transfer', title: '复制 1 项到「Data」' } })
+      }
+      if (actionId === 'files.ops.properties') {
+        const target = String(body.path ?? '')
+        const found = allKnownEntries.find(e => e.path === target) ?? dataEntries[1]!
+        return okJson({
+          entry: found,
+          resolvedPath: found.path,
+          readonly: false,
+          folderStats: body.includeFolderStats
+            ? { bytes: 2048, files: 2, folders: 1, truncated: false }
+            : null,
+        })
+      }
+      if (actionId === 'files.ops.hash') {
+        return okJson({ algorithm: 'sha256', hash: 'a'.repeat(64), bytes: 1024 })
+      }
+      if (actionId === 'files.ops.openTerminal') {
+        return okJson({ cwd: body.path })
+      }
+      if (actionId === 'files.ops.pickFolder') {
+        return okJson({ supported: true, cancelled: true, folderPath: null })
+      }
+      if (actionId === 'files.search') {
+        const query = String(body.query ?? '').toLowerCase()
+        const entries = allKnownEntries.filter(entry =>
+          entry.name.toLowerCase().includes(query.replaceAll('*', '')),
+        )
+        return okJson({
+          rootPath: String(body.rootPath ?? 'C:\\Data'),
+          query: String(body.query ?? ''),
+          entries,
+          scanned: allKnownEntries.length,
+          truncated: false,
+          reason: null,
+        })
+      }
+
       // Favorites mocks
       if (actionId === 'files.favorites.get') {
         return okJson(favoritesState)

@@ -60,6 +60,28 @@ export const AiExtractionOutputSchema = z.object({
 })
 export type AiExtractionOutput = z.infer<typeof AiExtractionOutputSchema>
 
+/**
+ * AI 提示词覆盖设置（插件持久化形状）。
+ *
+ * `systemPrompt` 为空表示使用内置默认系统指令；`userPromptExtra` 追加在
+ * 采样生成的项目内容之后，用来补充输出偏好，不会改变采样本身。
+ */
+export const AiPromptSettingsSchema = z.object({
+  systemPrompt: z.string().nullable().default(null),
+  userPromptExtra: z.string().nullable().default(null),
+  updatedAt: z.number().nullable().default(null),
+})
+export type AiPromptSettings = z.infer<typeof AiPromptSettingsSchema>
+
+/** 界面拿到的提示词配置：生效值 + 默认值 + 是否自定义。 */
+export interface AiPromptConfig {
+  readonly systemPrompt: string
+  readonly defaultSystemPrompt: string
+  readonly systemPromptCustom: boolean
+  readonly userPromptExtra: string
+  readonly updatedAt: number | null
+}
+
 export const ProjectAiTraceSchema = z.object({
   extractedAt: z.number(),
   provider: z.string(),

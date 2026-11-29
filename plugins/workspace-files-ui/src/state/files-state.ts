@@ -71,6 +71,8 @@ function createInitialPane(id: PaneId, prefs: PersistedFilesPrefs): PaneState {
     id,
     mode: 'directory',
     activeTagId: null,
+    searchRoot: null,
+    searchQuery: null,
     missingPaths: [],
     path: typeof savedPath === 'string' ? savedPath : '',
     parentPath: null,
@@ -102,6 +104,8 @@ function createInitialPane(id: PaneId, prefs: PersistedFilesPrefs): PaneState {
     loading: false,
     error: null,
     selectedPath: null,
+    selectedPaths: [],
+    selectionAnchor: null,
   }
 }
 

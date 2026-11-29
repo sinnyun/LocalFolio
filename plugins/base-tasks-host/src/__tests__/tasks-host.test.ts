@@ -19,7 +19,11 @@ async function makeTempDir(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(
-    tempDirs.splice(0, tempDirs.length).map(dir => fsp.rm(dir, { recursive: true, force: true })),
+    tempDirs
+      .splice(0, tempDirs.length)
+      // The ledger's last save can still be landing when teardown starts;
+      // recursive rmdir on Windows then races the write and throws ENOTEMPTY.
+      .map(dir => fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
   )
 })
 

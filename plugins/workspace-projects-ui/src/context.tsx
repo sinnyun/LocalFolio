@@ -12,6 +12,7 @@ import { useProjectsExtensions } from './extension-registry.js'
 import { useProjectActions } from './hooks/use-project-actions.js'
 import { useProjectsData, type ProjectsThumbRevisionsApi } from './hooks/use-projects-data.js'
 import type {
+  AiPromptConfig,
   AiStatusResult,
   CardZoom,
   CategoryFilter,
@@ -137,6 +138,13 @@ export interface ProjectsContextValue {
   previewFile(file: ProjectFileEntry): Promise<void>
   setAiApplyCover(apply: boolean): void
   previewSelectedAiSample(): Promise<ProjectAiSamplePreview | null>
+  /** 读取插件级 AI 提示词配置（系统指令 / 附加要求）。 */
+  getAiPrompts(): Promise<AiPromptConfig | null>
+  /** 保存提示词覆盖；字段传空串表示恢复默认。 */
+  saveAiPrompts(patch: {
+    readonly systemPrompt?: string
+    readonly userPromptExtra?: string
+  }): Promise<AiPromptConfig | null>
   extractSelectedWithAi(applyCover?: boolean): Promise<void>
   /** 只清空 AI 内容层，人工标签/摘要与技术元信息保持不动。 */
   clearSelectedAiContent(): Promise<void>
@@ -418,6 +426,8 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
     revealPath,
     previewFile,
     previewSelectedAiSample,
+    getAiPrompts,
+    saveAiPrompts,
     extractSelectedWithAi,
     extractBatchWithAi,
     batchTagProjects,
@@ -512,6 +522,8 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       previewFile,
       setAiApplyCover,
       previewSelectedAiSample,
+      getAiPrompts,
+      saveAiPrompts,
       extractSelectedWithAi,
       clearSelectedAiContent,
       extractBatchWithAi,
@@ -585,6 +597,8 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       revealPath,
       previewFile,
       previewSelectedAiSample,
+      getAiPrompts,
+      saveAiPrompts,
       extractSelectedWithAi,
       clearSelectedAiContent,
       extractBatchWithAi,

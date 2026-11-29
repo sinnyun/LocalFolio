@@ -199,6 +199,7 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
     tasks,
     indexStore,
     metaStore,
+    aiPromptStore,
     readLlm,
     readDefaultModel,
     resolveProjectById,
@@ -238,7 +239,10 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
             manifest = { ...scanRes.manifest, projectId: summary.id, name: summary.name }
           }
           const sample = await buildProjectSample(summary.path, manifest)
-          const { system, user } = buildAiExtractionPrompts(sample)
+          const { system, user } = buildAiExtractionPrompts(
+            sample,
+            await aiPromptStore.readOverrides(),
+          )
           return {
             sample,
             systemPrompt: system,

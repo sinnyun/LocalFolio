@@ -14,8 +14,10 @@ import {
   type TaskSnapshot,
 } from '@folio/base-contract'
 import { registerLibraryActions, registerProjectFileActions } from './actions-library.js'
+import { registerProjectAiPromptActions } from './actions-ai-prompt.js'
 import { registerProjectAiBatchActions, registerProjectMetaActions } from './actions-project.js'
 import type { DshDefaultModelLike, DshLlmLike } from './ai-extractor.js'
+import { createAiPromptStore } from './ai-prompt-store.js'
 import { createProjectMetaStore } from './meta-store.js'
 import {
   createScanHelpers,
@@ -78,6 +80,7 @@ export function createWorkspaceProjectsHost(
     }),
   )
   const metaStore = createProjectMetaStore(pluginStorage, native, fsService)
+  const aiPromptStore = createAiPromptStore(pluginStorage)
   const thumbService = createProjectThumbService({ metaStore, thumbs, fs: fsService })
   const fileResolvers = new Map<string, ProjectFileResolver>()
 
@@ -98,6 +101,7 @@ export function createWorkspaceProjectsHost(
     fs: fsService,
     indexStore,
     metaStore,
+    aiPromptStore,
     thumbService,
     fileResolvers,
     workerPath,
@@ -169,6 +173,7 @@ export function createWorkspaceProjectsHost(
     ...registerLibraryActions(deps),
     ...registerProjectMetaActions(deps),
     ...registerProjectFileActions(deps),
+    ...registerProjectAiPromptActions(deps),
     ...registerProjectAiBatchActions(deps),
     ...registerProjectsRoutes(deps),
   ]
@@ -234,4 +239,5 @@ export default { name, inject, apply }
 export * from './classify.js'
 export * from './scanner-core.js'
 export * from './ai-sampler.js'
+export * from './ai-prompt-store.js'
 export * from './ai-extractor.js'

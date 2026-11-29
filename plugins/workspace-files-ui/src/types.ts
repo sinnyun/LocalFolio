@@ -156,15 +156,57 @@ export type SortBy = 'name' | 'mtime' | 'size' | 'type' | 'rating'
 export type SortDir = 'asc' | 'desc'
 export type CategoryFilter = 'all' | FileCategory
 export type PaneId = 'left' | 'right'
+export type PaneMode = 'directory' | 'tag' | 'search'
+export type SelectionMode = 'replace' | 'toggle' | 'range'
+export type TransferMode = 'copy' | 'move'
+export type ConflictPolicy = 'overwrite' | 'skip' | 'rename'
+
+export interface TransferCollision {
+  readonly sourcePath: string
+  readonly targetPath: string
+  readonly isDir: boolean
+}
+
+export interface TransferPlan {
+  readonly mode: TransferMode
+  readonly destDir: string
+  readonly sources: readonly string[]
+  readonly items: ReadonlyArray<{
+    readonly path: string
+    readonly name: string
+    readonly isDir: boolean
+    readonly bytes: number
+    readonly files: number
+    readonly folders: number
+  }>
+  readonly collisions: readonly TransferCollision[]
+  readonly blocked: ReadonlyArray<{ readonly path: string; readonly reason: string }>
+  readonly totalBytes: number
+  readonly totalFiles: number
+  readonly totalFolders: number
+  readonly complete: boolean
+}
+
+export interface SearchResult {
+  readonly rootPath: string
+  readonly query: string
+  readonly entries: readonly FileEntry[]
+  readonly scanned: number
+  readonly truncated: boolean
+  readonly reason: 'results' | 'scanned' | 'time' | 'depth' | null
+}
 
 export type PaneLocation =
   | { readonly kind: 'directory'; readonly path: string }
   | { readonly kind: 'tag'; readonly tagId: string }
+  | { readonly kind: 'search'; readonly rootPath: string; readonly query: string }
 
 export interface PaneState {
   readonly id: PaneId
-  readonly mode: 'directory' | 'tag'
+  readonly mode: PaneMode
   readonly activeTagId: string | null
+  readonly searchRoot: string | null
+  readonly searchQuery: string | null
   readonly missingPaths: readonly string[]
   readonly path: string
   readonly parentPath: string | null
@@ -187,6 +229,8 @@ export interface PaneState {
   readonly loading: boolean
   readonly error: string | null
   readonly selectedPath: string | null
+  readonly selectedPaths: readonly string[]
+  readonly selectionAnchor: string | null
 }
 
 export interface FileGroup {

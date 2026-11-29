@@ -17,6 +17,7 @@ import { isEqualFileEntry, patchEntriesByPath } from '../merge.js'
 import type { FilesState } from '../state/files-state.js'
 import type { FilesData } from './use-files-data.js'
 import type { FilesNavigation } from './use-files-navigation.js'
+import type { FilesOpsValue } from './use-files-ops.js'
 import type { FileEntry, PaneId, PaneState } from '../types.js'
 
 export function useFilesSync(
@@ -24,6 +25,7 @@ export function useFilesSync(
   navigation: FilesNavigation,
   data: FilesData,
   interactions: FolioInteractionsService | undefined,
+  ops: FilesOpsValue,
 ): void {
   const {
     initialPrefs,
@@ -51,6 +53,10 @@ export function useFilesSync(
     loadTreeChildren,
     navigatePane,
     openInOtherPane,
+    selectAll,
+    clearSelection,
+    refreshPane,
+    setShowHidden,
   } = navigation
   const {
     refreshRoots,
@@ -233,6 +239,13 @@ export function useFilesSync(
       if (key) {
         thumbRevsRef.current.set(key, String(Date.now()))
         fileThumbRevStore.notify([key])
+        for (const pId of ['left', 'right'] as const) {
+          if (pId === 'right' && !dualPaneRef.current) continue
+          const pane = panesRef.current[pId]
+          if (pane.mode === 'directory' && toPathKey(pane.path) === key) {
+            void loadDirectory(pId, pane.path, { pushHistory: false, silent: true })
+          }
+        }
       }
       return
     }
@@ -242,7 +255,36 @@ export function useFilesSync(
 
   React.useEffect(() => {
     if (!interactions) return undefined
-    return interactions.registerContextMenu({
+
+    const findEntry = (pane: PaneState, targetPath: string): FileEntry | null => {
+      const direct = pane.entries.find(item => item.path === targetPath)
+      if (direct) return direct
+      for (const group of pane.childGroups) {
+        const nested = group.entries.find(item => item.path === targetPath)
+        if (nested) return nested
+      }
+      return null
+    }
+
+    const selectionOf = (pane: PaneState, entry: FileEntry): FileEntry[] => {
+      const paths = pane.selectedPaths.includes(entry.path)
+        ? pane.selectedPaths
+        : [entry.path]
+      const entries = paths
+        .map(targetPath => findEntry(pane, targetPath))
+        .filter((item): item is FileEntry => Boolean(item))
+      return entries.length > 0 ? entries : [entry]
+    }
+
+    const applyMeta = (
+      entries: readonly FileEntry[],
+      patchFor: (entry: FileEntry) => { rating?: number; tagIds?: readonly string[] },
+    ): Promise<void> =>
+      Promise.all(
+        entries.map(entry => setFileMeta(entry.path, patchFor(entry))),
+      ).then(() => undefined)
+
+    const disposeEntryMenu = interactions.registerContextMenu({
       id: 'workspace-files.entry-menu',
       target: 'folio.files.entry',
       order: 10,
@@ -252,78 +294,157 @@ export function useFilesSync(
         if (!targetPath) return []
 
         const pane = panesRef.current[paneId]
-        const entry =
-          pane.entries.find(item => item.path === targetPath) ??
-          pane.childGroups.flatMap(g => g.entries).find(item => item.path === targetPath)
+        const entry = findEntry(pane, targetPath)
         if (!entry) return []
 
-        const key = toPathKey(entry.path)
-        const meta = metadataRef.current.files[key]
+        const selectionEntries = selectionOf(pane, entry)
+        const selectedPaths = selectionEntries.map(item => item.path)
+        const batch = selectedPaths.length > 1
+        const meta = metadataRef.current.files[toPathKey(entry.path)]
         const currentRating = meta?.rating ?? 0
-        const currentTagIds = meta?.tagIds ?? []
         const isFav =
-          entry.isDir && favoritesRef.current.items.some(item => toPathKey(item.path) === key)
+          entry.isDir && favoritesRef.current.items.some(item => toPathKey(item.path) === toPathKey(entry.path))
 
         const actions: FolioContextMenuAction[] = []
 
-        if (entry.isDir) {
+        if (!batch) {
+          if (entry.isDir) {
+            actions.push({
+              id: 'files.open-folder',
+              label: '进入文件夹',
+              run: () => navigatePane(paneId, entry.path),
+            })
+          } else {
+            actions.push({
+              id: 'files.preview',
+              label: '用 Quick Look 预览',
+              run: () => void previewEntry(entry),
+            })
+            actions.push({
+              id: 'files.open-default',
+              label: '用默认程序打开',
+              run: () => void ops.openWithDefault(entry.path),
+            })
+          }
+
+          const otherTargetDir = entry.isDir ? entry.path : getParentDirLabel(entry.path).parentPath
           actions.push({
-            id: 'files.open-folder',
-            label: '进入文件夹',
-            run: () => navigatePane(paneId, entry.path),
+            id: 'files.open-other-pane',
+            label: '在另一栏中打开',
+            run: () => openInOtherPane(otherTargetDir),
           })
-        } else {
-          actions.push({
-            id: 'files.preview',
-            label: '用 Quick Look 预览',
-            run: () => void previewEntry(entry),
-          })
+
+          if (entry.isDir) {
+            actions.push({
+              id: 'files.toggle-favorite',
+              label: isFav ? '取消收藏文件夹' : '收藏文件夹',
+              run: () => (isFav ? removeFavorite({ path: entry.path }) : addFavorite(entry.path)),
+            })
+          }
         }
 
-        const otherTargetDir = entry.isDir ? entry.path : getParentDirLabel(entry.path).parentPath
-        actions.push({
-          id: 'files.open-other-pane',
-          label: '在另一栏中打开',
-          run: () => openInOtherPane(otherTargetDir),
-        })
-
-        if (entry.isDir) {
-          actions.push({
-            id: 'files.toggle-favorite',
-            label: isFav ? '取消收藏文件夹' : '收藏文件夹',
-            run: () => (isFav ? removeFavorite({ path: entry.path }) : addFavorite(entry.path)),
-          })
-        }
+        actions.push(
+          {
+            id: 'files.copy',
+            label: batch ? `复制 ${selectedPaths.length} 项` : '复制',
+            separatorBefore: batch,
+            run: () => ops.copySelection(paneId),
+          },
+          {
+            id: 'files.cut',
+            label: batch ? `剪切 ${selectedPaths.length} 项` : '剪切',
+            run: () => ops.cutSelection(paneId),
+          },
+          {
+            id: 'files.paste',
+            label: '粘贴到此处',
+            disabled: !ops.clipboard,
+            run: () =>
+              void ops.pasteInto(
+                paneId,
+                entry.isDir ? entry.path : getParentDirLabel(entry.path).parentPath,
+              ),
+          },
+          {
+            id: 'files.duplicate',
+            label: batch ? `创建 ${selectedPaths.length} 个副本` : '创建副本',
+            run: () => void ops.duplicateSelection(paneId),
+          },
+          {
+            id: 'files.copy-to',
+            label: '复制到…',
+            run: () => void ops.transferSelectionViaPicker(paneId, 'copy'),
+          },
+          {
+            id: 'files.move-to',
+            label: '移动到…',
+            run: () => void ops.transferSelectionViaPicker(paneId, 'move'),
+          },
+          {
+            id: 'files.rename',
+            label: '重命名…',
+            disabled: batch,
+            run: () => ops.requestRename(entry.path),
+          },
+          {
+            id: 'files.batch-rename',
+            label: `批量重命名 ${selectedPaths.length} 项…`,
+            disabled: !batch,
+            run: () => ops.requestBatchRename(selectedPaths),
+          },
+          {
+            id: 'files.delete',
+            label: batch ? `删除 ${selectedPaths.length} 项到回收站` : '删除到回收站',
+            danger: true,
+            run: () => ops.requestDelete(selectedPaths, false),
+          },
+          {
+            id: 'files.delete-permanent',
+            label: '永久删除…',
+            danger: true,
+            run: () => ops.requestDelete(selectedPaths, true),
+          },
+        )
 
         actions.push({
           id: 'files.rating',
-          label: currentRating > 0 ? `星级评分 (${currentRating}★)` : '星级评分',
+          label: batch ? `星级评分 ${selectedPaths.length} 项` : currentRating > 0 ? `星级评分 (${currentRating}★)` : '星级评分',
           separatorBefore: true,
           children: [
             {
               id: 'files.rating.clear',
-              label: currentRating === 0 ? '✓ 无星级' : '清除星级',
-              disabled: currentRating === 0,
-              run: () => setFileMeta(entry.path, { rating: 0 }),
+              label: currentRating === 0 && !batch ? '✓ 无星级' : '清除星级',
+              disabled: currentRating === 0 && !batch,
+              run: () =>
+                applyMeta(selectionEntries, () => ({
+                  rating: 0,
+                })),
             },
             ...[5, 4, 3, 2, 1].map(star => ({
               id: `files.rating.${star}`,
-              label: `${currentRating === star ? '✓ ' : ''}${'★'.repeat(star)} ${star} 星`,
-              run: () => setFileMeta(entry.path, { rating: star }),
+              label: `${!batch && currentRating === star ? '✓ ' : ''}${'★'.repeat(star)} ${star} 星`,
+              run: () =>
+                applyMeta(selectionEntries, () => ({
+                  rating: star,
+                })),
             })),
           ],
         })
 
         const tagChildren: FolioContextMenuAction[] = metadataRef.current.tags.map(tag => {
-          const hasTag = currentTagIds.includes(tag.id)
+          const allHaveTag = selectionEntries.every(item =>
+            (metadataRef.current.files[toPathKey(item.path)]?.tagIds ?? []).includes(tag.id),
+          )
           return {
             id: `files.tag.${tag.id}`,
-            label: `${hasTag ? '✓ ' : ''}${tag.name}`,
+            label: `${allHaveTag ? '✓ ' : ''}${tag.name}`,
             run: () =>
-              setFileMeta(entry.path, {
-                tagIds: hasTag
-                  ? currentTagIds.filter(id => id !== tag.id)
-                  : [...currentTagIds, tag.id],
+              applyMeta(selectionEntries, item => {
+                const current = metadataRef.current.files[toPathKey(item.path)]?.tagIds ?? []
+                const next = allHaveTag
+                  ? current.filter(id => id !== tag.id)
+                  : Array.from(new Set([...current, tag.id]))
+                return { tagIds: next }
               }),
           }
         })
@@ -339,7 +460,25 @@ export function useFilesSync(
           children: tagChildren,
         })
 
-        if (!entry.isDir) {
+        const hiddenPaths = selectedPaths
+        actions.push({
+          id: 'files.toggle-hidden',
+          label: entry.isHidden ? '取消系统隐藏属性' : '设置系统隐藏属性',
+          run: async () => {
+            try {
+              await rpcCall('files.ops.setHidden', { paths: hiddenPaths, hidden: !entry.isHidden })
+              await refreshPane(paneId)
+            } catch (error) {
+              toast({
+                title: '修改隐藏属性失败',
+                description: error instanceof Error ? error.message : String(error),
+                tone: 'danger',
+              })
+            }
+          },
+        })
+
+        if (!batch && !entry.isDir) {
           if (entry.category === 'image') {
             actions.push({
               id: 'files.copy-image',
@@ -390,25 +529,131 @@ export function useFilesSync(
         actions.push(
           {
             id: 'files.copy-path',
-            label: '复制完整路径',
+            label: batch ? `复制 ${selectedPaths.length} 条路径` : '复制完整路径',
             separatorBefore: true,
             run: async () => {
-              const ok = await copyTextToClipboard(entry.path)
+              const value = selectedPaths.join('\n')
+              const ok = await copyTextToClipboard(value)
               if (ok) {
-                toast({ title: '已复制文件路径', description: entry.path, tone: 'success' })
+                toast({
+                  title: batch ? `已复制 ${selectedPaths.length} 条路径` : '已复制文件路径',
+                  description: batch ? undefined : entry.path,
+                  tone: 'success',
+                })
               }
             },
           },
           {
             id: 'files.reveal',
             label: '在系统资源管理器中打开',
+            disabled: batch,
             run: () => revealInExplorer(entry.path),
+          },
+          {
+            id: 'files.properties',
+            label: '属性…',
+            disabled: batch,
+            run: () => ops.requestProperties(entry.path),
+          },
+          {
+            id: 'files.terminal',
+            label: '在终端中打开',
+            disabled: batch,
+            run: () =>
+              void ops.openTerminal(entry.isDir ? entry.path : getParentDirLabel(entry.path).parentPath),
           },
         )
 
         return actions
       },
     })
+
+    const disposePaneMenu = interactions.registerContextMenu({
+      id: 'workspace-files.pane-menu',
+      target: 'folio.files.pane',
+      order: 9,
+      resolve: value => {
+        const paneId = value.paneId === 'right' ? 'right' : 'left'
+        const pane = panesRef.current[paneId]
+        const dirPath =
+          typeof value.path === 'string' && value.path
+            ? value.path
+            : pane.mode === 'directory'
+              ? pane.path
+              : pane.mode === 'search'
+                ? pane.searchRoot ?? ''
+                : ''
+        const canWrite = pane.mode !== 'tag'
+
+        const actions: FolioContextMenuAction[] = [
+          {
+            id: 'files.pane.new-folder',
+            label: '新建文件夹',
+            disabled: !canWrite,
+            run: () => ops.requestNewFolder(dirPath),
+          },
+          {
+            id: 'files.pane.new-file',
+            label: '新建文件',
+            disabled: !canWrite,
+            run: () => ops.requestNewFile(dirPath),
+          },
+          {
+            id: 'files.pane.paste',
+            label: '粘贴',
+            disabled: !canWrite || !ops.clipboard,
+            separatorBefore: true,
+            run: () => void ops.pasteInto(paneId, dirPath),
+          },
+          {
+            id: 'files.pane.select-all',
+            label: `全选 (${pane.entries.length} 项)`,
+            separatorBefore: true,
+            disabled: pane.entries.length === 0,
+            run: () => selectAll(paneId, pane.entries),
+          },
+          {
+            id: 'files.pane.clear-selection',
+            label: '取消选择',
+            disabled: pane.selectedPaths.length === 0,
+            run: () => clearSelection(paneId),
+          },
+          {
+            id: 'files.pane.refresh',
+            label: '刷新',
+            run: () => void refreshPane(paneId),
+          },
+          {
+            id: 'files.pane.search',
+            label: '在此文件夹搜索…',
+            separatorBefore: true,
+            disabled: !canWrite,
+            run: () => ops.requestSearch(dirPath),
+          },
+          {
+            id: 'files.pane.terminal',
+            label: '在终端中打开',
+            disabled: !canWrite,
+            run: () => void ops.openTerminal(dirPath),
+          },
+        ]
+
+        if (pane.mode === 'directory') {
+          actions.push({
+            id: 'files.pane.toggle-hidden',
+            label: pane.showHidden ? '隐藏点文件' : '显示隐藏文件',
+            run: () => void setShowHidden(paneId, !pane.showHidden),
+          })
+        }
+
+        return actions
+      },
+    })
+
+    return () => {
+      disposeEntryMenu()
+      disposePaneMenu()
+    }
   }, [
     interactions,
     navigatePane,
@@ -417,6 +662,12 @@ export function useFilesSync(
     addFavorite,
     removeFavorite,
     setFileMeta,
+    setTagManagerOpen,
     revealInExplorer,
+    refreshPane,
+    selectAll,
+    clearSelection,
+    setShowHidden,
+    ops,
   ])
 }

@@ -43,7 +43,11 @@ export function createThumbRouteHandler(
     try {
       st = await fsp.stat(filePath)
     } catch {
-      throw new FolioError('not_found', `文件不存在: ${filePath}`, 404)
+      // 路径刚被重命名 / 删除时，旧缩略图请求没有对应内容，语义上就是「没有缩略图」。
+      return new Response(null, {
+        status: 204,
+        headers: { 'cache-control': 'private, max-age=60' },
+      })
     }
 
     const rawSize = Number(url.searchParams.get('size') ?? '256')
@@ -90,10 +94,12 @@ export function createThumbRouteHandler(
     }
 
     if (!payload && deps.thumbProvider) {
-      const png = await deps.thumbProvider.getThumbnail(filePath, bucketSize, {
-        allowIconFallback,
-        signal: request.signal,
-      })
+      const png = await deps.thumbProvider
+        .getThumbnail(filePath, bucketSize, {
+          allowIconFallback,
+          signal: request.signal,
+        })
+        .catch(() => null)
       if (png && png.length > 0) {
         payload = { buffer: png, mime: 'image/png' }
       }

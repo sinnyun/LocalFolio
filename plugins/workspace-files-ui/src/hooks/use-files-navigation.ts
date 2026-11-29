@@ -10,6 +10,8 @@ import type {
   PaneId,
   PaneLocation,
   PaneState,
+  SearchResult,
+  SelectionMode,
   TagFilesResult,
   TreeNodeInfo,
 } from '../types.js'
@@ -31,11 +33,18 @@ export interface LoadTagViewOptions {
 export interface FilesNavigation {
   loadDirectory: (paneId: PaneId, targetPath: string, options?: LoadDirectoryOptions) => Promise<void>
   loadTagView: (paneId: PaneId, tagId: string, options?: LoadTagViewOptions) => Promise<void>
+  loadSearchView: (
+    paneId: PaneId,
+    rootPath: string,
+    query: string,
+    options?: LoadTagViewOptions,
+  ) => Promise<void>
   loadTreeChildren: (dirPath: string) => Promise<void>
   navigatePane: (paneId: PaneId, path: string, options?: { pushHistory?: boolean }) => Promise<void>
   navigateActivePane: (path: string) => Promise<void>
   openTagView: (paneId: PaneId, tagId: string, options?: { pushHistory?: boolean }) => Promise<void>
   openTagViewActivePane: (tagId: string) => Promise<void>
+  openSearch: (paneId: PaneId, rootPath: string, query: string) => Promise<void>
   goBack: (paneId: PaneId) => Promise<void>
   goForward: (paneId: PaneId) => Promise<void>
   goUp: (paneId: PaneId) => Promise<void>
@@ -45,10 +54,28 @@ export interface FilesNavigation {
   setShowHidden: (paneId: PaneId, showHidden: boolean) => Promise<void>
   toggleDualPane: () => void
   closeSecondaryPane: () => void
-  selectEntry: (paneId: PaneId, entry: FileEntry | null) => void
+  selectEntry: (
+    paneId: PaneId,
+    entry: FileEntry,
+    mode?: SelectionMode,
+    orderedPaths?: readonly string[],
+  ) => void
+  selectAll: (paneId: PaneId, entries: readonly FileEntry[]) => void
+  clearSelection: (paneId: PaneId) => void
   toggleTreeNode: (dirPath: string) => Promise<void>
   locateInTree: (dirPath: string) => Promise<void>
   openInOtherPane: (dirPath: string) => Promise<void>
+}
+
+function findPaneEntry(pane: PaneState, targetPath: string | null): FileEntry | null {
+  if (!targetPath) return null
+  const direct = pane.entries.find(entry => entry.path === targetPath)
+  if (direct) return direct
+  for (const group of pane.childGroups) {
+    const nested = group.entries.find(entry => entry.path === targetPath)
+    if (nested) return nested
+  }
+  return null
 }
 
 export function useFilesNavigation(state: FilesState): FilesNavigation {
@@ -103,6 +130,10 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
         )
         if (controller.signal.aborted) return
 
+        const directoryChanged =
+          currentPane.mode !== 'directory' ||
+          toPathKey(currentPane.path) !== toPathKey(result.path)
+
         setPanes(prev => {
           const prevPane = prev[paneId]
           const sameDirectory =
@@ -139,6 +170,8 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
             ...prevPane,
             mode: 'directory',
             activeTagId: null,
+            searchRoot: null,
+            searchQuery: null,
             missingPaths: [],
             path: result.path,
             parentPath: result.parentPath,
@@ -155,11 +188,15 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
             showHidden,
             loading: false,
             error: null,
+            selectedPath: directoryChanged ? null : prevPane.selectedPath,
+            selectedPaths: directoryChanged ? [] : prevPane.selectedPaths,
+            selectionAnchor: directoryChanged ? null : prevPane.selectionAnchor,
           }
           const next = { ...prev, [paneId]: updatedPane }
           persistFromState(next, dualPaneRef.current, paneId)
           return next
         })
+        if (directoryChanged) setSelectedEntry(null)
       } catch (err) {
         if (controller.signal.aborted) return
         if (options.silent) return
@@ -206,6 +243,10 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
         )
         if (controller.signal.aborted) return
 
+        const tagChanged =
+          panesRef.current[paneId].mode !== 'tag' ||
+          panesRef.current[paneId].activeTagId !== tagId
+
         setPanes(prev => {
           const prevPane = prev[paneId]
           const sameTagView = prevPane.mode === 'tag' && prevPane.activeTagId === tagId
@@ -234,6 +275,8 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
             ...prevPane,
             mode: 'tag',
             activeTagId: tagId,
+            searchRoot: null,
+            searchQuery: null,
             missingPaths: result.missingPaths,
             parentPath: null,
             breadcrumbs: [],
@@ -245,9 +288,13 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
             historyIndex,
             loading: false,
             error: null,
+            selectedPath: tagChanged ? null : prevPane.selectedPath,
+            selectedPaths: tagChanged ? [] : prevPane.selectedPaths,
+            selectionAnchor: tagChanged ? null : prevPane.selectionAnchor,
           }
           return { ...prev, [paneId]: updatedPane }
         })
+        if (tagChanged) setSelectedEntry(null)
       } catch (err) {
         if (controller.signal.aborted) return
         if (options.silent) return
@@ -263,6 +310,111 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       }
     },
     [],
+  )
+
+  const loadSearchView = React.useCallback(
+    async (
+      paneId: PaneId,
+      rootPath: string,
+      query: string,
+      options: LoadTagViewOptions = {},
+    ) => {
+      navControllersRef.current[paneId]?.abort()
+      const controller = new AbortController()
+      navControllersRef.current[paneId] = controller
+
+      if (!options.silent) {
+        setPanes(prev => ({
+          ...prev,
+          [paneId]: {
+            ...prev[paneId],
+            loading: true,
+            error: null,
+          },
+        }))
+      }
+
+      try {
+        const result = await rpcCall<SearchResult>(
+          'files.search',
+          {
+            rootPath,
+            query,
+            showHidden: panesRef.current[paneId].showHidden,
+          },
+          { signal: controller.signal },
+        )
+        if (controller.signal.aborted) return
+
+        setPanes(prev => {
+          const prevPane = prev[paneId]
+          const nextLoc: PaneLocation = { kind: 'search', rootPath: result.rootPath, query }
+          let history = [...prevPane.history]
+          let historyIndex = prevPane.historyIndex
+          if (options.historyIndex !== undefined) {
+            historyIndex = options.historyIndex
+          } else if (options.pushHistory !== false) {
+            const currentAtCursor = history[historyIndex]
+            const sameSearch =
+              currentAtCursor?.kind === 'search' &&
+              currentAtCursor.rootPath === result.rootPath &&
+              currentAtCursor.query === result.query
+            if (!sameSearch) {
+              history = [...history.slice(0, historyIndex + 1), nextLoc]
+              historyIndex = history.length - 1
+            }
+          } else if (history.length === 0) {
+            history = [nextLoc]
+            historyIndex = 0
+          }
+
+          const updatedPane: PaneState = {
+            ...prevPane,
+            mode: 'search',
+            activeTagId: null,
+            searchRoot: result.rootPath,
+            searchQuery: result.query,
+            missingPaths: [],
+            parentPath: result.rootPath,
+            breadcrumbs: [{ name: result.rootPath, path: result.rootPath }],
+            entries: result.entries,
+            childGroups: [],
+            totalEntries: result.entries.length,
+            truncated: result.truncated,
+            history,
+            historyIndex,
+            loading: false,
+            error: null,
+            selectedPath: null,
+            selectedPaths: [],
+            selectionAnchor: null,
+          }
+          return { ...prev, [paneId]: updatedPane }
+        })
+        setSelectedEntry(null)
+      } catch (err) {
+        if (controller.signal.aborted) return
+        if (options.silent) return
+        const msg = err instanceof Error ? err.message : String(err)
+        setPanes(prev => ({
+          ...prev,
+          [paneId]: {
+            ...prev[paneId],
+            loading: false,
+            error: msg,
+          },
+        }))
+      }
+    },
+    [],
+  )
+
+  const openSearch = React.useCallback(
+    async (paneId: PaneId, rootPath: string, query: string) => {
+      setActivePaneId(paneId)
+      await loadSearchView(paneId, rootPath, query, { pushHistory: true })
+    },
+    [loadSearchView],
   )
 
   const loadTreeChildren = React.useCallback(async (dirPath: string) => {
@@ -326,11 +478,16 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       setActivePaneId(paneId)
       if (loc.kind === 'tag') {
         await loadTagView(paneId, loc.tagId, { pushHistory: false, historyIndex: nextIdx })
+      } else if (loc.kind === 'search') {
+        await loadSearchView(paneId, loc.rootPath, loc.query, {
+          pushHistory: false,
+          historyIndex: nextIdx,
+        })
       } else {
         await loadDirectory(paneId, loc.path, { pushHistory: false, historyIndex: nextIdx })
       }
     },
-    [loadDirectory, loadTagView],
+    [loadDirectory, loadSearchView, loadTagView],
   )
 
   const goBack = React.useCallback(
@@ -354,6 +511,10 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
   const goUp = React.useCallback(
     async (paneId: PaneId) => {
       const pane = panesRef.current[paneId]
+      if (pane.mode === 'search') {
+        await navigatePane(paneId, pane.searchRoot || pane.path || roots?.homePath || '')
+        return
+      }
       if (pane.mode === 'tag') {
         const lastDir = [...pane.history]
           .slice(0, Math.max(0, pane.historyIndex + 1))
@@ -372,13 +533,15 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
   const refreshPane = React.useCallback(
     async (paneId: PaneId) => {
       const pane = panesRef.current[paneId]
-      if (pane.mode === 'tag' && pane.activeTagId) {
+      if (pane.mode === 'search' && pane.searchRoot && pane.searchQuery) {
+        await loadSearchView(paneId, pane.searchRoot, pane.searchQuery, { pushHistory: false })
+      } else if (pane.mode === 'tag' && pane.activeTagId) {
         await loadTagView(paneId, pane.activeTagId, { pushHistory: false })
       } else {
         await loadDirectory(paneId, pane.path, { pushHistory: false })
       }
     },
-    [loadDirectory, loadTagView],
+    [loadDirectory, loadSearchView, loadTagView],
   )
 
   const updatePane = React.useCallback(
@@ -440,21 +603,89 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     persistFromState(panesRef.current, false, 'left')
   }, [persistFromState])
 
-  const selectEntry = React.useCallback((paneId: PaneId, entry: FileEntry | null) => {
-    setActivePaneId(prev => (prev === paneId ? prev : paneId))
-    setSelectedPaneId(prev => (prev === paneId ? prev : paneId))
-    setSelectedEntry(entry)
-    const nextSelectedPath = entry?.path ?? null
-    setPanes(prev => {
-      if (prev[paneId].selectedPath === nextSelectedPath) return prev
-      return {
+  const selectEntry = React.useCallback(
+    (
+      paneId: PaneId,
+      entry: FileEntry,
+      mode: SelectionMode = 'replace',
+      orderedPaths?: readonly string[],
+    ) => {
+      setActivePaneId(paneId)
+      setSelectedPaneId(paneId)
+      const pane = panesRef.current[paneId]
+      const current = pane.selectedPaths
+      let nextPaths: string[] = [entry.path]
+      let nextAnchor = pane.selectionAnchor
+
+      if (mode === 'toggle') {
+        const exists = current.includes(entry.path)
+        nextPaths = exists ? current.filter(path => path !== entry.path) : [...current, entry.path]
+        nextAnchor = entry.path
+      } else if (mode === 'range') {
+        const order =
+          orderedPaths && orderedPaths.length > 0
+            ? orderedPaths
+            : pane.entries.map(item => item.path)
+        const anchorIndex = pane.selectionAnchor ? order.indexOf(pane.selectionAnchor) : -1
+        const targetIndex = order.indexOf(entry.path)
+        if (anchorIndex >= 0 && targetIndex >= 0) {
+          nextPaths = order.slice(
+            Math.min(anchorIndex, targetIndex),
+            Math.max(anchorIndex, targetIndex) + 1,
+          )
+        } else {
+          nextAnchor = entry.path
+        }
+      } else {
+        nextAnchor = entry.path
+      }
+
+      const removedByToggle = mode === 'toggle' && !nextPaths.includes(entry.path)
+      const nextSelected = removedByToggle
+        ? findPaneEntry(pane, nextPaths[nextPaths.length - 1] ?? null)
+        : entry
+      setSelectedEntry(nextSelected)
+      setPanes(prev => ({
         ...prev,
         [paneId]: {
           ...prev[paneId],
-          selectedPath: nextSelectedPath,
+          selectedPath: nextSelected?.path ?? null,
+          selectedPaths: nextPaths,
+          selectionAnchor: nextAnchor,
         },
-      }
-    })
+      }))
+    },
+    [],
+  )
+
+  const selectAll = React.useCallback((paneId: PaneId, entries: readonly FileEntry[]) => {
+    setActivePaneId(paneId)
+    setSelectedPaneId(paneId)
+    const paths = entries.map(entry => entry.path)
+    const first = entries.find(entry => paths.includes(entry.path)) ?? entries[0] ?? null
+    setSelectedEntry(first)
+    setPanes(prev => ({
+      ...prev,
+      [paneId]: {
+        ...prev[paneId],
+        selectedPath: first?.path ?? null,
+        selectedPaths: paths,
+        selectionAnchor: first?.path ?? null,
+      },
+    }))
+  }, [])
+
+  const clearSelection = React.useCallback((paneId: PaneId) => {
+    setSelectedEntry(null)
+    setPanes(prev => ({
+      ...prev,
+      [paneId]: {
+        ...prev[paneId],
+        selectedPath: null,
+        selectedPaths: [],
+        selectionAnchor: null,
+      },
+    }))
   }, [])
 
   const toggleTreeNode = React.useCallback(
@@ -512,11 +743,13 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     () => ({
       loadDirectory,
       loadTagView,
+      loadSearchView,
       loadTreeChildren,
       navigatePane,
       navigateActivePane,
       openTagView,
       openTagViewActivePane,
+      openSearch,
       goBack,
       goForward,
       goUp,
@@ -527,6 +760,8 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       toggleDualPane,
       closeSecondaryPane,
       selectEntry,
+      selectAll,
+      clearSelection,
       toggleTreeNode,
       locateInTree,
       openInOtherPane,
@@ -534,11 +769,13 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     [
       loadDirectory,
       loadTagView,
+      loadSearchView,
       loadTreeChildren,
       navigatePane,
       navigateActivePane,
       openTagView,
       openTagViewActivePane,
+      openSearch,
       goBack,
       goForward,
       goUp,
@@ -549,6 +786,8 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       toggleDualPane,
       closeSecondaryPane,
       selectEntry,
+      selectAll,
+      clearSelection,
       toggleTreeNode,
       locateInTree,
       openInOtherPane,

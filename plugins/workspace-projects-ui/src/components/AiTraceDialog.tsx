@@ -1,6 +1,16 @@
 import * as React from 'react'
 import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Copy, RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Save,
+} from 'lucide-react'
 import {
   Badge,
   Button,
@@ -16,15 +26,21 @@ import {
 } from '@folio/base-ui-kit/client'
 import { useProjects } from '../context.js'
 import { formatDateTime } from '../format.js'
-import type { ProjectAiSamplePreview } from '../types.js'
+import type { AiPromptConfig, ProjectAiSamplePreview } from '../types.js'
 
 export interface AiTraceDialogProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
+  /** 打开时直接展开提示词编辑面板（Inspector 的「编辑 AI 提示词」入口使用）。 */
+  readonly initialPromptEditing?: boolean
 }
 
-export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React.ReactElement {
-  const { projectManifest, previewSelectedAiSample } = useProjects()
+export function AiTraceDialog({
+  open,
+  onOpenChange,
+  initialPromptEditing = false,
+}: AiTraceDialogProps): React.ReactElement {
+  const { projectManifest, previewSelectedAiSample, getAiPrompts, saveAiPrompts } = useProjects()
   const trace = projectManifest?.aiLastTrace ?? null
 
   const [tab, setTab] = React.useState<'input' | 'output'>('input')
@@ -34,6 +50,14 @@ export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React
   const [showSystemPrompt, setShowSystemPrompt] = React.useState(false)
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null)
 
+  const [promptConfig, setPromptConfig] = React.useState<AiPromptConfig | null>(null)
+  const [loadingPrompts, setLoadingPrompts] = React.useState(false)
+  const [editingPrompts, setEditingPrompts] = React.useState(false)
+  const [savingPrompts, setSavingPrompts] = React.useState(false)
+  const [savedPromptsHint, setSavedPromptsHint] = React.useState(false)
+  const [draftSystemPrompt, setDraftSystemPrompt] = React.useState('')
+  const [draftUserPromptExtra, setDraftUserPromptExtra] = React.useState('')
+
   const loadLivePreview = React.useCallback(async () => {
     setLoadingLive(true)
     const res = await previewSelectedAiSample()
@@ -41,14 +65,79 @@ export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React
     setLoadingLive(false)
   }, [previewSelectedAiSample])
 
+  const activeSystemPrompt =
+    inputMode === 'trace' && trace ? trace.systemPrompt : livePreview?.systemPrompt ?? ''
+  const activeUserPrompt =
+    inputMode === 'trace' && trace ? trace.userPrompt : livePreview?.userPrompt ?? ''
+  const activeSampledFiles =
+    inputMode === 'trace' && trace
+      ? trace.sampledFiles
+      : livePreview?.sample.textSnippets.map(s => s.relPath) ?? []
+  const activeCoverCandidates =
+    inputMode === 'trace' && trace
+      ? trace.coverCandidates
+      : livePreview?.sample.coverCandidates ?? []
+
+  const loadPromptConfig = React.useCallback(async (): Promise<AiPromptConfig | null> => {
+    setLoadingPrompts(true)
+    const config = await getAiPrompts()
+    setLoadingPrompts(false)
+    if (config) setPromptConfig(config)
+    return config
+  }, [getAiPrompts])
+
+  const openPromptEditor = React.useCallback(async (): Promise<void> => {
+    setSavedPromptsHint(false)
+    const config = promptConfig ?? (await loadPromptConfig())
+    if (!config) {
+      // 读不到配置时至少让用户看到本次实际发送的指令，而不是一片空白。
+      setDraftSystemPrompt(activeSystemPrompt)
+      setDraftUserPromptExtra('')
+      setEditingPrompts(true)
+      return
+    }
+    setPromptConfig(config)
+    setDraftSystemPrompt(config.systemPrompt)
+    setDraftUserPromptExtra(config.userPromptExtra)
+    setEditingPrompts(true)
+  }, [promptConfig, loadPromptConfig, activeSystemPrompt])
+
+  // Inspector 请求「打开即编辑」时，等对话框可见后再读配置，避免隐藏状态下拉数据。
+  const initialEditingRef = React.useRef(initialPromptEditing)
+  initialEditingRef.current = initialPromptEditing
+  const openPromptEditorRef = React.useRef(openPromptEditor)
+  openPromptEditorRef.current = openPromptEditor
+
   React.useEffect(() => {
     if (!open) return
     setInputMode(trace ? 'trace' : 'live')
     setTab('input')
+    setSavedPromptsHint(false)
     if (!trace) {
       void loadLivePreview()
     }
-  }, [open, trace, loadLivePreview])
+    if (initialEditingRef.current) {
+      initialEditingRef.current = false
+      void openPromptEditorRef.current()
+    } else {
+      // 提示词配置很便宜（插件内 JSON），每次打开都读一次，避免显示过期的「自定义」状态。
+      void loadPromptConfig()
+    }
+  }, [open, trace, loadLivePreview, loadPromptConfig])
+
+  // 关闭即收敛编辑态：下次用「查看输入/返回」打开时不应莫名停在编辑面板。
+  React.useEffect(() => {
+    if (open) return
+    setEditingPrompts(false)
+    setSavedPromptsHint(false)
+  }, [open])
+
+  // 打开时把草稿对齐到已保存的配置；保存后会先关闭编辑面板，不会覆盖正在输入的内容。
+  React.useEffect(() => {
+    if (!editingPrompts || !promptConfig) return
+    setDraftSystemPrompt(promptConfig.systemPrompt)
+    setDraftUserPromptExtra(promptConfig.userPromptExtra)
+  }, [editingPrompts, promptConfig])
 
   const handleSwitchInputMode = (mode: 'trace' | 'live'): void => {
     setInputMode(mode)
@@ -64,18 +153,29 @@ export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React
     setTimeout(() => setCopiedKey(curr => (curr === key ? null : curr)), 1500)
   }
 
-  const activeSystemPrompt =
-    inputMode === 'trace' && trace ? trace.systemPrompt : livePreview?.systemPrompt ?? ''
-  const activeUserPrompt =
-    inputMode === 'trace' && trace ? trace.userPrompt : livePreview?.userPrompt ?? ''
-  const activeSampledFiles =
-    inputMode === 'trace' && trace
-      ? trace.sampledFiles
-      : livePreview?.sample.textSnippets.map(s => s.relPath) ?? []
-  const activeCoverCandidates =
-    inputMode === 'trace' && trace
-      ? trace.coverCandidates
-      : livePreview?.sample.coverCandidates ?? []
+  const handleRestoreDefaultPrompts = (): void => {
+    setDraftSystemPrompt(promptConfig?.defaultSystemPrompt ?? '')
+    setDraftUserPromptExtra('')
+  }
+
+  const handleSavePrompts = async (): Promise<void> => {
+    setSavingPrompts(true)
+    // 内容与默认值一致时按「空串 = 恢复默认」提交，避免存下一份和默认相同的自定义副本。
+    const defaultSystemPrompt = promptConfig?.defaultSystemPrompt ?? ''
+    const equalsDefault = draftSystemPrompt.trim() === defaultSystemPrompt.trim()
+    const saved = await saveAiPrompts({
+      systemPrompt: equalsDefault ? '' : draftSystemPrompt,
+      userPromptExtra: draftUserPromptExtra,
+    })
+    setSavingPrompts(false)
+    if (!saved) return
+    setPromptConfig(saved)
+    setEditingPrompts(false)
+    setSavedPromptsHint(true)
+    // 切到实时预览，让用户立刻看到保存后的系统指令与用户消息。
+    setInputMode('live')
+    await loadLivePreview()
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -155,6 +255,15 @@ export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React
               ) : null}
             </div>
 
+            {savedPromptsHint ? (
+              <div
+                data-lf-ai-prompt-saved=""
+                className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-600"
+              >
+                提示词已保存，下一次 AI 提取会使用新的系统指令与附加要求。
+              </div>
+            ) : null}
+
             {inputMode === 'live' && loadingLive ? (
               <div className="rounded-md border border-border p-4 text-center text-muted-foreground">
                 正在读取目录采样…
@@ -190,28 +299,135 @@ export function AiTraceDialog({ open, onOpenChange }: AiTraceDialogProps): React
                   </div>
                 </div>
 
-                <div className="rounded-md border border-border">
-                  <div className="flex items-center justify-between border-b border-border bg-muted/30 px-2.5 py-1.5">
+                <div className="rounded-md border border-border" data-lf-ai-prompt-panel="">
+                  <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-2.5 py-1.5">
                     <button
                       type="button"
                       className="flex items-center gap-1 text-[11px] font-medium"
                       onClick={() => setShowSystemPrompt(v => !v)}
                     >
-                      {showSystemPrompt ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      {showSystemPrompt || editingPrompts ? (
+                        <ChevronDown size={13} />
+                      ) : (
+                        <ChevronRight size={13} />
+                      )}
                       系统指令（System Prompt）
+                      {promptConfig &&
+                      (promptConfig.systemPromptCustom || promptConfig.userPromptExtra.length > 0) ? (
+                        <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                          自定义
+                        </Badge>
+                      ) : null}
                     </button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-2 text-[11px]"
-                      onClick={() => void handleCopy('sys', activeSystemPrompt)}
-                    >
-                      <Copy size={11} className="mr-1" />
-                      {copiedKey === 'sys' ? '已复制' : '复制'}
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      {editingPrompts ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          disabled={loadingPrompts || savingPrompts}
+                          onClick={() => void openPromptEditor()}
+                        >
+                          <Pencil size={11} className="mr-1" />
+                          编辑提示词
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => void handleCopy('sys', activeSystemPrompt)}
+                      >
+                        <Copy size={11} className="mr-1" />
+                        {copiedKey === 'sys' ? '已复制' : '复制'}
+                      </Button>
+                    </div>
                   </div>
-                  {showSystemPrompt ? (
+
+                  {editingPrompts ? (
+                    <div
+                      data-lf-ai-prompt-editor=""
+                      className="flex flex-col gap-2 p-2.5 text-[11px]"
+                    >
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="lf-ai-prompt-system" className="font-medium">
+                          系统指令
+                        </label>
+                        <textarea
+                          id="lf-ai-prompt-system"
+                          data-lf-ai-prompt-system=""
+                          rows={8}
+                          value={draftSystemPrompt}
+                          onChange={e => setDraftSystemPrompt(e.target.value)}
+                          spellCheck={false}
+                          className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-[11px] leading-relaxed outline-none focus:ring-1 focus:ring-ring"
+                        />
+                        <p className="text-[10px] leading-relaxed text-muted-foreground">
+                          必须保留 JSON 输出格式约定（projectType / tags / summary /
+                          recommendedCoverRelPath），否则模型返回无法解析。
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="lf-ai-prompt-extra" className="font-medium">
+                          附加要求（追加在项目采样内容之后）
+                        </label>
+                        <textarea
+                          id="lf-ai-prompt-extra"
+                          data-lf-ai-prompt-extra=""
+                          rows={3}
+                          value={draftUserPromptExtra}
+                          onChange={e => setDraftUserPromptExtra(e.target.value)}
+                          spellCheck={false}
+                          placeholder="例如：标签优先使用中文；摘要控制在 60 字以内。"
+                          className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-[11px] leading-relaxed outline-none focus:ring-1 focus:ring-ring"
+                        />
+                      </div>
+
+                      <p className="text-[10px] leading-relaxed text-muted-foreground">
+                        提示词是项目库的全局设置，对全部项目生效；保存后从下一次 AI 提取开始使用。
+                        系统指令留空即恢复默认。
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={savingPrompts}
+                          onClick={handleRestoreDefaultPrompts}
+                        >
+                          <RotateCcw size={11} className="mr-1" />
+                          恢复默认
+                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px]"
+                            disabled={savingPrompts}
+                            onClick={() => setEditingPrompts(false)}
+                          >
+                            取消
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 px-2 text-[11px]"
+                            disabled={savingPrompts}
+                            onClick={() => void handleSavePrompts()}
+                          >
+                            <Save size={11} className="mr-1" />
+                            {savingPrompts ? '保存中…' : '保存提示词'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : showSystemPrompt ? (
                     <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed">
                       {activeSystemPrompt || '（空）'}
                     </pre>

@@ -9,8 +9,11 @@ import {
   type FolioNativeService,
   type FolioRuntimeService,
   type FolioStorageService,
+  type FolioTasksService,
   type FolioThumbsService,
 } from '@folio/base-contract'
+import { createFileOpsActionDisposers } from './actions-file-ops.js'
+import { createTransferActionDisposers } from './actions-transfer.js'
 import { normalizeBrowsePath } from './classify.js'
 import { listDrives, listQuickFolders } from './drives.js'
 import { createDefaultFavoritesState, createFavoritesManager } from './favorites.js'
@@ -31,11 +34,12 @@ export interface RegisterWorkspaceFilesHostOptions {
   readonly fs?: FolioFsService
   readonly thumbs?: FolioThumbsService
   readonly native?: FolioNativeService
+  readonly tasks?: FolioTasksService
   readonly thumbProvider?: ShellThumbProvider
 }
 
 export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOptions): () => void {
-  const { runtime, storage, fs: fsService, thumbs, native } = options
+  const { runtime, storage, fs: fsService, thumbs, native, tasks } = options
   const usesSharedServices = Boolean(thumbs || native)
   const ownsThumbProvider = !options.thumbProvider && !usesSharedServices
   const thumbProvider =
@@ -489,6 +493,11 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
     ),
     runtime.registerRoute('GET', '/files/media', createMediaRouteHandler(fsService)),
     runtime.registerRoute('GET', '/files/download', createDownloadRouteHandler(fsService)),
+
+    // 文件写操作（新建 / 重命名 / 删除 / 批量重命名 / 搜索 / 属性）
+    ...createFileOpsActionDisposers({ runtime, native }),
+    // 复制 / 移动（后台任务 + 冲突策略 + 失败重试）
+    ...createTransferActionDisposers({ runtime, tasks }),
   ]
 
   return () => {
@@ -518,6 +527,8 @@ export function apply(ctx: Context): void {
         fs: ctx.folioFs,
         thumbs: ctx.folioThumbs,
         native: ctx.folioNative,
+        // 任务服务按可选消费：没装 base-tasks-host 时复制 / 移动动作返回 503，其余能力照常。
+        tasks: ctx.get('folioTasks'),
       }),
     'workspace-files-host: actions + thumb/media routes',
   )
@@ -529,3 +540,9 @@ export { createWindowsShellThumbProvider, createNoopShellThumbProvider } from '.
 export type { ShellThumbProvider } from './win-thumb.js'
 export * from './types.js'
 export * from './classify.js'
+export * from './actions-file-ops.js'
+export * from './actions-transfer.js'
+export * from './file-ops.js'
+export * from './transfer.js'
+export * from './search.js'
+export * from './names.js'

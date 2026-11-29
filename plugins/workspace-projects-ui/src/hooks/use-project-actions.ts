@@ -11,6 +11,7 @@ import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
 import { patchProjectSummaryInIndex } from '../merge.js'
 import type {
   AiExtractionOutput,
+  AiPromptConfig,
   LibraryRoot,
   ProjectAiSamplePreview,
   ProjectCheckResult,
@@ -326,6 +327,39 @@ export function useProjectActions({
       return null
     }
   }, [notify])
+
+  /** 读取提示词配置：与项目无关的插件级设置，不需要先打开项目。 */
+  const getAiPrompts = React.useCallback(async (): Promise<AiPromptConfig | null> => {
+    try {
+      return await rpcCall<AiPromptConfig>('projects.ai.prompts.get', {})
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '读取 AI 提示词失败', false)
+      return null
+    }
+  }, [notify])
+
+  /** 保存提示词覆盖；传空串即恢复默认。成功后返回生效配置。 */
+  const saveAiPrompts = React.useCallback(
+    async (patch: {
+      readonly systemPrompt?: string
+      readonly userPromptExtra?: string
+    }): Promise<AiPromptConfig | null> => {
+      try {
+        const config = await rpcCall<AiPromptConfig>('projects.ai.prompts.update', patch)
+        const hasOverride = config.systemPromptCustom || config.userPromptExtra.length > 0
+        notify(
+          hasOverride
+            ? '已保存自定义提示词，下一次 AI 提取生效'
+            : '已恢复默认提示词，下一次 AI 提取生效',
+        )
+        return config
+      } catch (err) {
+        notify(err instanceof Error ? err.message : '保存 AI 提示词失败', false)
+        return null
+      }
+    },
+    [notify],
+  )
 
   const extractProjectById = React.useCallback(
     async (projectId: string, applyCover = aiApplyCover) => {
@@ -732,6 +766,8 @@ export function useProjectActions({
     revealPath,
     previewFile,
     previewSelectedAiSample,
+    getAiPrompts,
+    saveAiPrompts,
     extractSelectedWithAi,
     extractBatchWithAi,
     batchTagProjects,

@@ -14,6 +14,7 @@ import { ProjectsMain } from '../../components/ProjectsMain.js'
 import { ProjectsStatus } from '../../components/ProjectsStatus.js'
 import { ProjectsProvider } from '../../context.js'
 import type {
+  AiPromptConfig,
   AiStatusResult,
   LibraryIndex,
   ProjectAiSamplePreview,
@@ -244,6 +245,39 @@ export function installProjectsHarness(): void {
               recommendedCoverRelPath: 'renders/hero.jpg',
             },
           },
+        }),
+        { status: 200 },
+      )
+    }
+    if (action === 'projects.ai.prompts.get') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            systemPrompt: 'System prompt rules',
+            defaultSystemPrompt: 'System prompt rules',
+            systemPromptCustom: false,
+            userPromptExtra: '',
+            updatedAt: null,
+          } satisfies AiPromptConfig,
+        }),
+        { status: 200 },
+      )
+    }
+    if (action === 'projects.ai.prompts.update') {
+      const systemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim() : ''
+      const userPromptExtra =
+        typeof body.userPromptExtra === 'string' ? body.userPromptExtra.trim() : ''
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            systemPrompt: systemPrompt || 'System prompt rules',
+            defaultSystemPrompt: 'System prompt rules',
+            systemPromptCustom: systemPrompt.length > 0,
+            userPromptExtra,
+            updatedAt: 1700000010000,
+          } satisfies AiPromptConfig,
         }),
         { status: 200 },
       )

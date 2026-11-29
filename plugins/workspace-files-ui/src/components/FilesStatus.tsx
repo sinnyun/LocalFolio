@@ -13,10 +13,23 @@ import { formatBytes, groupEntries } from '../format.js'
 export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProps): React.ReactElement {
   const { activePaneId, dualPane } = useFilesLayout()
   const pane = useFilesPane(activePaneId)
-  const { selectedEntry } = useFilesSelection()
+  const { selectedEntry, selectedPaths } = useFilesSelection()
   const { tags } = useFilesTags()
   const metaFiles = useFilesMetadataFiles(pane.minRating > 0)
   const selectedMeta = useFileMetaRecord(selectedEntry?.path)
+
+  const selectionSummary = React.useMemo(() => {
+    if (selectedPaths.length <= 1) return null
+    const selected = new Set(selectedPaths)
+    let bytes = 0
+    let folders = 0
+    for (const entry of [...pane.entries, ...pane.childGroups.flatMap(group => group.entries)]) {
+      if (!selected.has(entry.path)) continue
+      if (entry.isDir) folders += 1
+      else bytes += entry.size
+    }
+    return { count: selectedPaths.length, bytes, folders }
+  }, [pane.childGroups, pane.entries, selectedPaths])
 
   const hasFilter = Boolean(
     pane.filterQuery.trim() || pane.categoryFilter !== 'all' || pane.minRating > 0,
@@ -61,7 +74,9 @@ export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProp
   const folderLabel =
     pane.mode === 'tag'
       ? `# ${activeTag?.name ?? pane.activeTagId}`
-      : pane.breadcrumbs[pane.breadcrumbs.length - 1]?.name || pane.path || '加载中…'
+      : pane.mode === 'search'
+        ? `搜索：${pane.searchQuery ?? ''}`
+        : pane.breadcrumbs[pane.breadcrumbs.length - 1]?.name || pane.path || '加载中…'
 
   return (
     <div
@@ -83,7 +98,18 @@ export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProp
           : `共 ${pane.totalEntries} 项`}
         {pane.truncated ? '（已截断）' : ''}
       </span>
-      {selectedEntry ? (
+      {selectionSummary ? (
+        <>
+          <span aria-hidden="true" className="opacity-40">
+            ·
+          </span>
+          <span className="truncate text-foreground" data-lf-files-selection-summary="">
+            已选 {selectionSummary.count} 项
+            {selectionSummary.folders > 0 ? ` · ${selectionSummary.folders} 个文件夹` : ''}
+            {selectionSummary.bytes > 0 ? ` · ${formatBytes(selectionSummary.bytes)}` : ''}
+          </span>
+        </>
+      ) : selectedEntry ? (
         <>
           <span aria-hidden="true" className="opacity-40">
             ·

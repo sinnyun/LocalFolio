@@ -10,10 +10,13 @@ import {
 import {
   Check,
   Copy,
+  CopyPlus,
   ExternalLink,
   FolderOpen,
   Maximize2,
+  Scissors,
   Star,
+  Trash2,
 } from 'lucide-react'
 import {
   Badge,
@@ -34,6 +37,8 @@ import {
   useFileThumbRevision,
   useFilesActions,
   useFilesActiveLocation,
+  useFilesOps,
+  useFilesPane,
   useFilesSelection,
   useFilesTags,
 } from '../context.js'
@@ -48,7 +53,9 @@ import { FileCategoryIcon } from './FileIcon.js'
 export const FilesInspector = React.memo(function FilesInspector(_props: FrameViewProps): React.ReactElement {
   const { tags } = useFilesTags()
   const activeLocation = useFilesActiveLocation()
-  const { selectedEntry, selectedPaneId } = useFilesSelection()
+  const { selectedEntry, selectedPaneId, selectedPaths } = useFilesSelection()
+  const pane = useFilesPane(selectedPaneId)
+  const ops = useFilesOps()
   const {
     navigatePane,
     revealInExplorer,
@@ -58,6 +65,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
     removeFavorite,
     setFileMeta,
     createTag,
+    clearSelection,
     setTagManagerOpen,
   } = useFilesActions()
 
@@ -134,6 +142,132 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
       await setFileMeta(targetPath, { tagIds: [...currentTagIds, created.id] })
     }
     return null
+  }
+
+  const selectionEntries = React.useMemo(() => {
+    const paths = new Set(selectedPaths)
+    return [...pane.entries, ...pane.childGroups.flatMap(group => group.entries)].filter(entry =>
+      paths.has(entry.path),
+    )
+  }, [pane.childGroups, pane.entries, selectedPaths])
+
+  const selectionSummary = React.useMemo(() => {
+    let folders = 0
+    let files = 0
+    let bytes = 0
+    for (const entry of selectionEntries) {
+      if (entry.isDir) folders += 1
+      else {
+        files += 1
+        bytes += entry.size
+      }
+    }
+    return { folders, files, bytes }
+  }, [selectionEntries])
+
+  if (selectedPaths.length > 1) {
+    return (
+      <div
+        data-lf-files-inspector=""
+        data-lf-inspector-multi={selectedPaths.length}
+        className="flex flex-1 flex-col gap-3 p-3 text-xs"
+      >
+        <div className="rounded-lg border border-border bg-background p-3">
+          <div className="text-sm font-semibold text-foreground">
+            已选择 {selectedPaths.length} 项
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            {selectionSummary.folders} 个文件夹 · {selectionSummary.files} 个文件 ·{' '}
+            {formatBytes(selectionSummary.bytes)}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            data-lf-inspector-copy-selection=""
+            onClick={() => ops.copySelection(selectedPaneId)}
+          >
+            <Copy size={13} />
+            复制
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => ops.cutSelection(selectedPaneId)}
+          >
+            <Scissors size={13} />
+            剪切
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void ops.duplicateSelection(selectedPaneId)}
+          >
+            <CopyPlus size={13} />
+            创建副本
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => ops.requestBatchRename(selectedPaths)}
+          >
+            批量重命名
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => ops.requestDelete(selectedPaths, false)}
+          >
+            <Trash2 size={13} />
+            移到回收站
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-lf-inspector-copy-selection-paths=""
+            onClick={async () => {
+              const ok = await copyTextToClipboard(selectedPaths.join('\n'))
+              if (ok) {
+                toast({
+                  title: `已复制 ${selectedPaths.length} 条路径`,
+                  tone: 'success',
+                })
+              }
+            }}
+          >
+            <Copy size={13} />
+            复制路径
+          </Button>
+        </div>
+
+        <div className="rounded-lg border border-border bg-background p-3">
+          <div className="mb-1.5 font-medium text-muted-foreground">包含的条目</div>
+          <ul className="max-h-64 space-y-1 overflow-y-auto">
+            {selectionEntries.slice(0, 10).map(entry => (
+              <li key={entry.path} className="truncate font-mono text-[11px]">
+                {entry.name}
+              </li>
+            ))}
+            {selectedPaths.length > 10 ? (
+              <li className="text-[11px] text-muted-foreground">
+                … 以及另外 {selectedPaths.length - 10} 项
+              </li>
+            ) : null}
+          </ul>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          onClick={() => clearSelection(selectedPaneId)}
+        >
+          取消选择
+        </Button>
+      </div>
+    )
   }
 
   if (!selectedEntry) {
@@ -304,6 +438,34 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
             <ExternalLink size={13} />
             <span>在资源管理器中打开</span>
           </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            data-lf-inspector-properties=""
+            onClick={() => ops.requestProperties(entry.path)}
+          >
+            <span>属性…</span>
+          </Button>
+
+          {!entry.isDir ? (
+            <Button
+              variant="outline"
+              size="sm"
+              data-lf-inspector-open-default=""
+              onClick={() => void ops.openWithDefault(entry.path)}
+            >
+              <span>用默认程序打开</span>
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void ops.openTerminal(entry.path)}
+            >
+              <span>在终端中打开</span>
+            </Button>
+          )}
 
           {entry.isDir ? (
             <>

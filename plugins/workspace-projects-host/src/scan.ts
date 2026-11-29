@@ -21,6 +21,7 @@ import {
   type TaskStatus,
 } from '@folio/base-contract'
 import { extractProjectMetadataWithLlm, type DshDefaultModelLike, type DshLlmLike } from './ai-extractor.js'
+import type { AiPromptStore } from './ai-prompt-store.js'
 import { computeProjectId } from './classify.js'
 import { applyAiContent } from './layers.js'
 import type { ProjectMetaStore } from './meta-store.js'
@@ -46,6 +47,7 @@ export interface ScanServices {
 export interface ScanDeps extends ScanServices {
   readonly readLlm: () => DshLlmLike | undefined
   readonly readDefaultModel: () => DshDefaultModelLike | undefined
+  readonly aiPromptStore: AiPromptStore
 }
 /** 扫描 / 索引层给上层的闭包助手。 */
 export interface ScanHelpers {
@@ -224,7 +226,18 @@ export function createProjectTaskProgress(
  * 索引存储、任务队列、缩略图服务与 worker 路径由组合根创建，这里只借用不持有。
  */
 export function createScanHelpers(deps: ScanDeps): ScanHelpers {
-  const { runtime, tasks, thumbs, indexStore, metaStore, thumbService, workerPath, readLlm, readDefaultModel } = deps
+  const {
+    runtime,
+    tasks,
+    thumbs,
+    indexStore,
+    metaStore,
+    thumbService,
+    workerPath,
+    readLlm,
+    readDefaultModel,
+    aiPromptStore,
+  } = deps
   const resolveProjectById = async (projectId: string): Promise<ProjectSummary | null> => {
     const idx = await indexStore.read()
     return idx.projects.find(p => p.id === projectId) ?? null
@@ -476,6 +489,7 @@ export function createScanHelpers(deps: ScanDeps): ScanHelpers {
       manifest = { ...scanRes.manifest, projectId: summary.id, name: summary.name }
     }
 
+    const promptOverrides = await aiPromptStore.readOverrides()
     const { extracted, trace } = await extractProjectMetadataWithLlm({
       llm: readLlm(),
       defaultModel: readDefaultModel(),
@@ -484,6 +498,7 @@ export function createScanHelpers(deps: ScanDeps): ScanHelpers {
       provider: opts.provider,
       model: opts.model,
       signal: opts.signal,
+      promptOverrides,
       onTrace: async errOrSuccessTrace => {
         if (errOrSuccessTrace.status === 'error') {
           await metaStore.writeManifest(summary.path, {

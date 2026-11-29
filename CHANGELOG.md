@@ -6,6 +6,19 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## 0.3.0-alpha.17
+
+文件浏览器从「只读浏览」补成可实际管理文件的资源管理器：多选、写操作、后台复制/移动、递归搜索与属性。
+
+- **多选与键盘导航**：每栏维护选中集合与锚点，支持 `Ctrl/Cmd+单击` 切换、`Shift+单击` 按当前可见顺序范围选择、`Ctrl+A` 全选、方向键/`Home`/`End` 移动并自动滚进视口。检查器在多选时切换为汇总视图（数量、文件夹/文件数、合计字节、批量复制/剪切/副本/重命名/删除/复制路径），状态栏显示已选摘要。为此给 `@folio/base-collection-ui` 的 `CollectionBrowser` 增加通用 `scrollToItemKey`，选中项变化时按行坐标滚进视口。
+- **写操作后端**（`@folio/workspace-files-host`，`file-ops.ts` + `names.ts`）：新增 `files.ops.createFolder` / `createFile` / `rename` / `duplicate` / `recycle` / `deletePermanent` / `setHidden` / `batchRename` / `properties` / `hash` / `open` / `openTerminal` / `pickFolder`。名称按 Windows 口径校验（非法字符、保留名、结尾空格或句点、255 长度）；重命名不覆盖；副本自动递增；批量重命名支持 `{name}` / `{ext}` / `{n}` / `{nn}` / `{nnn}` / `{date}` / `{parent}`，两阶段执行避免交换名互相覆盖；删除默认走 `ctx.folioNative.recyclePaths()`，永久删除标记 `risk: critical` 走两步确认；重命名/删除/移动拒绝盘根、用户主目录与系统目录。
+- **复制 / 移动后台任务**（`transfer.ts` + `copy.ts` + `actions-transfer.ts`）：`files.ops.planTransfer` 先算目标、同名冲突与字节/文件数，界面据此弹「保留两者 / 跳过 / 覆盖」；`files.ops.transfer` 通过 `ctx.folioTasks` 入队（`scope: 'files'`，可暂停/停止，逐项进度与失败重试），自己递归复制、临时文件原子落位、保留时间戳、跨卷移动退化为复制+删源。复制/移动文件夹到自身或子目录会被拒绝。
+- **递归搜索与属性**：`files.search` 在指定目录内做有界 BFS（深度 12、结果 400、扫描 4 万、约 3.5 秒），支持 `-词` 排除与 `*` / `?` 通配符；结果作为独立 `search` 栏模式展示，头部可「重新搜索 / 返回目录」。`files.ops.properties` 返回只读判定与按需文件夹用量，`files.ops.hash` 流式计算 SHA-256/MD5（超过 4 GB 拒绝）。
+- **界面接线**（`@folio/workspace-files-ui`）：顶部导航拆成 `FilePaneToolbar`；每栏新增新建文件夹/文件、搜索按钮；空白处右键是独立的 `folio.files.pane` 菜单（新建、粘贴、全选、刷新、搜索、终端、隐藏点文件）；条目菜单加入复制/剪切/粘贴到目标文件夹、复制到…/移动到…、副本、重命名、批量重命名、回收站/永久删除、批量星级与标签、系统隐藏属性、属性、默认程序、终端。新增 `FileOpsDialogs`（名称、删除确认、冲突策略、批量重命名预览、属性、搜索）与 `useFilesOps`（界面剪贴板、对话框、任务入队与刷新）。快捷键补 `Ctrl+A/C/X/V`、`Ctrl+Shift+N`、`F2`、`Delete`、`Shift+Delete`、`Enter`、方向键与 `Esc`。
+- **测试**：`workspace-files-host` 新增 6 个文件操作用例（创建/重命名/副本/回收站/永久删除确认/批量重命名/属性/校验/搜索/复制移动/自身嵌套保护），`workspace-files-ui` 新增 6 个界面用例（多选与批量删除、F2 与新建、批量重命名、搜索栏模式、属性与文件夹用量、右键菜单与粘贴计划）。`base-collection-ui` 回归 24 个用例。
+
+---
+
 ## 0.3.0-alpha.14
 
 新增一个跨工作区的「本地依赖检测」悬浮面板：本机装没装工作台依赖的外部软件、版本够不够、缺的怎么补，一屏看清。

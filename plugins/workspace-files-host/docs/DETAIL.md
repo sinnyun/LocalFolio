@@ -1,6 +1,6 @@
 # @folio/workspace-files-host · 文件浏览器后端
 
-文件浏览器工作区的 Host 侧能力。它**不画任何界面**：`@folio/workspace-files-ui` 负责四区布局、栏位、工具栏与交互，本插件负责所有要接触磁盘和 Windows Shell 的部分——列目录、驱动器容量、文件分类与详情、系统缩略图、媒体流、标签 / 收藏持久化、资源管理器定位。
+文件浏览器工作区的 Host 侧能力。它**不画任何界面**：`@folio/workspace-files-ui` 负责四区布局、栏位、工具栏与交互，本插件负责所有要接触磁盘和 Windows Shell 的部分——列目录、驱动器容量、文件分类与详情、系统缩略图、媒体流、**新建 / 重命名 / 复制 / 移动 / 删除 / 批量重命名 / 搜索 / 属性**、标签 / 收藏持久化、资源管理器定位。
 
 ## 1. 它做什么
 
@@ -14,23 +14,37 @@
 | Windows 系统缩略图（`IShellItemImageFactory`） | `win-thumb.ts` | `GET /lf/files/thumb` |
 | 媒体流（Range）与整文件下载 | `media-route.ts` | `GET /lf/files/media`、`/lf/files/download` |
 | 在系统资源管理器中定位 | `fs-ops.ts` | `files.reveal` |
+| 新建、重命名、副本、回收站、批量重命名、隐藏属性 | `file-ops.ts` + `names.ts` | `files.ops.*` |
+| 复制 / 移动任务、冲突策略、失败重试 | `transfer.ts` + `copy.ts` + `actions-transfer.ts` | `files.ops.planTransfer` / `files.ops.transfer` |
+| 目录内递归搜索 | `search.ts` | `files.search` |
+| 属性、文件夹用量、SHA-256 | `file-ops.ts` | `files.ops.properties` / `files.ops.hash` |
+| 用默认程序打开、在目标目录开终端、选择文件夹 | `file-ops.ts` | `files.ops.open` / `files.ops.openTerminal` / `files.ops.pickFolder` |
 
-Host **不写文件内容、不做缩略图缓存**：缩略图与图标缓存全部交给 Windows Shell 自己维护。
+Host **不写文件内容**：新建空文件、复制、移动、重命名、删除都只做文件系统操作，不解析或改写文件内容；缩略图与图标缓存全部交给 Windows Shell 自己维护。
 
 ## 2. 注册
 
 ```ts
-export const inject = ['folioRuntime', 'folioStorage'] as const
+export const inject = ['folioRuntime', 'folioStorage', 'folioThumbs', 'folioNative', 'folioFs'] as const
 
 export function apply(ctx: Context): void {
   ctx.effect(
-    () => registerWorkspaceFilesHost({ runtime: ctx.folioRuntime, storage: ctx.folioStorage }),
+    () =>
+      registerWorkspaceFilesHost({
+        runtime: ctx.folioRuntime,
+        storage: ctx.folioStorage,
+        fs: ctx.folioFs,
+        thumbs: ctx.folioThumbs,
+        native: ctx.folioNative,
+        // 任务服务按可选消费：没装 base-tasks-host 时复制 / 移动返回 503。
+        tasks: ctx.get('folioTasks'),
+      }),
     'workspace-files-host: actions + thumb/media routes',
   )
 }
 ```
 
-`registerWorkspaceFilesHost({ runtime, storage, thumbProvider? })` 返回总 disposer：按注册逆序注销 21 个动作与 3 条路由，并在自己创建了缩略图提供者时一并 `dispose()`。`thumbProvider` 可注入（测试用的桩实现），传入后调用方持有其生命周期。
+`registerWorkspaceFilesHost({ runtime, storage, thumbProvider? })` 返回总 disposer：按注册逆序注销动作、三条 GET 路由与复制任务的重试处理器，并在自己创建了缩略图提供者时一并 `dispose()`。`thumbProvider` 可注入（测试用的桩实现），传入后调用方持有其生命周期。`tasks` 与 `native` 可缺省：缺省时 `files.ops.transfer` 返回 503，隐藏属性 / 回收站 / 默认程序打开等依赖原生服务的动作返回不可用错误，其余读写动作照常注册。
 
 ## 3. 动作与路由
 
@@ -62,8 +76,24 @@ export function apply(ctx: Context): void {
 | GET | `/lf/files/thumb?path=&size=&fallback=` | Windows 系统缩略图（PNG 或 204 / 304） | read |
 | GET | `/lf/files/media?path=` | 图片 / 音视频流，支持 `Range` | read |
 | GET | `/lf/files/download?path=` | 整文件下载（附件头） | read |
+| POST | `/lf/rpc/files.ops.createFolder` | 新建文件夹（`dirPath`、`name`） | modify |
+| POST | `/lf/rpc/files.ops.createFile` | 新建空文件（`dirPath`、`name`、`content?`） | modify |
+| POST | `/lf/rpc/files.ops.rename` | 重命名（`path`、`newName`） | modify |
+| POST | `/lf/rpc/files.ops.duplicate` | 原地创建副本（`paths`） | modify |
+| POST | `/lf/rpc/files.ops.recycle` | 移到系统回收站（`paths`） | delete |
+| POST | `/lf/rpc/files.ops.deletePermanent` | 永久删除（`paths`，`risk: critical`） | delete |
+| POST | `/lf/rpc/files.ops.setHidden` | 设置 / 取消 Windows 隐藏属性（`paths`、`hidden`） | modify |
+| POST | `/lf/rpc/files.ops.batchRename` | 按模板批量重命名（`paths`、`pattern`、`startIndex?`） | modify |
+| POST | `/lf/rpc/files.ops.properties` | 属性与文件夹用量（`path`、`includeFolderStats?`） | read |
+| POST | `/lf/rpc/files.ops.hash` | SHA-256 / MD5（`path`、`algorithm?`） | read |
+| POST | `/lf/rpc/files.ops.open` | 用系统默认程序打开（`path`） | read |
+| POST | `/lf/rpc/files.ops.openTerminal` | 在目标目录打开终端（`path`） | read |
+| POST | `/lf/rpc/files.ops.pickFolder` | 调用系统文件夹选择器（`title?`、`initialDir?`） | read |
+| POST | `/lf/rpc/files.ops.planTransfer` | 规划复制 / 移动、检测同名冲突（`sources`、`destDir`、`mode`） | read |
+| POST | `/lf/rpc/files.ops.transfer` | 入队复制 / 移动任务（`sources`、`destDir`、`mode`、`conflict`） | modify |
+| POST | `/lf/rpc/files.search` | 目录内递归搜索（`rootPath`、`query`、`showHidden?`、上限参数） | read |
 
-写操作后统一 `runtime.events.emitInvalidate('files', <路径或 id>)`；失效作用域取动作 id 第一个点之前的部分（`files`），因此界面侧的 `files.*` 查询会自动重取。
+写操作后统一 `runtime.events.emitInvalidate('files', <路径或 id>)`；失效作用域取动作 id 第一个点之前的部分（`files`），因此界面侧的 `files.*` 查询会自动重取。复制 / 移动任务逐项 `emitInvalidate` 目标目录与（移动时）源目录，同时通过 `ctx.folioTasks` 的 SSE 进度通知任务监控面板。
 
 ## 4. 列目录、树与详情
 
@@ -146,7 +176,34 @@ Windows 下并发探测 A–Z 全部盘符，用 `fsp.statfs` 的 `bsize × bloc
 
 `/lf/files/download` 面向任意类型普通文件，上限 `100 MB`，`Content-Disposition: attachment; filename*=UTF-8''<encoded>`，`Cache-Control: private, no-store`，`.svg/.html/.htm` 同样加 `sandbox` CSP。
 
-## 9. 数据与目录
+## 9. 文件写操作与命名规则
+
+- **命名校验**（`names.ts`）：拒绝空名、`< > : " / \ | ? *`、控制字符、`.` / `..`、Windows 保留名（CON / PRN / AUX / NUL / COM1-9 / LPT1-9）、结尾空格或句点，长度上限 255。新建与重命名都先过这一关。
+- **冲突处理**：新建遇到同名返回 `name_exists`；重命名不覆盖目标；副本名按 `名称 - 副本.ext`、`名称 - 副本 (2).ext` 递增；批量重命名模板生成重复名时整体失败并返回 `name_conflict`。
+- **批量重命名模板**：`{name}` 原主名、`{ext}` 扩展名（不含点）、`{n}` / `{nn}` / `{nnn}` 序号、`{date}` `yyyyMMdd`、`{parent}` 上级目录名。执行分两阶段：先全部改成临时名，再落到目标名，因此 `A→B`、`B→A` 这类交换不会互相覆盖；失败时尽力回滚。
+- **保护路径**：重命名、删除、移动前拒绝盘根、用户主目录本身、`C:\Users`、`SystemRoot`、`Program Files`、`Program Files (x86)`、`ProgramData`，返回 `protected_path`（403）。复制 / 移动文件夹到自身或子目录返回 `invalid_target`。
+- **删除**：默认走 `ctx.folioNative.recyclePaths()`（Windows 为 `Microsoft.VisualBasic.FileIO.FileSystem` + `RecycleOption.SendToRecycleBin`）；原生服务缺席时退化为直接删除。`files.ops.deletePermanent` 标记 `risk: critical`，界面必须走两步确认协议。
+- **隐藏属性**：调用 `ctx.folioNative.setHiddenAttribute()`。它只改 Windows 文件属性，工作台目录列表仍按「文件名以 `.` 开头」判断点文件，两者刻意不混用。
+- **打开**：`files.ops.open` 走 `ctx.folioNative.openPath()`；`files.ops.openTerminal` 在 Windows 启动脱离的 `powershell.exe -NoExit -Command Set-Location`，macOS 用 `open -a Terminal`，其余平台用 `$TERMINAL` / `x-terminal-emulator`。
+
+## 10. 复制 / 移动任务（`transfer.ts` + `copy.ts`）
+
+- **规划**（`files.ops.planTransfer`）：校验目标目录、源存在性、自身嵌套，按名称算出目标路径与冲突，并递归测量字节 / 文件 / 目录数。测量有 20,000 项与 2.5 秒上限，超出时 `complete: false`，任务进度改用不确定总量。
+- **任务**（`files.ops.transfer`）：`ctx.folioTasks.enqueue({ scope: 'files', queue: 'files-ops', concurrency: 1, pausable: true, cancellable: true })`，每项一个 `TaskItem`，重试处理器 `kind: 'files-transfer'` 可只重试失败项。任务参数与 `sources` 一起存进 `retry.params`，重启后仍可继续。
+- **复制引擎**：自己递归遍历，不跟随符号链接（优先重建链接，失败时对文件退化为复制目标内容）；普通文件写 `<target>.lfpart-<pid>-<rand>` 再改名，取消时删除半成品；复制后保留源 `atime/mtime`；单目录层级上限 64。字节进度按 120 ms 节流上报，暂停在目录项边界生效。
+- **移动**：同卷直接 `fsp.rename`；跨卷（`EXDEV`）自动退化为「复制 + 删源」。
+- **冲突策略**：`rename`（自动改名，默认）、`skip`（跳过同名项）、`overwrite`（先删除目标同名项再写入，界面会二次警告）。目标同名目录按整体替换处理。
+- **结果**：每项记录 `succeeded / skipped / failed`、字节与文件数；任务完成的 `progress.detail` 汇总成功、失败、跳过与忽略项。
+
+## 11. 递归搜索（`search.ts`）
+
+`files.search` 从 `rootPath` 广度优先遍历，默认跳过隐藏项（除非 `showHidden`）与 `$RECYCLE.BIN` / `System Volume Information`，上限为深度 12、结果 400、扫描 40,000 项、约 3.5 秒；命中结果仍由 `buildFileEntry()` 组装成完整条目。查询词按空格拆分，`-词` 排除，含 `*` / `?` 时按通配符匹配，否则按不区分大小写的子串匹配。结果按「文件夹在前 + 路径自然序」返回，`reason` 说明是结果、扫描、时间还是深度触发截断。
+
+## 12. 属性与校验值
+
+`files.ops.properties` 返回条目、`realpath`、`W_OK` 只读判定；`includeFolderStats` 为真时递归累加文件数与字节数（100,000 项 / 4 秒上限，`truncated` 标记截断）。`files.ops.hash` 以流式 SHA-256（或 MD5）计算，超过 4 GB 返回 `file_too_large`。
+
+## 13. 数据与目录
 
 存储用 `folioStorage.forPlugin('workspace-files-host')`，根为 `%LOCALAPPDATA%\LocalFolio\plugins\workspace-files-host\`（Linux/macOS 为 `$XDG_DATA_HOME/LocalFolio/`，可用 `LOCALFOLIO_DATA_DIR` 整体重定向）：
 
@@ -161,13 +218,17 @@ Windows 下并发探测 A–Z 全部盘符，用 `fsp.statfs` 的 `bsize × bloc
 - 文件记录主键 `toMetaKey()` = 规范化路径再 `toLowerCase()`；`rating`、`tagIds`、`note` 全空时该记录被删除而不是留空。标签 id 为 `tag_<12 hex>`。
 - `files.tags.files` 逐条 `stat` 已存路径，读得到进 `entries`，读不到进 `missingPaths`，供界面提示并调用 `files.meta.pruneMissing` 清理。
 
-## 10. 限制与边界
+## 14. 限制与边界
 
-- **没有访问白名单**：路径只做规范化（`path.resolve` + 盘符大写），不限制目录范围，也不存在「工作区根目录」。凡是 Host 进程账号读得到的路径都能列、能流、能下载；相对路径会相对 Host 进程的工作目录解析，因此界面侧始终传绝对路径。
+- **没有访问白名单**：路径只做规范化（`path.resolve` + 盘符大写），不限制目录范围，也不存在「工作区根目录」。凡是 Host 进程账号读得到、写得进的路径都能列、能流、能下载、能写；相对路径会相对 Host 进程的工作目录解析，因此界面侧始终传绝对路径。
 - 缩略图、媒体流、下载三条路由同样不校验路径来源，只依赖底层的进程级访问控制。
 - 缩略图仅 Windows 可用；其它平台一律 `204`，界面回退到自己的类型图标。
-- 不碰用户文件：所有写操作只落在插件自己的 JSON 存储（`preferences.json` / `favorites.json` / `metadata.json`）；`files.reveal`、`files.list`、`files.inspect` 全程只读，插件不会复制、移动、重命名或删除用户文件。
-- 大目录策略是「截断 + 提示」（`truncated`），不是分页；`files.tree` 每次只取一层。
+- **写操作只做文件系统动作**：新建空文件、复制、移动、重命名、删除、批量重命名、隐藏属性；不写文件内容、不做编辑器。
+- **回收站依赖原生服务**：`ctx.folioNative.recyclePaths()` 缺席时删除退化为永久删除，界面仍按「回收站」文案提示；非 Windows 平台原生实现直接 `rm`。
+- 批量重命名的模板先展开再校验；生成重复名或目标已存在时整批拒绝，不会部分改名后留下半成品（两阶段失败会尽力回滚）。
+- 复制 / 移动的暂停在目录项边界生效；单个超大文件正在流式复制时，暂停要等该文件结束。
+- 符号链接优先按链接复制，Windows 无权限创建链接时对文件退化为复制目标内容，目录链接跳过并计入 warning。
+- 大目录策略是「截断 + 提示」（`truncated`），不是分页；`files.tree` 每次只取一层。搜索与用量统计都有扫描 / 时间上限。
 - `files.reveal` 会 `spawn` 外部 `explorer.exe`（macOS `open`、Linux `xdg-open`）并 `detached + unref`，只在 spawn 成功时视为完成。
 
 ## 验证

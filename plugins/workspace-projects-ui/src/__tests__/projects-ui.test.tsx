@@ -283,6 +283,60 @@ describe('@folio/workspace-projects-ui', () => {
     expect(screen.queryByText('hero.jpg')).toBeNull()
   })
 
+  it('edits the AI system prompt and extra requirements from the inspector entry', async () => {
+    const { container } = renderProjects()
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-lf-project-card="prj_1"]')).toBeTruthy()
+    })
+    fireEvent.click(container.querySelector('[data-lf-project-card="prj_1"]') as HTMLButtonElement)
+
+    fireEvent.click(await screen.findByRole('button', { name: '编辑 AI 提示词' }))
+
+    const systemArea = (await screen.findByLabelText('系统指令')) as HTMLTextAreaElement
+    expect(systemArea.value).toBe('System prompt rules')
+    fireEvent.change(systemArea, { target: { value: '自定义系统指令：只输出 JSON' } })
+
+    const extraArea = screen.getByLabelText('附加要求（追加在项目采样内容之后）') as HTMLTextAreaElement
+    fireEvent.change(extraArea, { target: { value: '摘要不超过 30 字' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存提示词' }))
+
+    await waitFor(() => {
+      const updateCall = fetchSpy.mock.calls.find(([url]) =>
+        String(url).includes('projects.ai.prompts.update'),
+      )
+      expect(updateCall).toBeTruthy()
+      expect(JSON.parse(String((updateCall?.[1] as RequestInit | undefined)?.body))).toMatchObject({
+        systemPrompt: '自定义系统指令：只输出 JSON',
+        userPromptExtra: '摘要不超过 30 字',
+      })
+    })
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-lf-ai-prompt-saved]')).toBeTruthy()
+      expect(document.querySelector('[data-lf-ai-prompt-system]')).toBeNull()
+    })
+
+    // 「恢复默认」后保存按空串提交，Host 侧回落到内置系统指令
+    fireEvent.click(screen.getByRole('button', { name: '编辑提示词' }))
+    fireEvent.click(await screen.findByRole('button', { name: '恢复默认' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存提示词' }))
+
+    await waitFor(() => {
+      const calls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).includes('projects.ai.prompts.update'),
+      )
+      const lastBody = JSON.parse(
+        String((calls.at(-1)?.[1] as RequestInit | undefined)?.body),
+      ) as { systemPrompt?: string }
+      expect(calls.length).toBeGreaterThanOrEqual(2)
+      expect(lastBody.systemPrompt).toBe('')
+    })
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+  })
+
   it('scopes project cards by library and preserves the scope after returning from a project', async () => {
     fetchSpy.mockImplementation(async (url: string) => {
       const action = decodeURIComponent(String(url).split('/lf/rpc/')[1] ?? '')

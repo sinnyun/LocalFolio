@@ -136,13 +136,13 @@ export function groupEntries(
   now = new Date(),
   metadataMap?: Readonly<Record<string, FileMetaRecord>>,
   minRating = 0,
-  mode: 'directory' | 'tag' = 'directory',
+  mode: 'directory' | 'tag' | 'search' = 'directory',
 ): FileGroup[] {
   const effectiveGroupBy = normalizeGroupBy(groupBy)
   const hasFilter = Boolean(filterQuery.trim()) || categoryFilter !== 'all' || minRating > 0
 
   if (effectiveGroupBy === 'folder') {
-    if (mode === 'tag') {
+    if (mode !== 'directory') {
       const filtered = filterEntries(entries, filterQuery, categoryFilter, metadataMap, minRating)
       const byParent = new Map<string, { folderName: string; folderPath: string; items: FileEntry[] }>()
       for (const entry of filtered) {

@@ -3,7 +3,7 @@
   "version": "0.3.0-alpha.0",
   "private": true,
   "type": "module",
-  "description": "DSH host plugin for LocalFolio File Browser: directory listing, drives, Windows native Shell thumbnails (IShellItemImageFactory), media streaming, file inspection, and OS explorer reveal.",
+  "description": "DSH host plugin for LocalFolio File Browser: directory listing, drives, Windows native Shell thumbnails (IShellItemImageFactory), media streaming, file inspection, file operations (create/rename/copy/move/recycle/batch rename), recursive search, properties, and OS explorer reveal.",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",

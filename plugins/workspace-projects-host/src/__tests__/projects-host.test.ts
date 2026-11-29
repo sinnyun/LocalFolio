@@ -12,6 +12,7 @@ import { buildProjectSample, parseAiExtractionJson } from '../ai-sampler.js'
 import type { DshLlmLike } from '../ai-extractor.js'
 import { createWorkspaceProjectsHost, registerWorkspaceProjectsHost } from '../host.js'
 import type {
+  AiPromptConfig,
   AiStatusResult,
   LibraryIndex,
   ProjectAiSamplePreview,
@@ -480,6 +481,115 @@ describe('@folio/workspace-projects-host', () => {
       projectId: p1.id,
     })
     expect(detailAfterSync.manifest.aiLastTrace?.status).toBe('success')
+
+    disposeProjects()
+    thumbs.dispose()
+    tasksHost.dispose()
+    runtime.dispose()
+  })
+
+  it('lets the user override the AI system prompt and extra requirements, then reset to defaults', async () => {
+    const dataDir = await makeTempDir()
+    const libRoot = await makeTempDir()
+    const projDir = path.join(libRoot, 'Prompt Project')
+    await fsp.mkdir(projDir, { recursive: true })
+    await fsp.writeFile(path.join(projDir, 'README.md'), 'Prompt override readme')
+
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({
+      storage,
+      admit: () => true,
+      trustedOrigins: [],
+    })
+    const tasksHost = registerBaseTasksHost({ runtime })
+
+    const seenSystem: string[] = []
+    const seenUser: string[] = []
+    const mockLlm: DshLlmLike = {
+      listProviders: () => [{ id: 'mock', name: 'Mock' }],
+      listModels: async provider => [{ provider, id: 'mock-model', name: 'Mock Model' }],
+      async *stream(opts) {
+        seenSystem.push(opts.system ?? '')
+        seenUser.push(opts.messages[0]?.content[0]?.text ?? '')
+        yield {
+          type: 'text-delta',
+          text: JSON.stringify({
+            projectType: '测试类型',
+            tags: ['测试'],
+            summary: '提示词覆盖验证项目简介',
+            recommendedCoverRelPath: null,
+          }),
+        }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+
+    const native = createMockNative({ renderCount: 0, opened: [], revealed: [] })
+    const thumbs = createFolioThumbsService({ native, tasks: tasksHost.service })
+    const disposeProjects = registerWorkspaceProjectsHost({
+      runtime,
+      storage,
+      tasks: tasksHost.service,
+      native,
+      thumbs,
+      workerPath: null,
+      getLlm: () => mockLlm,
+      getDefaultModel: () => ({
+        currentSelection: () => ({ provider: 'mock', model: 'mock-model' }),
+      }),
+    })
+
+    await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
+    await waitForTasksDone(runtime, 'projects')
+    const idx = await runtime.executeAction<LibraryIndex>('projects.libraries.list', {})
+    const project = idx.projects[0]!
+
+    const defaults = await runtime.executeAction<AiPromptConfig>('projects.ai.prompts.get', {})
+    expect(defaults.systemPromptCustom).toBe(false)
+    expect(defaults.systemPrompt).toContain('JSON')
+    expect(defaults.defaultSystemPrompt).toBe(defaults.systemPrompt)
+    expect(defaults.userPromptExtra).toBe('')
+
+    const updated = await runtime.executeAction<AiPromptConfig>('projects.ai.prompts.update', {
+      systemPrompt: '你是测试助手：只输出 JSON。',
+      userPromptExtra: '摘要不超过 20 字。',
+    })
+    expect(updated.systemPromptCustom).toBe(true)
+    expect(updated.systemPrompt).toBe('你是测试助手：只输出 JSON。')
+    expect(updated.userPromptExtra).toBe('摘要不超过 20 字。')
+
+    // 预览与真实提取都必须使用覆盖后的提示词
+    const preview = await runtime.executeAction<ProjectAiSamplePreview>(
+      'projects.ai.previewSample',
+      { projectId: project.id },
+    )
+    expect(preview.systemPrompt).toBe('你是测试助手：只输出 JSON。')
+    expect(preview.userPrompt).toContain('摘要不超过 20 字。')
+
+    await runtime.executeAction('projects.ai.extract', { projectId: project.id, applyCover: false })
+    expect(seenSystem.at(-1)).toBe('你是测试助手：只输出 JSON。')
+    expect(seenUser.at(-1)).toContain('摘要不超过 20 字。')
+
+    const detail = await runtime.executeAction<ProjectDetailResult>('projects.detail.get', {
+      projectId: project.id,
+    })
+    expect(detail.manifest.aiLastTrace?.systemPrompt).toBe('你是测试助手：只输出 JSON。')
+
+    // 空串表示恢复默认；再次读取应回到内置系统指令
+    const reset = await runtime.executeAction<AiPromptConfig>('projects.ai.prompts.update', {
+      systemPrompt: '   ',
+      userPromptExtra: '',
+    })
+    expect(reset.systemPromptCustom).toBe(false)
+    expect(reset.systemPrompt).toContain('JSON')
+    expect(reset.userPromptExtra).toBe('')
+
+    const afterReset = await runtime.executeAction<ProjectAiSamplePreview>(
+      'projects.ai.previewSample',
+      { projectId: project.id },
+    )
+    expect(afterReset.systemPrompt).toBe(defaults.systemPrompt)
+    expect(afterReset.userPrompt).not.toContain('摘要不超过 20 字')
 
     disposeProjects()
     thumbs.dispose()

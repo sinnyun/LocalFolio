@@ -6,6 +6,7 @@ import type {
 import { toPathKey } from './format.js'
 import { useFilesData } from './hooks/use-files-data.js'
 import { useFilesNavigation } from './hooks/use-files-navigation.js'
+import { useFilesOps as useFilesOpsState, type FilesOpsValue } from './hooks/use-files-ops.js'
 import { useFilesSync } from './hooks/use-files-sync.js'
 import { useFilesState, type KeyedStoreApi, type UnkeyedStoreApi } from './state/files-state.js'
 import type {
@@ -16,6 +17,7 @@ import type {
   PaneId,
   PaneState,
   RootsResult,
+  SelectionMode,
   TagDef,
   TreeNodeInfo,
 } from './types.js'
@@ -39,7 +41,14 @@ export interface FilesActionsValue {
   updatePane: (paneId: PaneId, patch: Partial<PaneState>) => void
   setGroupBy: (paneId: PaneId, groupBy: GroupBy) => Promise<void>
   setShowHidden: (paneId: PaneId, showHidden: boolean) => Promise<void>
-  selectEntry: (paneId: PaneId, entry: FileEntry | null) => void
+  selectEntry: (
+    paneId: PaneId,
+    entry: FileEntry,
+    mode?: SelectionMode,
+    orderedPaths?: readonly string[],
+  ) => void
+  selectAll: (paneId: PaneId, entries: readonly FileEntry[]) => void
+  clearSelection: (paneId: PaneId) => void
   toggleTreeNode: (dirPath: string) => Promise<void>
   locateInTree: (dirPath: string) => Promise<void>
   pinFolder: (dirPath: string) => Promise<void>
@@ -112,6 +121,7 @@ export interface FilesActiveLocationValue {
 export interface FilesSelectionValue {
   readonly selectedEntry: FileEntry | null
   readonly selectedPaneId: PaneId
+  readonly selectedPaths: readonly string[]
 }
 
 export interface FilesDialogsValue {
@@ -120,6 +130,7 @@ export interface FilesDialogsValue {
 }
 
 const FilesActionsContext = React.createContext<FilesActionsValue | null>(null)
+const FilesOpsContext = React.createContext<FilesOpsValue | null>(null)
 const FilesSidebarDataContext = React.createContext<FilesSidebarDataValue | null>(null)
 const FilesTreeContext = React.createContext<FilesTreeValue | null>(null)
 const FilesTagsContext = React.createContext<FilesTagsValue | null>(null)
@@ -137,6 +148,12 @@ const FileEntryRevStoreContext = React.createContext<KeyedStoreApi<number> | nul
 export function useFilesActions(): FilesActionsValue {
   const value = React.useContext(FilesActionsContext)
   if (!value) throw new Error('useFilesActions must be used inside FilesProvider')
+  return value
+}
+
+export function useFilesOps(): FilesOpsValue {
+  const value = React.useContext(FilesOpsContext)
+  if (!value) throw new Error('useFilesOps must be used inside FilesProvider')
   return value
 }
 
@@ -259,7 +276,8 @@ export function FilesProvider({
   const state = useFilesState()
   const navigation = useFilesNavigation(state)
   const data = useFilesData(state, navigation)
-  useFilesSync(state, navigation, data, interactions)
+  const ops = useFilesOpsState(state, navigation)
+  useFilesSync(state, navigation, data, interactions, ops)
 
   const {
     roots,
@@ -301,6 +319,8 @@ export function FilesProvider({
     setGroupBy,
     setShowHidden,
     selectEntry,
+    selectAll,
+    clearSelection,
     toggleTreeNode,
     locateInTree,
   } = navigation
@@ -346,6 +366,8 @@ export function FilesProvider({
       setGroupBy,
       setShowHidden,
       selectEntry,
+      selectAll,
+      clearSelection,
       toggleTreeNode,
       locateInTree,
       pinFolder,
@@ -383,6 +405,8 @@ export function FilesProvider({
       setGroupBy,
       setShowHidden,
       selectEntry,
+      selectAll,
+      clearSelection,
       toggleTreeNode,
       locateInTree,
       pinFolder,
@@ -437,8 +461,12 @@ export function FilesProvider({
   )
 
   const selectionValue = React.useMemo<FilesSelectionValue>(
-    () => ({ selectedEntry, selectedPaneId }),
-    [selectedEntry, selectedPaneId],
+    () => ({
+      selectedEntry,
+      selectedPaneId,
+      selectedPaths: panes[selectedPaneId].selectedPaths,
+    }),
+    [selectedEntry, selectedPaneId, panes],
   )
 
   const dialogsValue = React.useMemo<FilesDialogsValue>(
@@ -451,6 +479,7 @@ export function FilesProvider({
       <FileThumbRevStoreContext.Provider value={fileThumbRevStore}>
         <FileEntryRevStoreContext.Provider value={fileEntryRevStore}>
           <FilesActionsContext.Provider value={actionsValue}>
+            <FilesOpsContext.Provider value={ops}>
             <FilesSidebarDataContext.Provider value={sidebarDataValue}>
               <FilesTreeContext.Provider value={treeValue}>
                 <FilesTagsContext.Provider value={tagsValue}>
@@ -472,6 +501,7 @@ export function FilesProvider({
                 </FilesTagsContext.Provider>
               </FilesTreeContext.Provider>
             </FilesSidebarDataContext.Provider>
+            </FilesOpsContext.Provider>
           </FilesActionsContext.Provider>
         </FileEntryRevStoreContext.Provider>
       </FileThumbRevStoreContext.Provider>

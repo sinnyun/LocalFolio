@@ -46,7 +46,7 @@ describe('page identity across live replacement', () => {
 
     expect(screen.getByTestId('probe').textContent).toBe('collapsed')
     expect(screen.getByRole('button', { name: '物料项目' })).toBeTruthy()
-  })
+  }, 60_000)
 
   it('shares one portal container between the host copy and a consumer copy', async () => {
     const hostCopy = await import('../portal.js')

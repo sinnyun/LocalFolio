@@ -8,6 +8,7 @@ import {
   Eye,
   FolderOpen,
   Image as ImageIcon,
+  Pencil,
   RefreshCw,
   Save,
   Sparkles,
@@ -67,6 +68,7 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
   const [tags, setTags] = React.useState<string[]>([])
   const [saving, setSaving] = React.useState(false)
   const [traceOpen, setTraceOpen] = React.useState(false)
+  const [promptEditing, setPromptEditing] = React.useState(false)
 
   const manifestId = projectManifest?.projectId ?? null
   const manifestType = projectManifest?.projectType ?? ''
@@ -400,6 +402,21 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
             </Button>
           </div>
 
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 justify-start px-2 text-[11px] text-muted-foreground"
+            title="编辑发送给 AI 的系统指令与附加要求（对项目库所有项目生效）"
+            onClick={() => {
+              setPromptEditing(true)
+              setTraceOpen(true)
+            }}
+          >
+            <Pencil size={12} className="mr-1.5" />
+            编辑 AI 提示词
+          </Button>
+
           {/*
             只在真的有 AI 内容层时给入口：旧版清单没有分层信息，
             清空只会把旧内容整体留作人工内容，等于静默无效。
@@ -426,7 +443,14 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
           ) : null}
         </div>
 
-        <AiTraceDialog open={traceOpen} onOpenChange={setTraceOpen} />
+        <AiTraceDialog
+          open={traceOpen}
+          onOpenChange={open => {
+            setTraceOpen(open)
+            if (!open) setPromptEditing(false)
+          }}
+          initialPromptEditing={promptEditing}
+        />
       </section>
 
       {extensions.map(ext => {

@@ -316,7 +316,8 @@ async function describeTree(root: string, depth = 0): Promise<string> {
   return `${preview.join(', ')}${suffix}${nestedText}`
 }
 
-async function moveDirectoryContents(sourceDir: string, targetDir: string): Promise<void> {  await fsp.mkdir(targetDir, { recursive: true })
+async function moveDirectoryContents(sourceDir: string, targetDir: string): Promise<void> {
+  await fsp.mkdir(targetDir, { recursive: true })
   const entries = await fsp.readdir(sourceDir, { withFileTypes: true })
   for (const entry of entries) {
     const from = path.join(sourceDir, entry.name)
@@ -326,16 +327,13 @@ async function moveDirectoryContents(sourceDir: string, targetDir: string): Prom
   }
 }
 
-/** 校验 PE 头（`MZ`），防止把一份 HTML 错误页当作可执行文件落位。 */
+/**
+ * 校验 PE 头（`MZ`），防止把一份 HTML 错误页当作可执行文件落位。
+ *
+ * 不按平台放宽：托管下载项全是 Windows 可执行文件，即使宿主跑在 Linux/macOS 上
+ * （CI、跨平台开发机），一份 22 字节的 HTML 也不该被当作「有效二进制」。
+ */
 export async function isValidWindowsExecutable(filePath: string): Promise<boolean> {
-  if (process.platform !== 'win32') {
-    try {
-      const stat = await fsp.stat(filePath)
-      return stat.isFile() && stat.size > 0
-    } catch {
-      return false
-    }
-  }
   try {
     const stat = await fsp.stat(filePath)
     if (!stat.isFile() || stat.size < MIN_EXECUTABLE_BYTES) return false

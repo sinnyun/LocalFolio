@@ -3,7 +3,6 @@ import type {
   FolioInteractionsService,
   FrameProviderProps,
 } from '@folio/base-contract'
-import type { LightboxState } from '@folio/base-collection-ui/client'
 import { toPathKey } from './format.js'
 import { useFilesData } from './hooks/use-files-data.js'
 import { useFilesNavigation } from './hooks/use-files-navigation.js'
@@ -20,8 +19,6 @@ import type {
   TagDef,
   TreeNodeInfo,
 } from './types.js'
-
-export type { LightboxState }
 
 export interface FilesActionsValue {
   readonly interactions: FolioInteractionsService | undefined
@@ -48,9 +45,8 @@ export interface FilesActionsValue {
   pinFolder: (dirPath: string) => Promise<void>
   unpinFolder: (dirPath: string) => Promise<void>
   revealInExplorer: (targetPath: string) => Promise<void>
-  openLightboxForEntry: (paneId: PaneId, entry: FileEntry) => void
-  setLightboxOpen: (open: boolean) => void
-  setLightboxIndex: (index: number) => void
+  /** 用系统 Quick Look 预览文件（图片与文档统一走这一条）。 */
+  previewEntry: (entry: FileEntry) => Promise<void>
   isFavoritePath: (dirPath: string) => boolean
   addFavorite: (dirPath: string, name?: string, groupId?: string) => Promise<void>
   updateFavorite: (input: {
@@ -121,7 +117,6 @@ export interface FilesSelectionValue {
 export interface FilesDialogsValue {
   readonly favoritesManagerOpen: boolean
   readonly tagManagerOpen: boolean
-  readonly lightbox: LightboxState
 }
 
 const FilesActionsContext = React.createContext<FilesActionsValue | null>(null)
@@ -279,7 +274,6 @@ export function FilesProvider({
     treeChildren,
     treeExpanded,
     treeLoading,
-    lightbox,
     favoritesManagerOpen,
     tagManagerOpen,
     metaFilesStore,
@@ -289,8 +283,6 @@ export function FilesProvider({
     setFavoritesManagerOpen,
     setTagManagerOpen,
     setActivePaneId,
-    setLightboxOpen,
-    setLightboxIndex,
   } = state
 
   const {
@@ -311,13 +303,13 @@ export function FilesProvider({
     selectEntry,
     toggleTreeNode,
     locateInTree,
-    openLightboxForEntry,
   } = navigation
 
   const {
     pinFolder,
     unpinFolder,
     revealInExplorer,
+    previewEntry,
     isFavoritePath,
     addFavorite,
     updateFavorite,
@@ -359,9 +351,7 @@ export function FilesProvider({
       pinFolder,
       unpinFolder,
       revealInExplorer,
-      openLightboxForEntry,
-      setLightboxOpen,
-      setLightboxIndex,
+      previewEntry,
       isFavoritePath,
       addFavorite,
       updateFavorite,
@@ -398,9 +388,7 @@ export function FilesProvider({
       pinFolder,
       unpinFolder,
       revealInExplorer,
-      openLightboxForEntry,
-      setLightboxOpen,
-      setLightboxIndex,
+      previewEntry,
       isFavoritePath,
       addFavorite,
       updateFavorite,
@@ -454,8 +442,8 @@ export function FilesProvider({
   )
 
   const dialogsValue = React.useMemo<FilesDialogsValue>(
-    () => ({ favoritesManagerOpen, tagManagerOpen, lightbox }),
-    [favoritesManagerOpen, tagManagerOpen, lightbox],
+    () => ({ favoritesManagerOpen, tagManagerOpen }),
+    [favoritesManagerOpen, tagManagerOpen],
   )
 
   return (

@@ -1,6 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { FolioNativeService } from '@folio/base-contract'
 import {
+  createDarwinQuickLookPreviewer,
+  createUnsupportedPreviewer,
+  createWindowsQuickLookPreviewer,
+  type NativePreviewer,
+} from './win-quicklook.js'
+import {
   createNoopNativeMediaPool,
   createWindowsNativeMediaPool,
   type NativeMediaPool,
@@ -17,10 +23,17 @@ import {
 
 export interface CreateFolioNativeServiceOptions {
   readonly mediaPool?: NativeMediaPool
+  readonly previewer?: NativePreviewer
 }
 
 export interface ManagedFolioNativeService extends FolioNativeService {
   dispose(): void
+}
+
+function createDefaultPreviewer(): NativePreviewer {
+  if (process.platform === 'win32') return createWindowsQuickLookPreviewer()
+  if (process.platform === 'darwin') return createDarwinQuickLookPreviewer()
+  return createUnsupportedPreviewer()
 }
 
 export function createFolioNativeService(
@@ -32,6 +45,7 @@ export function createFolioNativeService(
     (process.platform === 'win32'
       ? createWindowsNativeMediaPool()
       : createNoopNativeMediaPool())
+  const previewer = options.previewer ?? createDefaultPreviewer()
 
   return {
     getThumbnail: (filePath, size, opts) => pool.getThumbnail(filePath, size, opts),
@@ -41,6 +55,7 @@ export function createFolioNativeService(
     pickSaveFile: opts => pickNativeSaveFile(opts),
     revealPath: targetPath => revealLocalPath(targetPath),
     openPath: targetPath => openLocalPath(targetPath),
+    previewPath: targetPath => previewer.preview(targetPath),
     setHiddenAttribute: (targetPath, hidden) => setWindowsHiddenAttribute(targetPath, hidden),
     recyclePaths: paths => recycleLocalPaths(paths),
     dispose(): void {
@@ -67,6 +82,19 @@ export default { name, inject, apply }
 
 export { createWindowsNativeMediaPool, createNoopNativeMediaPool } from './win-media-pool.js'
 export type { NativeMediaPool } from './win-media-pool.js'
+export {
+  buildQuickLookMessage,
+  createDarwinQuickLookPreviewer,
+  createDefaultQuickLookTransport,
+  createUnsupportedPreviewer,
+  createWindowsQuickLookPreviewer,
+  QUICKLOOK_INVOKE,
+  QUICKLOOK_PIPE_PREFIX,
+  QUICKLOOK_PIPE_ROOT,
+  type CreateQuickLookPreviewerOptions,
+  type NativePreviewer,
+  type QuickLookTransport,
+} from './win-quicklook.js'
 export {
   normalizeLocalPath,
   pickNativeFolder,

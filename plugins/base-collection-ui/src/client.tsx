@@ -89,16 +89,6 @@ export {
 } from './aspect.js'
 
 export {
-  CollectionLightbox,
-  useLightboxState,
-  DEFAULT_COLLECTION_LIGHTBOX_LABELS,
-  type LightboxState,
-  type UseLightboxStateResult,
-  type CollectionLightboxLabels,
-  type CollectionLightboxProps,
-} from './components/CollectionLightbox.js'
-
-export {
   LocalFilePickerDialog,
   type LocalPickerMode,
   type LocalPickerQuickFolderKind,

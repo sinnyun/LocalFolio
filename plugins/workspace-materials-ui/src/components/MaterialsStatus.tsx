@@ -3,8 +3,15 @@ import { CheckCircle2, Radio, TriangleAlert } from 'lucide-react'
 import { useMaterials } from '../context.js'
 
 export function MaterialsStatus(): React.ReactElement {
-  const { status, activeProject, projectFiles, visiblePages, viewLayer, selectedPageKeys } =
-    useMaterials()
+  const {
+    status,
+    activeProject,
+    projectFiles,
+    visiblePages,
+    viewLayer,
+    selectedPageKeys,
+    openDependencyCheck,
+  } = useMaterials()
 
   const layerLabel =
     viewLayer === 'pages'
@@ -53,7 +60,18 @@ export function MaterialsStatus(): React.ReactElement {
       ) : (
         <span className="inline-flex items-center gap-1 text-amber-600">
           <TriangleAlert size={11} />
-          <span>未检测到 VectorCraft CLI</span>
+          {openDependencyCheck ? (
+            <button
+              type="button"
+              className="underline-offset-2 hover:underline"
+              title="在「本地依赖检测」面板中安装 VectorCraft"
+              onClick={openDependencyCheck}
+            >
+              未检测到 VectorCraft CLI · 去检测安装
+            </button>
+          ) : (
+            <span>未检测到 VectorCraft CLI</span>
+          )}
         </span>
       )}
     </div>

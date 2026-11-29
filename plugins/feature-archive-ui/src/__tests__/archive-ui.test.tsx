@@ -248,7 +248,6 @@ describe('@folio/feature-archive-ui', () => {
         )
       }
       if (
-        action === 'archive.tool.download' ||
         action === 'archive.project.restore' ||
         action === 'archive.project.append'
       ) {
@@ -331,9 +330,12 @@ describe('@folio/feature-archive-ui', () => {
     })
   })
 
-  it('mounts onto folioProjects, supports one-click download dialog, file extractTo, archive export, and restore', async () => {
+  it('mounts onto folioProjects, supports archive policy dialog + dependency hand-off, file extractTo, archive export, and restore', async () => {
     const service = createFolioProjectsUiService()
-    const dispose = service.registerExtension(createArchiveProjectsExtension())
+    const openDependencyCheck = vi.fn(() => true)
+    const dispose = service.registerExtension(
+      createArchiveProjectsExtension({ openDependencyCheck }),
+    )
 
     const { container } = render(
       <ProjectsProvider appId="projects.library" frame={mockFrame} projectsUiService={service}>
@@ -356,19 +358,17 @@ describe('@folio/feature-archive-ui', () => {
       expect(screen.getByText('节省 75%')).toBeTruthy()
     })
 
-    // Open archive engine settings dialog & trigger download/update
-    fireEvent.click(screen.getByRole('button', { name: /归档引擎/ }))
+    // Archive policy dialog stays local; engine install/path config is handed to the dependency panel.
+    fireEvent.click(screen.getByRole('button', { name: /归档策略/ }))
     await waitFor(() => {
-      expect(screen.getByText('ZPAQ 归档引擎与工具管理')).toBeTruthy()
+      expect(screen.getByText('ZPAQ 归档策略与缓存')).toBeTruthy()
     })
-    fireEvent.click(screen.getByRole('button', { name: /重新下载 \/ 更新 zpaqfranz/ }))
+    fireEvent.click(screen.getByRole('button', { name: /打开依赖检测/ }))
+    expect(openDependencyCheck).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        expect.stringContaining('archive.tool.download'),
-        expect.anything(),
-      )
+      expect(screen.queryByText('ZPAQ 归档策略与缓存')).toBeNull()
     })
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
 
     // Check live inspection cards: clean extracted & incremental delta -> clean & append
     await waitFor(() => {

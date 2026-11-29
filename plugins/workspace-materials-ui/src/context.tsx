@@ -40,6 +40,8 @@ export interface MaterialsContextValue {
   readonly exportDefaultFormat: ExportFormat
   readonly settingsOpen: boolean
   readonly dataScopeDefault: MaterialDataScope
+  /** 打开「本地依赖检测」面板；VectorCraft 的安装与路径配置在那里统一管理。 */
+  readonly openDependencyCheck: (() => void) | null
 
   setViewLayer: (layer: MaterialsViewLayer) => void
   setActiveFileFilter: (fileId: string) => void
@@ -143,12 +145,14 @@ export interface MaterialsProviderProps {
   readonly children: React.ReactNode
   readonly pendingTarget?: unknown
   readonly consumePendingTarget?: () => unknown
+  readonly openDependencyCheck?: (() => void) | null
 }
 
 export function MaterialsProvider({
   children,
   pendingTarget,
   consumePendingTarget,
+  openDependencyCheck = null,
 }: MaterialsProviderProps): React.ReactElement {
   const [status, setStatus] = React.useState<VectorCraftStatus | null>(null)
   const [projectsState, setProjectsState] = React.useState<ProjectsState>(EMPTY_PROJECTS)
@@ -342,6 +346,7 @@ export function MaterialsProvider({
     exportDefaultFormat,
     settingsOpen,
     dataScopeDefault,
+    openDependencyCheck,
     setViewLayer,
     setActiveFileFilter,
     setNewProjectOpen,

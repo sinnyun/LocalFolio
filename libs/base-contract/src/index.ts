@@ -16,6 +16,8 @@ export * from './projects.js'
 export * from './project-schema.js'
 export * from './query.js'
 export * from './media-formats.js'
+export * from './search.js'
+export * from './env-check.js'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -25,6 +27,7 @@ declare module '@deepseek-ai/cordis' {
     folioNative: import('./native.js').FolioNativeService
     folioFs: import('./fs.js').FolioFsService
     folioEagle: import('./eagle.js').FolioEagleService
+    folioEnvCheck: import('./env-check.js').FolioEnvCheckService
     folioThumbs: import('./thumbs.js').FolioThumbsService
     folioShell: import('./shell.js').FolioShellService
     folioFrame: import('./frame.js').FolioFrameService

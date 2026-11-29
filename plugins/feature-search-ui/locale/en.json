@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Everything search",
+    "description": "Form B workspace: searches the whole disk through the Everything index, with file/folder filters, keyboard selection, path copy and reveal in Explorer.",
+    "detail": "docs/DETAIL.md"
+  }
+}

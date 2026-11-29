@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ZPAQ archive UI extension",
-    "description": "Registers one-click zpaqfranz installation, archive packing/verification/restore, file extraction, and archive export controls onto Project Library.",
+    "description": "Adds archive policy, deduplicated packing, verification, single-file extraction and archive export to Project Library; zpaqfranz installation and path configuration hand off to the dependency check panel.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -4,7 +4,13 @@
 
 ## 依赖注入
 
-- `inject = ['folioRuntime', 'folioFs'] as const`
+- `inject = ['folioRuntime', 'folioFs', 'folioStorage'] as const`
+
+## 可配置的 API 地址
+
+- 设置落在 `plugins/base-eagle-host/data/eagle-settings.json`（`{ baseUrl }`），空串表示使用内置默认 `http://127.0.0.1:41595`。
+- 动作：`eagle.settings.get`（读设置与默认地址）、`eagle.settings.update`（写 `baseUrl`，校验必须是 http(s) 或空）。
+- `ctx.folioEagle` 的每个方法在调用方**没有显式传 baseUrl** 时向设置要一次；显式传入的地址优先。写入后广播 `eagle` 失效事件。
 
 ## 提供能力
 

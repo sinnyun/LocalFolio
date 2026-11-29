@@ -76,7 +76,7 @@ describe('@folio/feature-archive-host', () => {
 
     await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
     await waitForTasksDone(runtime, 'projects')
-    await runtime.executeAction('archive.tool.pickLocal', { filePath: fakeExe })
+    await runtime.executeAction('archive.settings.update', { customBinaryPath: fakeExe })
 
     const idx = await runtime.executeAction<LibraryIndex>('projects.libraries.list', {})
     const project = idx.projects[0]!
@@ -270,7 +270,7 @@ describe('@folio/feature-archive-host', () => {
     await fsp.writeFile(path.join(projDir, 'scenes', 'shot01.txt'), 'scene-01-data')
     await fsp.writeFile(path.join(projDir, 'readme.md'), '# Chunked Archive Test')
 
-    await runtime.executeAction('archive.tool.pickLocal', { filePath: fakeExe })
+    await runtime.executeAction('archive.settings.update', { customBinaryPath: fakeExe })
     const updatedStatus = await runtime.executeAction<ArchiveToolStatus>('archive.settings.update', {
       chunkSizeGb: 4,
       compressionMethod: 'm9',

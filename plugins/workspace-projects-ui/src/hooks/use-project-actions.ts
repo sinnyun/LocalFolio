@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useLightboxState } from '@folio/base-collection-ui/client'
 import type {
   FolioInteractionsService,
   ProjectsUiExtension,
@@ -9,7 +8,6 @@ import type {
 } from '@folio/base-contract'
 import { rpcCall } from '@folio/base-contract/rpc'
 import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
-import { buildProjectMediaUrl } from '../format.js'
 import { patchProjectSummaryInIndex } from '../merge.js'
 import type {
   AiExtractionOutput,
@@ -64,13 +62,6 @@ export function useProjectActions({
   const [aiApplyCover, setAiApplyCover] = React.useState(true)
   const [batchMode, setBatchMode] = React.useState(false)
   const [selectedProjectIds, setSelectedProjectIds] = React.useState<Set<string>>(() => new Set())
-
-  const {
-    lightbox,
-    openLightboxForItem,
-    setLightboxOpen,
-    setLightboxIndex,
-  } = useLightboxState()
 
   const addLibraryByPath = React.useCallback(
     async (rootPath: string, name?: string): Promise<boolean> => {
@@ -298,25 +289,17 @@ export function useProjectActions({
     [notify],
   )
 
-  const openLightboxForFile = React.useCallback(
-    (file: ProjectFileEntry) => {
+  const previewFile = React.useCallback(
+    async (file: ProjectFileEntry): Promise<void> => {
       const projectId = selectedProjectIdRef.current
-      if (!projectId || !projectManifest) return
-      const imageFiles = projectManifest.groups
-        .flatMap(g => g.files)
-        .filter(f => f.category === 'image')
-      openLightboxForItem(
-        imageFiles,
-        file,
-        img => ({
-          src: buildProjectMediaUrl(projectId, img.relPath),
-          alt: img.name,
-          caption: img.relPath,
-        }),
-        (a, b) => a.relPath === b.relPath,
-      )
+      if (!projectId) return
+      try {
+        await rpcCall('projects.file.preview', { projectId, relPath: file.relPath })
+      } catch (err) {
+        notify(err instanceof Error ? err.message : '无法用 Quick Look 预览', false)
+      }
     },
-    [projectManifest, openLightboxForItem],
+    [notify],
   )
 
   const copyText = React.useCallback(
@@ -561,6 +544,11 @@ export function useProjectActions({
           : fileObj.relPath
         const actions: import('@folio/base-contract').ProjectsUiContextMenuAction[] = [
           {
+            id: 'preview',
+            label: '用 Quick Look 预览',
+            run: () => void previewFile(fileObj),
+          },
+          {
             id: 'open',
             label: '用默认程序打开',
             run: () => openFile(fileObj),
@@ -583,7 +571,7 @@ export function useProjectActions({
           },
         ]
         if (thumbSupported) {
-          actions.splice(2, 0, {
+          actions.splice(3, 0, {
             id: 'set-cover',
             label: '设为项目封面',
             run: () => updateProjectMeta({ coverRelPath: fileObj.relPath }),
@@ -675,6 +663,7 @@ export function useProjectActions({
     extensions,
     extensionContext,
     openFile,
+    previewFile,
     revealPath,
     updateProjectMeta,
     copyText,
@@ -731,9 +720,6 @@ export function useProjectActions({
     setAiApplyCover,
     batchMode,
     selectedProjectIds,
-    lightbox,
-    setLightboxOpen,
-    setLightboxIndex,
     pickAndAddLibrary,
     addLibraryByPath,
     rescanLibrary,
@@ -744,7 +730,7 @@ export function useProjectActions({
     clearSelectedAiContent,
     openFile,
     revealPath,
-    openLightboxForFile,
+    previewFile,
     previewSelectedAiSample,
     extractSelectedWithAi,
     extractBatchWithAi,

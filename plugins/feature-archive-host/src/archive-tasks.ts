@@ -48,7 +48,7 @@ export const requirePackTool = async (host: ArchiveHostContext) => {
   if (!toolStatus.supportsChunkBackup) {
     throw new FolioError(
       'archive_tool_outdated',
-      `当前 zpaqfranz (${toolStatus.version ?? 'unknown'}) 版本过旧，不支持 -chunk 固定大小分卷（需 ≥ 65.11），请在「归档设置」中一键更新`,
+      `当前 zpaqfranz (${toolStatus.version ?? 'unknown'}) 版本过旧，不支持 -chunk 固定大小分卷（需 ≥ 65.11），请在「本地依赖检测」面板中一键更新`,
       400,
     )
   }

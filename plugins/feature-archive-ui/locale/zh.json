@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ZPAQ 归档管理扩展",
-    "description": "向项目库工作区注册 zpaqfranz 引擎一键下载安装、安全去重打包、完整性校验、单文件提取导出与归档包导出界面。",
+    "description": "向项目库工作区注册归档策略、安全去重打包、完整性校验、单文件提取导出与归档包导出界面；zpaqfranz 的安装与路径配置跳转到「本地依赖检测」面板。",
     "detail": "docs/DETAIL.md"
   }
 }

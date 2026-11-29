@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { rpcCall } from '@folio/base-contract/rpc'
-import { buildMediaUrl, toPathKey } from '../format.js'
+import { toPathKey } from '../format.js'
 import { mergeChildGroups, mergeFileEntries } from '../merge.js'
 import type { FilesState } from '../state/files-state.js'
 import type {
@@ -49,7 +49,6 @@ export interface FilesNavigation {
   toggleTreeNode: (dirPath: string) => Promise<void>
   locateInTree: (dirPath: string) => Promise<void>
   openInOtherPane: (dirPath: string) => Promise<void>
-  openLightboxForEntry: (paneId: PaneId, entry: FileEntry) => void
 }
 
 export function useFilesNavigation(state: FilesState): FilesNavigation {
@@ -69,7 +68,6 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     navControllersRef,
     persistFromState,
     roots,
-    openLightbox,
   } = state
 
   const loadDirectory = React.useCallback(
@@ -501,35 +499,6 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     [loadTreeChildren],
   )
 
-  const openLightboxForEntry = React.useCallback(
-    (paneId: PaneId, entry: FileEntry) => {
-      const pane = panesRef.current[paneId]
-      const pool = [
-        ...pane.entries.filter(e => !e.isDir && e.category === 'image'),
-        ...pane.childGroups.flatMap(g => g.entries.filter(e => !e.isDir && e.category === 'image')),
-      ]
-      const dedup = new Map<string, FileEntry>()
-      for (const item of pool) {
-        if (!dedup.has(item.path)) dedup.set(item.path, item)
-      }
-      if (!dedup.has(entry.path)) dedup.set(entry.path, entry)
-      const imageList = Array.from(dedup.values())
-      const idx = Math.max(
-        0,
-        imageList.findIndex(item => item.path === entry.path),
-      )
-      openLightbox(
-        imageList.map(item => ({
-          src: buildMediaUrl(item),
-          alt: item.name,
-          caption: item.name,
-        })),
-        idx,
-      )
-    },
-    [openLightbox],
-  )
-
   const openInOtherPane = React.useCallback(
     async (dirPath: string) => {
       const otherPane: PaneId = activePaneIdRef.current === 'left' ? 'right' : 'left'
@@ -561,7 +530,6 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       toggleTreeNode,
       locateInTree,
       openInOtherPane,
-      openLightboxForEntry,
     }),
     [
       loadDirectory,
@@ -584,7 +552,6 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       toggleTreeNode,
       locateInTree,
       openInOtherPane,
-      openLightboxForEntry,
     ],
   )
 }

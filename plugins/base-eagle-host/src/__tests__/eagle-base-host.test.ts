@@ -4,7 +4,9 @@ import {
   buildCleanLaunchEnv,
   createFolioEagleService,
   DEFAULT_EAGLE_API_BASE,
+  eagleEffectiveBaseUrl,
   extractItemIdFromDeepLink,
+  isValidEagleBaseUrl,
   isValidEagleItemId,
   normalizeDeepLinkOrItemId,
   safeDecodePercent,
@@ -331,5 +333,35 @@ describe('@folio/base-eagle-host', () => {
     const eagle = createFolioEagleService({ fetchImpl: stubFetch })
     await eagle.getLibraryInfo('http://127.0.0.1:50000/')
     expect(requestedUrls).toEqual(['http://127.0.0.1:50000/api/library/info'])
+  })
+
+  it('falls back to the configured base URL when callers omit it', async () => {
+    const requestedUrls: string[] = []
+    const stubFetch: FetchLike = async urlStr => {
+      requestedUrls.push(urlStr)
+      return jsonOk({})
+    }
+    const eagle = createFolioEagleService({
+      fetchImpl: stubFetch,
+      resolveBaseUrl: async () => 'http://127.0.0.1:49999',
+    })
+
+    await eagle.getLibraryInfo()
+    expect(requestedUrls.at(-1)).toBe('http://127.0.0.1:49999/api/library/info')
+
+    // 显式传入的地址优先于宿主设置。
+    await eagle.ping('http://127.0.0.1:41596')
+    expect(requestedUrls.at(-1)).toBe('http://127.0.0.1:41596/api/application/info')
+  })
+
+  it('normalizes empty settings back to the built-in default and validates URLs', () => {
+    expect(eagleEffectiveBaseUrl({ baseUrl: '' })).toBe(DEFAULT_EAGLE_API_BASE)
+    expect(eagleEffectiveBaseUrl({ baseUrl: '  http://127.0.0.1:50000  ' })).toBe(
+      'http://127.0.0.1:50000',
+    )
+    expect(isValidEagleBaseUrl('')).toBe(true)
+    expect(isValidEagleBaseUrl('https://eagle.example/')).toBe(true)
+    expect(isValidEagleBaseUrl('not-a-url')).toBe(false)
+    expect(isValidEagleBaseUrl('ftp://127.0.0.1/')).toBe(false)
   })
 })

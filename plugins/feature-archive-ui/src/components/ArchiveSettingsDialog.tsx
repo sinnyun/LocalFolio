@@ -1,14 +1,7 @@
 import * as React from 'react'
 import type { ProjectsUiExtensionContext } from '@folio/base-contract'
+import { FolderCog, HardDrive, Trash2 } from 'lucide-react'
 import {
-  CheckCircle2,
-  Download,
-  FolderOpen,
-  HardDrive,
-  Trash2,
-} from 'lucide-react'
-import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -25,11 +18,7 @@ import {
 } from '@folio/base-ui-kit/client'
 import {
   clearArchiveCache,
-  downloadZpaqfranz,
   formatBytes,
-  pickLocalZpaqfranz,
-  refreshArchiveStatus,
-  revealZpaqfranzDir,
   setArchiveDialogOpen,
   updateArchiveSettings,
   useArchiveUiStore,
@@ -40,12 +29,22 @@ const CHUNK_PRESETS_GB = [2, 4, 8, 16] as const
 
 export interface ArchiveSettingsDialogProps {
   readonly ctx: ProjectsUiExtensionContext
+  /** 依赖检测插件提供的跳转；未安装时只显示文字提示。 */
+  readonly openDependencyCheck?: (() => void) | undefined
 }
 
-export function ArchiveSettingsDialog({ ctx }: ArchiveSettingsDialogProps): React.ReactElement {
-  const { status, dialogOpen, downloading, savingSettings } = useArchiveUiStore()
+/**
+ * 只保留归档策略与缓存。
+ *
+ * zpaqfranz 的安装、更新、导入与路径配置已经统一到「本地依赖检测」面板，
+ * 这里不再提供第二个下载入口，避免同一个引擎出现两套状态与两个安装副本。
+ */
+export function ArchiveSettingsDialog({
+  ctx,
+  openDependencyCheck,
+}: ArchiveSettingsDialogProps): React.ReactElement {
+  const { status, dialogOpen, savingSettings } = useArchiveUiStore()
 
-  const [mirrorPrefix, setMirrorPrefix] = React.useState('')
   const [disposal, setDisposal] = React.useState<ArchiveSourceDisposal>('recycle')
   const [cacheMbText, setCacheMbText] = React.useState('512')
   const [hideMetaDir, setHideMetaDir] = React.useState(true)
@@ -56,7 +55,6 @@ export function ArchiveSettingsDialog({ ctx }: ArchiveSettingsDialogProps): Reac
 
   React.useEffect(() => {
     if (!status?.settings) return
-    setMirrorPrefix(status.settings.mirrorPrefix)
     setDisposal(status.settings.defaultSourceDisposal)
     setCacheMbText(String(status.settings.extractCacheMaxMb))
     setHideMetaDir(status.settings.hideMetaDir)
@@ -65,34 +63,11 @@ export function ArchiveSettingsDialog({ ctx }: ArchiveSettingsDialogProps): Reac
     setUseSequentialExtract(status.settings.useSequentialExtract ?? true)
   }, [status?.settings])
 
-  const handleDownload = async (): Promise<void> => {
-    try {
-      const task = await downloadZpaqfranz(mirrorPrefix.trim(), ctx.onTaskEnqueued)
-      if (task) {
-        ctx.notify('已开始在后台下载安装 zpaqfranz…', true)
-      }
-    } catch (err) {
-      ctx.notify(err instanceof Error ? err.message : '下载 zpaqfranz 失败', false)
-    }
-  }
-
-  const handlePickLocal = async (): Promise<void> => {
-    try {
-      const res = await pickLocalZpaqfranz()
-      if (!res.cancelled) {
-        ctx.notify(`已导入 zpaqfranz (${res.status.version ?? 'installed'})`, true)
-      }
-    } catch (err) {
-      ctx.notify(err instanceof Error ? err.message : '导入本地 exe 失败', false)
-    }
-  }
-
   const handleSave = async (): Promise<void> => {
     const parsedMb = Math.min(16384, Math.max(64, Number(cacheMbText) || 512))
     const parsedChunkGb = Math.min(1024, Math.max(0.25, Number(chunkSizeGbText) || 8))
     try {
       await updateArchiveSettings({
-        mirrorPrefix: mirrorPrefix.trim(),
         defaultSourceDisposal: disposal,
         extractCacheMaxMb: parsedMb,
         hideMetaDir,
@@ -100,7 +75,7 @@ export function ArchiveSettingsDialog({ ctx }: ArchiveSettingsDialogProps): Reac
         compressionMethod,
         useSequentialExtract,
       })
-      ctx.notify('已保存归档引擎设置', true)
+      ctx.notify('已保存归档策略设置', true)
       setArchiveDialogOpen(false)
     } catch (err) {
       ctx.notify(err instanceof Error ? err.message : '保存设置失败', false)
@@ -120,103 +95,36 @@ export function ArchiveSettingsDialog({ ctx }: ArchiveSettingsDialogProps): Reac
     <Dialog open={dialogOpen} onOpenChange={setArchiveDialogOpen}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>ZPAQ 归档引擎与工具管理</DialogTitle>
+          <DialogTitle>ZPAQ 归档策略与缓存</DialogTitle>
           <DialogDescription>
-            优先托管 zpaqfranz-full.exe（支持固定大小分卷、虚拟盘挂载与跨卷去重）。查看缩略图无需解压；打开或导出归档内文件时自动按需单文件提取。
+            归档包的生成方式、源文件处置与临时提取缓存。引擎本身的安装、更新与路径配置已统一到「本地依赖检测」。
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-4 text-xs">
-          {/* Engine status & one-click installer */}
-          <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">引擎状态</span>
-              {status?.installed ? (
-                <Badge variant="secondary" className="gap-1 text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 size={12} />
-                  zpaqfranz {status.version ?? 'installed'}
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="text-amber-600 dark:text-amber-400">
-                  未安装
-                </Badge>
-              )}
+          <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 p-2.5">
+            <div className="flex min-w-0 flex-col">
+              <span className="font-medium">zpaqfranz 引擎</span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                {status?.installed
+                  ? `已安装 ${status.version ?? ''}（由依赖检测面板管理）`
+                  : '未安装：请在依赖检测面板中一键安装'}
+              </span>
             </div>
-
-            {status?.installed && status.supportsChunkBackup === false ? (
-              <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                当前版本低于 65.11，不支持 backup -chunk 固定大小分卷，请点击下方按钮更新到最新版。
-              </div>
-            ) : null}
-
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] text-muted-foreground">固定托管目录</span>
-              <div className="flex items-center gap-1.5">
-                <code className="flex-1 truncate rounded bg-background px-2 py-1 text-[11px] text-foreground">
-                  {status?.managedDir ?? '插件独立数据目录\\tools\\zpaqfranz'}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={() => void revealZpaqfranzDir()}
-                >
-                  <FolderOpen size={12} className="mr-1" />
-                  打开目录
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 text-xs"
-                disabled={downloading}
-                onClick={() => void handleDownload()}
-              >
-                <Download size={12} className="mr-1" />
-                {downloading
-                  ? '下载安装中…'
-                  : status?.installed
-                    ? '重新下载 / 更新 zpaqfranz'
-                    : '一键下载安装 zpaqfranz'}
-              </Button>
+            {openDependencyCheck ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
-                onClick={() => void handlePickLocal()}
+                className="h-7 shrink-0 text-xs"
+                onClick={openDependencyCheck}
               >
-                手动导入本地 exe
+                <FolderCog size={12} className="mr-1" />
+                打开依赖检测
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={() => void refreshArchiveStatus()}
-              >
-                刷新状态
-              </Button>
-            </div>
-
-            <div className="flex flex-col gap-1 pt-1">
-              <label className="text-[11px] text-muted-foreground">
-                GitHub 下载镜像 / 加速前缀（可选，直连受限时填写）
-              </label>
-              <Input
-                value={mirrorPrefix}
-                onChange={e => setMirrorPrefix(e.target.value)}
-                placeholder="例如：https://ghproxy.net/"
-                className="h-7 text-xs"
-              />
-            </div>
+            ) : null}
           </div>
 
-          {/* Archive policy & extract cache */}
           <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex flex-col">

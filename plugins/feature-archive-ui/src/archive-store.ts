@@ -1,5 +1,4 @@
 import * as React from 'react'
-import type { TaskSnapshot } from '@folio/base-contract'
 import { rpcCall } from '@folio/base-contract/rpc'
 import type { ArchiveSettings, ArchiveToolStatus } from './types.js'
 
@@ -7,7 +6,6 @@ export interface ArchiveUiStoreState {
   readonly status: ArchiveToolStatus | null
   readonly loading: boolean
   readonly dialogOpen: boolean
-  readonly downloading: boolean
   readonly savingSettings: boolean
   readonly error: string | null
 }
@@ -16,7 +14,6 @@ let state: ArchiveUiStoreState = {
   status: null,
   loading: false,
   dialogOpen: false,
-  downloading: false,
   savingSettings: false,
   error: null,
 }
@@ -54,42 +51,6 @@ export async function refreshArchiveStatus(): Promise<ArchiveToolStatus | null> 
 
 export function setArchiveDialogOpen(open: boolean): void {
   setState({ dialogOpen: open })
-}
-
-export async function downloadZpaqfranz(
-  mirrorPrefix?: string,
-  onTaskEnqueued?: (task: TaskSnapshot) => void,
-): Promise<TaskSnapshot | null> {
-  setState({ downloading: true, error: null })
-  try {
-    const res = await rpcCall<{ task: TaskSnapshot }>('archive.tool.download', {
-      ...(mirrorPrefix !== undefined ? { mirrorPrefix } : {}),
-    })
-    onTaskEnqueued?.(res.task)
-    return res.task
-  } catch (err) {
-    setState({
-      downloading: false,
-      error: err instanceof Error ? err.message : '启动下载失败',
-    })
-    throw err
-  }
-}
-
-export async function pickLocalZpaqfranz(): Promise<{
-  readonly cancelled: boolean
-  readonly status: ArchiveToolStatus
-}> {
-  const res = await rpcCall<{ cancelled: boolean; status: ArchiveToolStatus }>(
-    'archive.tool.pickLocal',
-    {},
-  )
-  setState({ status: res.status })
-  return res
-}
-
-export async function revealZpaqfranzDir(): Promise<void> {
-  await rpcCall('archive.tool.revealDir', {})
 }
 
 export async function updateArchiveSettings(
@@ -154,18 +115,6 @@ function ensureGlobalSyncListeners(): void {
       void refreshArchiveStatus()
     }
   })
-
-  window.addEventListener('folio:topic', (ev: Event) => {
-    const detail = (ev as CustomEvent<{ topic?: string; payload?: TaskSnapshot }>).detail
-    if (detail?.topic !== 'tasks:projects' || !detail.payload) return
-    const snap = detail.payload
-    if (snap.queue === 'archive-ops') {
-      if (snap.status === 'completed' || snap.status === 'failed' || snap.status === 'cancelled') {
-        setState({ downloading: false })
-        void refreshArchiveStatus()
-      }
-    }
-  })
 }
 
 export function useArchiveUiStore(): ArchiveUiStoreState {
@@ -193,7 +142,6 @@ export function resetArchiveStoreForTests(): void {
     status: null,
     loading: false,
     dialogOpen: false,
-    downloading: false,
     savingSettings: false,
     error: null,
   }

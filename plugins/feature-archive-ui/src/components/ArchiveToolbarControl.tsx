@@ -7,8 +7,10 @@ import { ArchiveSettingsDialog } from './ArchiveSettingsDialog.js'
 
 export function ArchiveToolbarControl({
   ctx,
+  openDependencyCheck,
 }: {
   readonly ctx: ProjectsUiExtensionContext
+  readonly openDependencyCheck?: (() => void) | undefined
 }): React.ReactElement {
   const { status } = useArchiveUiStore()
 
@@ -19,11 +21,11 @@ export function ArchiveToolbarControl({
         size="sm"
         variant="outline"
         className="h-7 gap-1.5 text-xs"
-        title="配置或一键下载 zpaqfranz 归档引擎"
+        title="归档策略与缓存（引擎安装与路径在「本地依赖检测」面板）"
         onClick={() => setArchiveDialogOpen(true)}
       >
         <Archive size={13} />
-        <span>归档引擎</span>
+        <span>归档策略</span>
         <span
           className={
             status?.installed
@@ -32,7 +34,7 @@ export function ArchiveToolbarControl({
           }
         />
       </Button>
-      <ArchiveSettingsDialog ctx={ctx} />
+      <ArchiveSettingsDialog ctx={ctx} openDependencyCheck={openDependencyCheck} />
     </>
   )
 }

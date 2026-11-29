@@ -382,7 +382,7 @@ describe('@folio/workspace-files-ui integration', () => {
     // 1. Native context menu contribution + fallback menu + DSH fileActions bridge
     fireEvent.contextMenu(heroItem, { clientX: 120, clientY: 96 })
     await waitFor(() => {
-      expect(document.querySelector('[data-lf-fallback-menuitem="files.open-lightbox"]')).not.toBeNull()
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.preview"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.rating"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.tags"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.copy-image"]')).not.toBeNull()

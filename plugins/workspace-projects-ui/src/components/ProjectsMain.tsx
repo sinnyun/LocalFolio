@@ -1,7 +1,6 @@
 import * as React from 'react'
 import {
   CollectionBrowser,
-  CollectionLightbox,
   type CollectionItemRenderLayout,
 } from '@folio/base-collection-ui/client'
 import type { FrameViewProps } from '@folio/base-contract'
@@ -189,7 +188,6 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     checkingProjectId,
     extensions,
     extensionContext,
-    lightbox,
     closeProject,
     setFileSearchQuery,
     setCategoryFilter,
@@ -203,10 +201,8 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     checkSelectedChanges,
     syncSelectedProject,
     revealPath,
-    openLightboxForFile,
+    previewFile,
     openFile,
-    setLightboxOpen,
-    setLightboxIndex,
     openFileContextMenu,
   } = useProjects()
   const { selectedFile, selectFile } = useProjectsSelection()
@@ -252,13 +248,10 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
 
   const handleCardDoubleClick = React.useCallback(
     (file: ProjectFileEntry): void => {
-      if (file.category === 'image') {
-        openLightboxForFile(file)
-      } else {
-        void openFile(file)
-      }
+      // 双击一律交给系统 Quick Look：图片看大图，文档/视频看内容，不再用内置查看器。
+      void previewFile(file)
     },
-    [openFile, openLightboxForFile],
+    [previewFile],
   )
 
   const selectedRelPath = selectedFile?.relPath ?? null
@@ -508,13 +501,6 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
         scrollDataAttr={{ 'data-lf-projects-scroll-container': '' }}
         metaHeight={64}
         resetKey={`${selectedProject.id}:${groupBy}:${viewMode}`}
-      />
-
-      {/* Image Lightbox */}
-      <CollectionLightbox
-        state={lightbox}
-        onOpenChange={setLightboxOpen}
-        onIndexChange={setLightboxIndex}
       />
     </div>
   )

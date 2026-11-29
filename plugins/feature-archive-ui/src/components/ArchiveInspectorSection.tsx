@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FilePlus2,
+  FolderCog,
   HardDrive,
   History,
   LifeBuoy,
@@ -30,7 +31,6 @@ import {
   FolioDialogTitle,
 } from '@folio/base-ui-kit/client'
 import {
-  downloadZpaqfranz,
   formatBytes,
   formatDateTime,
   mountProjectArchive,
@@ -42,10 +42,12 @@ import type { ArchiveLiveInspection } from '../types.js'
 
 export function ArchiveInspectorSection({
   ctx,
+  openDependencyCheck,
 }: {
   readonly ctx: ProjectsUiExtensionContext
+  readonly openDependencyCheck?: (() => void) | undefined
 }): React.ReactElement | null {
-  const { status, downloading } = useArchiveUiStore()
+  const { status } = useArchiveUiStore()
   const [busy, setBusy] = React.useState(false)
   const [confirmCleanOpen, setConfirmCleanOpen] = React.useState(false)
   const [inspection, setInspection] = React.useState<ArchiveLiveInspection | null>(null)
@@ -168,15 +170,6 @@ export function ArchiveInspectorSection({
     }
   }
 
-  const handleQuickDownload = async (): Promise<void> => {
-    try {
-      await downloadZpaqfranz(undefined, ctx.onTaskEnqueued)
-      ctx.notify('已开始在后台下载安装 zpaqfranz…', true)
-    } catch (err) {
-      ctx.notify(err instanceof Error ? err.message : '下载 zpaqfranz 失败', false)
-    }
-  }
-
   const handleExportArchive = async (): Promise<void> => {
     try {
       const res = await rpcCall<{
@@ -247,36 +240,30 @@ export function ArchiveInspectorSection({
           onClick={() => setArchiveDialogOpen(true)}
         >
           <Settings size={11} className="mr-1" />
-          设置
+          策略
         </Button>
       </div>
 
       {!status?.installed ? (
         <div className="flex flex-col gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px]">
           <p className="text-amber-700 dark:text-amber-300">
-            尚未安装 zpaqfranz 引擎，下载到固定目录后即可直接归档与按需打开包内文件。
+            尚未安装 zpaqfranz 引擎。它属于本地依赖，安装、更新与路径配置统一在「本地依赖检测」面板里完成。
           </p>
-          <div className="flex gap-1.5">
+          {openDependencyCheck ? (
             <Button
               type="button"
               size="sm"
-              className="h-7 flex-1 text-xs"
-              disabled={downloading}
-              onClick={() => void handleQuickDownload()}
-            >
-              <Download size={12} className="mr-1" />
-              {downloading ? '下载中…' : '一键下载 zpaqfranz'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
               className="h-7 text-xs"
-              onClick={() => setArchiveDialogOpen(true)}
+              onClick={openDependencyCheck}
             >
-              配置/导入
+              <FolderCog size={12} className="mr-1" />
+              打开依赖检测并安装
             </Button>
-          </div>
+          ) : (
+            <span className="text-muted-foreground">
+              请先安装「环境依赖检测」插件后再安装引擎。
+            </span>
+          )}
         </div>
       ) : isArchived ? (
         <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2.5 text-[11px]">

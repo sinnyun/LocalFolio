@@ -95,7 +95,10 @@ export function ArchiveBatchControl({
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {error ?? (status ? '请在归档设置中安装或更新 zpaqfranz。' : '正在读取归档引擎状态…')}
+              {error ??
+                (status
+                  ? '请在「本地依赖检测」面板中安装或更新 zpaqfranz。'
+                  : '正在读取归档引擎状态…')}
             </p>
           )}
           <DialogFooter>

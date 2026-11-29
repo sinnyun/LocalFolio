@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Search backend",
+    "description": "Exposes Everything-backed search as search.* RPC actions: prefers the HTTP Server channel (millisecond latency, total count) and falls back to es.exe.",
+    "detail": "docs/DETAIL.md"
+  }
+}

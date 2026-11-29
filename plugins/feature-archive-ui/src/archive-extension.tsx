@@ -120,13 +120,26 @@ async function enqueueProjectArchiveTask(
   }
 }
 
-export function createArchiveProjectsExtension(): ProjectsUiExtension {
+export interface ArchiveProjectsExtensionOptions {
+  /** 打开「本地依赖检测」面板；由 client 注入，未安装该插件时调用方会拿到 false。 */
+  readonly openDependencyCheck?: () => boolean
+}
+
+export function createArchiveProjectsExtension(
+  options: ArchiveProjectsExtensionOptions = {},
+): ProjectsUiExtension {
+  const openDependencyCheck = options.openDependencyCheck
   return {
     id: 'feature-archive',
     order: 10,
 
     renderToolbarActions(ctx) {
-      return <ArchiveToolbarControl ctx={ctx} />
+      return (
+        <ArchiveToolbarControl
+          ctx={ctx}
+          openDependencyCheck={openDependencyCheck ? () => void openDependencyCheck() : undefined}
+        />
+      )
     },
 
     renderBatchActions(ctx, selectedProjects) {
@@ -179,7 +192,12 @@ export function createArchiveProjectsExtension(): ProjectsUiExtension {
     },
 
     renderInspectorSection(ctx) {
-      return <ArchiveInspectorSection ctx={ctx} />
+      return (
+        <ArchiveInspectorSection
+          ctx={ctx}
+          openDependencyCheck={openDependencyCheck ? () => void openDependencyCheck() : undefined}
+        />
+      )
     },
 
     renderFileActions(ctx, file) {

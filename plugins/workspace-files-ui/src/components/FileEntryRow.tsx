@@ -182,7 +182,7 @@ export interface FileEntryInteractionsOptions {
   readonly paneId: PaneId
   readonly interactions: FilesActionsValue['interactions']
   readonly navigatePane: FilesActionsValue['navigatePane']
-  readonly openLightboxForEntry: FilesActionsValue['openLightboxForEntry']
+  readonly previewEntry: FilesActionsValue['previewEntry']
   readonly selectEntry: FilesActionsValue['selectEntry']
   readonly goBack: FilesActionsValue['goBack']
   readonly goForward: FilesActionsValue['goForward']
@@ -211,7 +211,7 @@ export function useFileEntryInteractions({
   paneId,
   interactions,
   navigatePane,
-  openLightboxForEntry,
+  previewEntry,
   selectEntry,
   goBack,
   goForward,
@@ -223,11 +223,12 @@ export function useFileEntryInteractions({
     (entry: FileEntry): void => {
       if (entry.isDir) {
         void navigatePane(paneId, entry.path)
-      } else if (entry.category === 'image') {
-        openLightboxForEntry(paneId, entry)
+      } else {
+        // 所有文件都交给系统 Quick Look 预览，不再区分图片与文档。
+        void previewEntry(entry)
       }
     },
-    [navigatePane, openLightboxForEntry, paneId],
+    [navigatePane, previewEntry, paneId],
   )
 
   const handleEntrySelect = React.useCallback(

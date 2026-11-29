@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Dependency Check",
+    "description": "One floating panel showing which local tools are installed, whether their versions meet requirements, and offering one-click managed downloads with path write-back.",
+    "detail": "docs/DETAIL.md"
+  }
+}

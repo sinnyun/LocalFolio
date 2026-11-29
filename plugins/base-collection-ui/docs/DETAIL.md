@@ -1,6 +1,8 @@
 # @folio/base-collection-ui · 集合浏览与交互原语
 
-各工作区（文件浏览器、项目库、画板等）共用的客户端基础能力插件。通过 `dsh.client.external` 导出无业务耦合的虚拟滚动、分组网格、筛选排序、图片灯箱与本地目录选择弹窗组件，自身不注册独立工作区或后台路由。
+各工作区（文件浏览器、项目库、画板等）共用的客户端基础能力插件。通过 `dsh.client.external` 导出无业务耦合的虚拟滚动、分组网格、筛选排序与本地目录选择弹窗组件，自身不注册独立工作区或后台路由。
+
+> 图片与文件的「看大图」已统一交给系统 Quick Look（`ctx.folioNative.previewPath()`），这里不再提供内置灯箱。
 
 ## 导出能力一览
 
@@ -14,7 +16,6 @@
 | `CollectionBrowser.tsx` | `<CollectionBrowser />` | 工具栏 + 四视图主体 + 吸顶/可折叠分组头 + 虚拟滚动 + 加载/空态插槽；卡片内容由 `renderItem` 决定 |
 | `filter-sort.ts` | `compareNaturalName`、`filterItems`、`sortByNaturalName`、`filterAndSortItems`、`filterAndSortGroups` | 自然文件名排序；关键词过滤支持完整查询表达式（见下节） |
 | `GroupedVirtualGrid.tsx` | `<GroupedVirtualGrid />` | 吸顶分组头、可折叠分组标题栏（支持自定义标题与右侧操作按钮）、虚拟化网格行、加载骨架屏与空状态插槽 |
-| `CollectionLightbox.tsx` | `useLightboxState`、`<CollectionLightbox />`、`LightboxState` | 统一受控灯箱状态机与中文本地化 `<Lightbox>` 包装 |
 | `LocalFilePickerDialog.tsx` | `<LocalFilePickerDialog />` | 通用本地文件/目录选择弹窗（`single-file` / `multi-file` / `folder`），通过回调注入根目录、目录列举与缩略图地址 |
 
 ## 统一中间文件视图

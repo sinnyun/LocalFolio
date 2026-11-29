@@ -47,6 +47,7 @@ $ExpectedClientPlugins = @(
   '@folio/base-metadata-ui',
   '@folio/base-shell-ui',
   '@folio/base-settings-ui',
+  '@folio/base-env-check-ui',
   '@folio/test-overview-ui',
   '@folio/test-gallery-ui',
   '@folio/test-sidebar-ui',
@@ -62,7 +63,8 @@ $ExpectedClientPlugins = @(
   '@folio/workspace-projects-ui',
   '@folio/workspace-monitor-ui',
   '@folio/feature-archive-ui',
-  '@folio/feature-thumbs-eagle-ui'
+  '@folio/feature-thumbs-eagle-ui',
+  '@folio/feature-search-ui'
 )
 
 function Invoke-Dsh {

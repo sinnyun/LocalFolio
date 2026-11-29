@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { FolioUiHost } from '@folio/base-ui-kit/client'
 import {
   CollectionBrowser,
-  CollectionLightbox,
   GroupedVirtualGrid,
   LocalFilePickerDialog,
   apply,
@@ -22,7 +21,6 @@ import {
   normalizeAspectRatio,
   readCachedAspectRatio,
   sortByNaturalName,
-  useLightboxState,
   useVirtualList,
   writeCachedAspectRatio,
   type CollectionGroupBy,
@@ -510,69 +508,6 @@ describe('@folio/base-collection-ui', () => {
 
       fireEvent.click(container.querySelector('[data-lf-collection-group-toggle="alpha"]')!)
       expect(screen.queryByText('alpha-59.jpg')).toBeNull()
-    })
-  })
-
-  describe('CollectionLightbox & useLightboxState', () => {
-    it('opens lightbox for target item, navigates next/prev, and closes', async () => {
-      const photos = [
-        { path: '/a.jpg', name: 'first.jpg' },
-        { path: '/b.jpg', name: 'second.jpg' },
-      ]
-
-      function LightboxHarness() {
-        const {
-          lightbox,
-          openLightboxForItem,
-          setLightboxOpen,
-          setLightboxIndex,
-          closeLightbox,
-        } = useLightboxState()
-
-        return (
-          <>
-            <FolioUiHost />
-            <button
-              type="button"
-              onClick={() =>
-                openLightboxForItem(
-                  photos,
-                  photos[1]!,
-                  item => ({ src: item.path, alt: item.name, caption: item.name }),
-                  (a, b) => a.path === b.path,
-                )
-              }
-            >
-              打开第二张
-            </button>
-            <button type="button" onClick={closeLightbox}>
-              外部关闭
-            </button>
-            <CollectionLightbox
-              state={lightbox}
-              onOpenChange={setLightboxOpen}
-              onIndexChange={setLightboxIndex}
-            />
-          </>
-        )
-      }
-
-      render(<LightboxHarness />)
-      fireEvent.click(screen.getByRole('button', { name: '打开第二张' }))
-
-      await waitFor(() => {
-        expect(screen.getAllByText('second.jpg').length).toBeGreaterThanOrEqual(1)
-      })
-
-      fireEvent.click(screen.getByRole('button', { name: '上一张' }))
-      await waitFor(() => {
-        expect(screen.getAllByText('first.jpg').length).toBeGreaterThanOrEqual(1)
-      })
-
-      fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-      await waitFor(() => {
-        expect(screen.queryByText('first.jpg')).toBeNull()
-      })
     })
   })
 

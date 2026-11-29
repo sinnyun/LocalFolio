@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ZPAQ archive host",
-    "description": "Standalone archive feature backend providing managed zpaqfranz installation, deduplicated packing & verification, transparent single-file extraction, and file/archive export.",
+    "description": "Provides zpaqfranz deduplicated packing, verification, on-demand single-file extraction and export; engine installation and path configuration are owned by the dependency check plugin.",
     "detail": "docs/DETAIL.md"
   }
 }

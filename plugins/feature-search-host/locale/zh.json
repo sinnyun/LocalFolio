@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "全盘搜索后端",
+    "description": "把 Everything 的索引能力包装成 search.* 动作：优先走 HTTP Server（毫秒级、带总数），回退到 es.exe；两个通道都可配。",
+    "detail": "docs/DETAIL.md"
+  }
+}

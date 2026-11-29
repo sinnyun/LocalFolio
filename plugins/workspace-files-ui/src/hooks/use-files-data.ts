@@ -21,6 +21,8 @@ export interface FilesData {
   pinFolder: (dirPath: string) => Promise<void>
   unpinFolder: (dirPath: string) => Promise<void>
   revealInExplorer: (targetPath: string) => Promise<void>
+  /** 用系统 Quick Look 预览文件（图片、 PDF、视频等统一走这一条）。 */
+  previewEntry: (entry: FileEntry) => Promise<void>
   isFavoritePath: (dirPath: string) => boolean
   addFavorite: (dirPath: string, name?: string, groupId?: string) => Promise<void>
   updateFavorite: (input: {
@@ -148,6 +150,18 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
     } catch (err) {
       toast({
         title: '无法打开系统资源管理器',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'danger',
+      })
+    }
+  }, [])
+
+  const previewEntry = React.useCallback(async (entry: FileEntry) => {
+    try {
+      await rpcCall('files.preview', { path: entry.path })
+    } catch (err) {
+      toast({
+        title: '无法用 Quick Look 预览',
         description: err instanceof Error ? err.message : String(err),
         tone: 'danger',
       })
@@ -517,6 +531,7 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
       pinFolder,
       unpinFolder,
       revealInExplorer,
+      previewEntry,
       isFavoritePath,
       addFavorite,
       updateFavorite,
@@ -538,6 +553,7 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
       pinFolder,
       unpinFolder,
       revealInExplorer,
+      previewEntry,
       isFavoritePath,
       addFavorite,
       updateFavorite,

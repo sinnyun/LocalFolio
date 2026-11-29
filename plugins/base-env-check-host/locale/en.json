@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Dependency Check (Host)",
+    "description": "Aggregates dependency status from the archive, search, thumbnails, materials and native plugins, reports installed versions against minimum requirements, and provides one-click managed downloads with path write-back.",
+    "detail": "docs/DETAIL.md"
+  }
+}

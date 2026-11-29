@@ -50,7 +50,6 @@ export function useFilesSync(
     loadTagView,
     loadTreeChildren,
     navigatePane,
-    openLightboxForEntry,
     openInOtherPane,
   } = navigation
   const {
@@ -61,6 +60,7 @@ export function useFilesSync(
     removeFavorite,
     setFileMeta,
     revealInExplorer,
+    previewEntry,
   } = data
 
   React.useEffect(() => {
@@ -272,11 +272,11 @@ export function useFilesSync(
             label: '进入文件夹',
             run: () => navigatePane(paneId, entry.path),
           })
-        } else if (entry.category === 'image') {
+        } else {
           actions.push({
-            id: 'files.open-lightbox',
-            label: '查看大图',
-            run: () => openLightboxForEntry(paneId, entry),
+            id: 'files.preview',
+            label: '用 Quick Look 预览',
+            run: () => void previewEntry(entry),
           })
         }
 
@@ -412,7 +412,7 @@ export function useFilesSync(
   }, [
     interactions,
     navigatePane,
-    openLightboxForEntry,
+    previewEntry,
     openInOtherPane,
     addFavorite,
     removeFavorite,

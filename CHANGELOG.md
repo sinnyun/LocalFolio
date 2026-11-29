@@ -6,6 +6,35 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## Unreleased
+
+新增一个跨工作区的「本地依赖检测」悬浮面板：本机装没装工作台依赖的外部软件、版本够不够、缺的怎么补，一屏看清。
+
+- **检测后端**（`@folio/base-env-check-host`，`ctx.folioEnvCheck`）：内置 zpaqfranz、Everything、Everything es.exe、FFmpeg、ImageMagick、Eagle、VectorCraft、QuickLook 八项。优先向拥有该软件的插件要状态（`archive.tool.status` / `search.status` / `thumbs.tools.status` / `materials.status`）+ `ctx.folioEagle.ping()`，动作缺席或失败才退回自己的路径探测；聚合结果与路径结果合并，而不是互相覆盖。Eagle、QuickLook 这类 GUI 程序只判文件存在，绝不为了拿版本把它们启动起来。
+- **一键安装**（`envcheck.install`）：托管项下载后落位到 `plugins/base-env-check-host/data/tools/<id>/`，校验 PE 头，再把路径写回依赖插件配置（`search.settings.update` / `thumbs.tools.config`），让功能立即生效；写回失败只在结果里说明，不静默。zpaqfranz 优先委托归档插件的 `archive.tool.download`，避免同一引擎出现两个副本。只能引导的项（Everything / Eagle / VectorCraft / QuickLook）返回官方下载页说明。
+- **下载韧性**：GitHub API 匿名配额用尽（403）时，退到 `releases/latest` 的 302 Location 取 tag 再拼 `releases/download/<tag>/<asset>`，不再因为一次限流就让安装整体失效；`fetch failed` 之类原始错误改写成带镜像建议的中文提示。ImageMagick 官方只发 `.7z`，解压统一交给系统 bsdtar（`tar.exe -xf`）——同一台机器上 zip 与 7z 走一条路径，也绕开 PS 7 Archive 模块在部分 .NET 版本上 `ExtractToDirectory` 重载缺失导致的静默解压失败。暂存目录放在落位目录**外部**，避免「先删旧版本」把刚解压好的内容一起删掉。
+- **面板**（`@folio/base-env-check-ui`）：通用悬浮面板 + 标题栏按钮，汇总可用/缺失/过低的项，支持按名称、路径或受影响功能过滤，按分类筛选与「只看待处理」；每项显示版本对最低要求的结论、来源路径（点击定位）、探测说明与受影响的功能标签。`envcheck` scope 的安装任务在底部显示进度与取消，失败时展示最近 10 分钟内的错误原因。自定义检测项支持名称 / 命令或绝对路径 / 版本参数 / 最低版本 / 官网，版本参数留空即只判存在性。
+- **统一到一处管理**：zpaqfranz 的下载不再委托归档插件——`feature-archive-host` 删掉 `archive.tool.download` / `pickLocal` / `revealDir` 与 `downloadManagedBinary` / `importLocalBinary`，只保留 `archive.tool.status`、`archive.settings.update` 与缓存维护；引擎由依赖面板自己下载并写回 `customBinaryPath`。各项具体配置也收进面板：`EnvItemConfig` 描述字段，`envcheck.configure` 转发给拥有它的插件（`archive.settings.update` / `search.settings.update` / `thumbs.tools.config` / `materials.settings.update` / `eagle.settings.update`），空串表示回到自动探测。Eagle 因此新增 `eagle.settings.get|update`（`baseUrl` 可配置，空串回落到 `http://127.0.0.1:41595`），`ctx.folioEagle` 在调用方未显式传地址时读取该设置。
+- **工作区退化为消费方**：项目库的「归档引擎」按钮改为「归档策略」（只剩分卷 / 压缩 / 源处置 / 缓存），弹窗顶部与 Inspector 未安装横幅都换成「打开依赖检测」跳转；物料设置的 CLI / GUI 路径输入与状态徽章移除，只留控制端口与两个同步开关，底栏「未检测到 VectorCraft CLI」直接可点开依赖面板。跨插件打开面板统一走契约里的 `openDependencyCheckPanel(ctx.folioShell)` 与 `ENV_CHECK_PANEL_ID`，面板未安装时返回 false、调用方显示提示而不是静默失败。
+- **真机验收**：8 项检测在开发实例中全部命中真实安装（zpaqfranz 65.24z、es.exe 1.1.1.40、FFmpeg、ImageMagick、Eagle、VectorCraft 0.24.1、QuickLook）；ImageMagick 一键安装下载 12.2 MB 落位，`thumbs.tools.config.magickPath` 写回；zpaqfranz 经依赖面板重新安装 15.1 MB 落位到面板托管目录，`archive.settings.update.customBinaryPath` 写回后 `archive.tool.status` 转为 `source: custom`；VectorCraft 的 `cliPath` 从面板配置对话框写入 `materials.settings.update`，清空后回到自动探测；项目库「归档策略」弹窗与物料设置弹窗均只剩各自策略/同步项，跳转按钮可打开依赖面板。
+- **测试**：`base-env-check-host` 22 个用例（版本比较、镜像拼接、Release 解析、API 限流回退、单文件/zip 落位、状态聚合、配置转发、自定义项、安装入口），`base-env-check-ui` 5 个用例（注册、渲染、安装调用、配置转发、过滤）。
+
+---
+
+## 0.3.0-alpha.14
+
+工作台不再自带图片/文件查看器，「看大图」统一交给本机安装的 Quick Look。
+
+- **原生预览能力**（`@folio/base-native-host`）：`ctx.folioNative.previewPath(targetPath)` 走 QL-Win 的命名管道 `\\.\pipe\QuickLook.App.Pipe.<SID>`，发送 `QuickLook.App.PipeMessages.Invoke|<path>|`。用 `Invoke` 而非 `Toggle` 是有意的：`TogglePreview` 在「同一文件已预览」时会关掉窗口，`InvokePreview` 对同一路径直接返回，才是「点击查看」需要的幂等语义。实例没运行就依次在 `%LOCALAPPDATA%\Programs\QuickLook`、Program Files、WinGet Links、`PATH` 里找 `QuickLook.exe` 拉起，等管道就绪后补发；找不到返回 `reason: 'not-installed'`。macOS 走 `qlmanage -p`。实时管道监听与消息递交可在单测里替换 `QuickLookTransport`。
+- **动作层**：新增 `files.preview` 与 `projects.file.preview`。项目侧把「压缩包内条目先由扩展解析器解出实际路径」的逻辑从 `projects.file.open` 抽成共用的 `resolveFileForSystem()`，预览与打开因此走同一条解析链路，不会出现预览拿不到归档内文件的情况。
+- **界面替换（不回退）**：
+  - 文件浏览器：图片双击、右键「查看大图」、检查器的放大按钮三处全部改为 `files.preview`；右键菜单项改为「用 Quick Look 预览」并覆盖所有非目录条目（原先只有图片有菜单项）；非图片双击原本无动作，现在也预览。
+  - 项目库：双击一律预览，右键菜单新增「用 Quick Look 预览」，保留「用默认程序打开」给编辑场景。
+  - 删除 `@folio/base-collection-ui` 的 `useLightboxState` / `<CollectionLightbox />`、两个工作区的灯箱状态与渲染入口。`@folio/base-ui-kit` 的 `Lightbox` 原语保留（测试画廊仍在用）。
+  - 选择不回退是明确的：Quick Look 缺失时 Host 返回 `not-installed`，界面 toast 提示安装，不会悄悄换回旧查看器。
+
+---
+
 ## 0.3.0-alpha.13
 
 本轮把四件跨插件的通用能力收进 `@folio/base-contract` 并让消费方改成只消费，同时补上两条数据安全纪律。

@@ -1,5 +1,4 @@
 import * as React from 'react'
-import type { LightboxState } from '@folio/base-collection-ui/client'
 import type {
   FolioInteractionsService,
   FolioProjectsUiService,
@@ -98,7 +97,6 @@ export interface ProjectsContextValue {
   readonly selectedProjectIds: ReadonlySet<string>
   readonly extensions: readonly ProjectsUiExtension[]
   readonly extensionContext: ProjectsUiExtensionContext
-  readonly lightbox: LightboxState
   setActiveLibraryId(libraryId: string): void
   showAllProjects(): void
   selectLibrary(libraryId: string): void
@@ -135,9 +133,8 @@ export interface ProjectsContextValue {
   }): Promise<void>
   openFile(file: ProjectFileEntry): Promise<void>
   revealPath(relPath?: string): Promise<void>
-  openLightboxForFile(file: ProjectFileEntry): void
-  setLightboxOpen(open: boolean): void
-  setLightboxIndex(index: number): void
+  /** 用系统 Quick Look 预览项目文件。 */
+  previewFile(file: ProjectFileEntry): Promise<void>
   setAiApplyCover(apply: boolean): void
   previewSelectedAiSample(): Promise<ProjectAiSamplePreview | null>
   extractSelectedWithAi(applyCover?: boolean): Promise<void>
@@ -409,9 +406,6 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
     setAiApplyCover,
     batchMode,
     selectedProjectIds,
-    lightbox,
-    setLightboxOpen,
-    setLightboxIndex,
     pickAndAddLibrary,
     addLibraryByPath,
     rescanLibrary,
@@ -422,7 +416,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
     clearSelectedAiContent,
     openFile,
     revealPath,
-    openLightboxForFile,
+    previewFile,
     previewSelectedAiSample,
     extractSelectedWithAi,
     extractBatchWithAi,
@@ -484,7 +478,6 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       selectedProjectIds,
       extensions,
       extensionContext,
-      lightbox,
       setActiveLibraryId,
       showAllProjects,
       selectLibrary,
@@ -516,9 +509,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       updateProjectMeta,
       openFile,
       revealPath,
-      openLightboxForFile,
-      setLightboxOpen,
-      setLightboxIndex,
+      previewFile,
       setAiApplyCover,
       previewSelectedAiSample,
       extractSelectedWithAi,
@@ -579,7 +570,6 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       selectedProjectIds,
       extensions,
       extensionContext,
-      lightbox,
       showAllProjects,
       selectLibrary,
       openProject,
@@ -593,9 +583,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       updateProjectMeta,
       openFile,
       revealPath,
-      openLightboxForFile,
-      setLightboxOpen,
-      setLightboxIndex,
+      previewFile,
       previewSelectedAiSample,
       extractSelectedWithAi,
       clearSelectedAiContent,

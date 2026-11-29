@@ -178,6 +178,35 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
 
     runtime.registerAction(
       defineAction({
+        id: 'files.preview',
+        title: '用系统 Quick Look 预览文件',
+        tier: 'read',
+        input: z.object({
+          path: z.string().min(1),
+        }),
+        run: async input => {
+          if (!native?.previewPath) {
+            throw new FolioError('native_unavailable', '基础桌面原生服务未就绪', 503)
+          }
+          const result = await native.previewPath(input.path)
+          if (!result.supported) {
+            throw new FolioError(
+              'quicklook_unavailable',
+              result.reason === 'not-installed'
+                ? '未检测到 Quick Look，请先安装 QuickLook（QL-Win）再试'
+                : result.reason === 'not-found'
+                  ? '目标文件不存在，无法预览'
+                  : '当前系统不支持 Quick Look 预览',
+              503,
+            )
+          }
+          return result
+        },
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
         id: 'files.prefs.pin',
         title: '固定快捷文件夹',
         tier: 'modify',

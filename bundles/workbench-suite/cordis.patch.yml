@@ -34,6 +34,10 @@
       name: '@folio/base-frame-ui'
     - id: base-settings-ui
       name: '@folio/base-settings-ui'
+    - id: base-env-check-host
+      name: '@folio/base-env-check-host'
+    - id: base-env-check-ui
+      name: '@folio/base-env-check-ui'
     - id: bridge-frame-test-ui
       name: '@folio/bridge-frame-test-ui'
     - id: workspace-files-host
@@ -66,3 +70,7 @@
       name: '@folio/feature-thumbs-eagle-host'
     - id: feature-thumbs-eagle-ui
       name: '@folio/feature-thumbs-eagle-ui'
+    - id: feature-search-host
+      name: '@folio/feature-search-host'
+    - id: feature-search-ui
+      name: '@folio/feature-search-ui'

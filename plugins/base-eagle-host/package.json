@@ -3,7 +3,7 @@
   "version": "0.3.0-alpha.0",
   "private": true,
   "type": "module",
-  "description": "DSH base host plugin providing unified local Eagle Web API client and eagle:// deep-link launcher (ctx.folioEagle).",
+  "description": "DSH base host plugin providing unified local Eagle Web API client (configurable base URL) and eagle:// deep-link launcher (ctx.folioEagle).",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
@@ -21,7 +21,8 @@
     "@deepseek-ai/cordis": "^4.0.0"
   },
   "devDependencies": {
-    "@folio/base-contract": "workspace:*"
+    "@folio/base-contract": "workspace:*",
+    "zod": "^4.6.7"
   },
   "engines": {
     "dsh": "^0.2.2-rc.5"

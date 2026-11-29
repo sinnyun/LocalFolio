@@ -84,7 +84,13 @@ function launchDetached(
   })
 }
 
-async function assertExistingPath(rawPath: string): Promise<{ normalized: string; stats: fs.Stats }> {
+/**
+ * 校验并规范化一个必须存在的本地路径。系统能力层的统一入口：
+ * 所有 Host 动作在碰系统组件之前都要过这道闸（见 ADR-0006）。
+ */
+export async function resolveExistingPath(
+  rawPath: string,
+): Promise<{ normalized: string; stats: fs.Stats }> {
   const normalized = normalizeLocalPath(rawPath)
   if (!normalized) {
     throw new FolioError('invalid_path', '目标路径不能为空', 400)
@@ -96,6 +102,8 @@ async function assertExistingPath(rawPath: string): Promise<{ normalized: string
     throw new FolioError('not_found', `路径不存在: ${normalized}`, 404)
   }
 }
+
+const assertExistingPath = resolveExistingPath
 
 export async function pickNativeFolder(
   options: NativePickFolderOptions = {},

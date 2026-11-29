@@ -27,6 +27,49 @@ export interface LibraryActionDeps extends ScanDeps, ScanHelpers {
   readonly getSortedResolvers: () => ProjectFileResolver[]
 }
 
+/**
+ * 把项目内的相对路径解析成一个可交给系统处理的实际文件路径。
+ * 压缩包内的条目必须先由扩展解析器解出来，`open` 与 Quick Look 预览共用这一条链路。
+ */
+async function resolveFileForSystem(
+  deps: Pick<LibraryActionDeps, 'resolveProjectById' | 'metaStore' | 'getSortedResolvers'>,
+  input: { projectId: string; relPath: string },
+): Promise<{ localPath: string; extractedFromArchive: boolean }> {
+  const summary = await deps.resolveProjectById(input.projectId)
+  if (!summary) {
+    throw new FolioError('project_not_found', `项目不存在: ${input.projectId}`, 404)
+  }
+  const absPath = normalizeProjectPath(path.join(summary.path, input.relPath))
+  if (!isPathInside(summary.path, absPath)) {
+    throw new FolioError('forbidden_path', '拒绝越权路径访问', 403)
+  }
+  const liveStat = await fsp.stat(absPath).catch(() => null)
+  if (liveStat?.isFile()) {
+    return { localPath: absPath, extractedFromArchive: false }
+  }
+
+  const manifest = await deps.metaStore.readManifest(summary.path, summary.id)
+  const entry = manifest?.groups.flatMap(g => g.files).find(f => f.relPath === input.relPath)
+  const ctx: ProjectFileResolveContext = {
+    project: toHostRecord(summary),
+    relPath: input.relPath,
+    thumbKey: entry?.thumbKey,
+    archive: manifest?.archive ?? null,
+  }
+  for (const resolver of deps.getSortedResolvers()) {
+    if (!resolver.resolveForOpen) continue
+    const resolved = await resolver.resolveForOpen(ctx)
+    if (resolved?.localPath) {
+      return {
+        localPath: resolved.localPath,
+        extractedFromArchive: Boolean(resolved.extractedFromArchive),
+      }
+    }
+  }
+
+  throw new FolioError('not_found', `文件不存在: ${input.relPath}`, 404)
+}
+
 /** `projects.libraries.*`、`projects.project.get`、`projects.detail.*`、`projects.sync` 共 9 个动作。 */
 export function registerLibraryActions(deps: LibraryActionDeps): (() => void)[] {
   const {
@@ -346,41 +389,38 @@ export function registerProjectFileActions(deps: LibraryActionDeps): (() => void
           relPath: z.string().min(1),
         }),
         run: async input => {
-          const summary = await resolveProjectById(input.projectId)
-          if (!summary) {
-            throw new FolioError('project_not_found', `项目不存在: ${input.projectId}`, 404)
-          }
-          const absPath = normalizeProjectPath(path.join(summary.path, input.relPath))
-          if (!isPathInside(summary.path, absPath)) {
-            throw new FolioError('forbidden_path', '拒绝越权路径访问', 403)
-          }
-          const liveStat = await fsp.stat(absPath).catch(() => null)
-          if (liveStat?.isFile()) {
-            const res = await native.openPath(absPath)
-            return { ...res, extractedFromArchive: false }
-          }
+          const resolved = await resolveFileForSystem(deps, input)
+          const res = await native.openPath(resolved.localPath)
+          return { ...res, extractedFromArchive: resolved.extractedFromArchive }
+        },
+      }),
+    ),
 
-          const manifest = await metaStore.readManifest(summary.path, summary.id)
-          const entry = manifest?.groups.flatMap(g => g.files).find(f => f.relPath === input.relPath)
-          const ctx: ProjectFileResolveContext = {
-            project: toHostRecord(summary),
-            relPath: input.relPath,
-            thumbKey: entry?.thumbKey,
-            archive: manifest?.archive ?? null,
+    runtime.registerAction(
+      defineAction({
+        id: 'projects.file.preview',
+        title: '用系统 Quick Look 预览项目文件',
+        tier: 'read',
+        input: z.object({
+          projectId: z.string().min(1),
+          relPath: z.string().min(1),
+        }),
+        run: async input => {
+          if (!native.previewPath) {
+            throw new FolioError('native_unavailable', '基础桌面原生服务未就绪', 503)
           }
-          for (const resolver of getSortedResolvers()) {
-            if (!resolver.resolveForOpen) continue
-            const resolved = await resolver.resolveForOpen(ctx)
-            if (resolved?.localPath) {
-              const openRes = await native.openPath(resolved.localPath)
-              return {
-                ...openRes,
-                extractedFromArchive: Boolean(resolved.extractedFromArchive),
-              }
-            }
+          const resolved = await resolveFileForSystem(deps, input)
+          const res = await native.previewPath(resolved.localPath)
+          if (!res.supported) {
+            throw new FolioError(
+              'quicklook_unavailable',
+              res.reason === 'not-installed'
+                ? '未检测到 Quick Look，请先安装 QuickLook（QL-Win）再试'
+                : '当前系统不支持 Quick Look 预览',
+              503,
+            )
           }
-
-          throw new FolioError('not_found', `文件不存在: ${input.relPath}`, 404)
+          return { ...res, extractedFromArchive: resolved.extractedFromArchive }
         },
       }),
     ),

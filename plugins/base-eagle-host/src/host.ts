@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { FolioEagleService } from '@folio/base-contract'
+import { FolioError, defineAction, type FolioEagleService, type FolioStorageService } from '@folio/base-contract'
+import { z } from 'zod'
 import {
   createEagleClient,
   DEFAULT_EAGLE_API_BASE,
@@ -18,11 +19,20 @@ import {
   type CleanLaunchEnvResult,
   type OpenDeepLinkOptions,
 } from './deeplink.js'
+import {
+  EAGLE_SETTINGS_DEFAULTS,
+  EagleSettingsSchema,
+  eagleEffectiveBaseUrl,
+  isValidEagleBaseUrl,
+  type EagleSettings,
+} from './settings.js'
 
 export interface CreateFolioEagleServiceOptions {
   readonly defaultBaseUrl?: string
   readonly defaultTimeoutMs?: number
   readonly fetchImpl?: FetchLike
+  /** 每次未显式给出 baseUrl 时向宿主设置要一次；返回 undefined 表示用内置默认值。 */
+  readonly resolveBaseUrl?: () => Promise<string | undefined>
   readonly openDeepLinkImpl?: (
     deepLink: string,
   ) => Promise<{ readonly strippedElectronRunAsNode?: boolean } | void>
@@ -37,21 +47,33 @@ export function createFolioEagleService(
     fetchImpl: options.fetchImpl,
   })
 
+  const resolve = async (explicit?: string): Promise<string | undefined> => {
+    const trimmed = explicit?.trim()
+    if (trimmed) return trimmed
+    return options.resolveBaseUrl ? await options.resolveBaseUrl() : undefined
+  }
+
   return {
-    requestJson: (apiPath, reqOptions) => client.requestJson(apiPath, reqOptions),
-    ping: (baseUrl, timeoutMs, signal) => client.ping(baseUrl, timeoutMs, signal),
-    getLibraryInfo: (baseUrl, callOptions) => client.getLibraryInfo(baseUrl, callOptions),
-    switchLibrary: (libraryPath, baseUrl, callOptions) =>
-      client.switchLibrary(libraryPath, baseUrl, callOptions),
-    getItem: (itemId, baseUrl, callOptions) => client.getItem(itemId, baseUrl, callOptions),
-    getFolder: (folderId, baseUrl, callOptions) => client.getFolder(folderId, baseUrl, callOptions),
-    getItemThumbnailPath: (itemId, baseUrl, callOptions) =>
-      client.getItemThumbnailPath(itemId, baseUrl, callOptions),
-    addItemFromPath: (input, baseUrl, callOptions) =>
-      client.addItemFromPath(input, baseUrl, callOptions),
-    listItems: (query, baseUrl, callOptions) => client.listItems(query, baseUrl, callOptions),
-    moveItemsToTrash: (itemIds, baseUrl, callOptions) =>
-      client.moveItemsToTrash(itemIds, baseUrl, callOptions),
+    requestJson: async (apiPath, reqOptions = {}) =>
+      client.requestJson(apiPath, { ...reqOptions, baseUrl: await resolve(reqOptions.baseUrl) }),
+    ping: async (baseUrl, timeoutMs, signal) =>
+      client.ping(await resolve(baseUrl), timeoutMs, signal),
+    getLibraryInfo: async (baseUrl, callOptions) =>
+      client.getLibraryInfo(await resolve(baseUrl), callOptions),
+    switchLibrary: async (libraryPath, baseUrl, callOptions) =>
+      client.switchLibrary(libraryPath, await resolve(baseUrl), callOptions),
+    getItem: async (itemId, baseUrl, callOptions) =>
+      client.getItem(itemId, await resolve(baseUrl), callOptions),
+    getFolder: async (folderId, baseUrl, callOptions) =>
+      client.getFolder(folderId, await resolve(baseUrl), callOptions),
+    getItemThumbnailPath: async (itemId, baseUrl, callOptions) =>
+      client.getItemThumbnailPath(itemId, await resolve(baseUrl), callOptions),
+    addItemFromPath: async (input, baseUrl, callOptions) =>
+      client.addItemFromPath(input, await resolve(baseUrl), callOptions),
+    listItems: async (query, baseUrl, callOptions) =>
+      client.listItems(query, await resolve(baseUrl), callOptions),
+    moveItemsToTrash: async (itemIds, baseUrl, callOptions) =>
+      client.moveItemsToTrash(itemIds, await resolve(baseUrl), callOptions),
     openDeepLink: itemIdOrDeepLink =>
       openDeepLink(itemIdOrDeepLink, { openUrlImpl: options.openDeepLinkImpl }),
     extractItemIdFromDeepLink,
@@ -59,16 +81,76 @@ export function createFolioEagleService(
 }
 
 export const name = 'base-eagle-host'
-export const inject = ['folioRuntime', 'folioFs'] as const
+export const inject = ['folioRuntime', 'folioFs', 'folioStorage'] as const
 
 export function apply(ctx: Context): void {
   ctx.effect(() => {
-    const service = createFolioEagleService()
-    return ctx.provide('folioEagle', service)
-  }, 'base-eagle-host: provide folioEagle')
+    const storage: FolioStorageService = ctx.folioStorage
+    const settingsStore = storage
+      .forPlugin('base-eagle-host')
+      .jsonStore<EagleSettings>('eagle-settings.json', EagleSettingsSchema, () => ({
+        ...EAGLE_SETTINGS_DEFAULTS,
+      }))
+    let cachedSettings: EagleSettings | null = null
+    const getSettings = async (): Promise<EagleSettings> => {
+      if (!cachedSettings) cachedSettings = await settingsStore.read()
+      return cachedSettings
+    }
+
+    const service = createFolioEagleService({
+      resolveBaseUrl: async () => {
+        const settings = await getSettings()
+        return settings.baseUrl.trim() || undefined
+      },
+    })
+
+    const disposeService = ctx.provide('folioEagle', service)
+    const disposeGet = ctx.folioRuntime.registerAction(
+      defineAction({
+        id: 'eagle.settings.get',
+        title: '读取 Eagle Web API 地址设置',
+        tier: 'read',
+        input: z.object({}).default({}),
+        run: async () => ({
+          settings: await getSettings(),
+          defaultBaseUrl: DEFAULT_EAGLE_API_BASE,
+        }),
+      }),
+    )
+    const disposeUpdate = ctx.folioRuntime.registerAction(
+      defineAction({
+        id: 'eagle.settings.update',
+        title: '更新 Eagle Web API 地址',
+        description: '空串表示回到内置默认地址 http://127.0.0.1:41595。',
+        tier: 'modify',
+        input: z.object({ baseUrl: z.string() }),
+        run: async input => {
+          if (!isValidEagleBaseUrl(input.baseUrl)) {
+            throw new FolioError('invalid_eagle_base_url', 'Eagle API 地址必须是 http(s) 链接或留空', 400)
+          }
+          const next = await settingsStore.update(current => ({
+            ...current,
+            baseUrl: input.baseUrl.trim(),
+          }))
+          cachedSettings = next
+          ctx.folioRuntime.events.emitInvalidate('eagle')
+          return { settings: next, effectiveBaseUrl: eagleEffectiveBaseUrl(next) }
+        },
+      }),
+    )
+
+    return () => {
+      disposeUpdate()
+      disposeGet()
+      disposeService()
+    }
+  }, 'base-eagle-host: provide folioEagle + configurable Web API base URL')
 }
 
 export default { name, inject, apply }
+
+export { EagleSettingsSchema, EAGLE_SETTINGS_DEFAULTS, eagleEffectiveBaseUrl, isValidEagleBaseUrl }
+export type { EagleSettings }
 
 export {
   createEagleClient,

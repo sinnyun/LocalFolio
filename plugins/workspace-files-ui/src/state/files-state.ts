@@ -1,9 +1,4 @@
 import * as React from 'react'
-import {
-  useLightboxState,
-  type LightboxState,
-  type UseLightboxStateResult,
-} from '@folio/base-collection-ui/client'
 import { isEqualFileMetaRecord, mergeMetadataSnapshot } from '../merge.js'
 import type {
   FavoritesState,
@@ -172,7 +167,6 @@ export interface FilesState {
   readonly treeLoading: Set<string>
   readonly favoritesManagerOpen: boolean
   readonly tagManagerOpen: boolean
-  readonly lightbox: LightboxState
 
   // ---- setters ----
   readonly setRoots: React.Dispatch<React.SetStateAction<RootsResult | null>>
@@ -220,11 +214,6 @@ export interface FilesState {
   ) => void
   readonly markSelfApplied: (target: string) => void
   readonly consumeSelfApplied: (target: string) => boolean
-
-  // ---- lightbox ----
-  readonly openLightbox: UseLightboxStateResult['openLightbox']
-  readonly setLightboxOpen: (open: boolean) => void
-  readonly setLightboxIndex: (index: number) => void
 }
 
 export function useFilesState(): FilesState {
@@ -264,13 +253,6 @@ export function useFilesState(): FilesState {
   treeChildrenRef.current = treeChildren
   const [treeExpanded, setTreeExpanded] = React.useState<Set<string>>(() => new Set())
   const [treeLoading, setTreeLoading] = React.useState<Set<string>>(() => new Set())
-
-  const {
-    lightbox,
-    openLightbox,
-    setLightboxOpen,
-    setLightboxIndex,
-  } = useLightboxState()
 
   const navControllersRef = React.useRef<Record<PaneId, AbortController | null>>({
     left: null,
@@ -467,7 +449,6 @@ export function useFilesState(): FilesState {
       treeLoading,
       favoritesManagerOpen,
       tagManagerOpen,
-      lightbox,
       setRoots,
       setRootsLoading,
       setFavorites,
@@ -499,9 +480,6 @@ export function useFilesState(): FilesState {
       persistFromState,
       markSelfApplied,
       consumeSelfApplied,
-      openLightbox,
-      setLightboxOpen,
-      setLightboxIndex,
     }),
     [
       initialPrefs,
@@ -519,7 +497,6 @@ export function useFilesState(): FilesState {
       treeLoading,
       favoritesManagerOpen,
       tagManagerOpen,
-      lightbox,
       metaFilesStore,
       fileMetaStore,
       fileThumbRevStore,
@@ -528,9 +505,6 @@ export function useFilesState(): FilesState {
       persistFromState,
       markSelfApplied,
       consumeSelfApplied,
-      openLightbox,
-      setLightboxOpen,
-      setLightboxIndex,
     ],
   )
 }

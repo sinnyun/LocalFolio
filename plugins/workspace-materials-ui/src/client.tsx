@@ -1,5 +1,6 @@
 import * as React from 'react'
 import type { Context } from '@deepseek-ai/cordis'
+import { openDependencyCheckPanel } from '@folio/base-contract'
 import type {
   FolioFrameService,
   FrameAppDefinition,
@@ -19,9 +20,11 @@ function MaterialsWorkspaceIcon({ size = 14 }: { readonly size?: number }): Reac
   return <LayoutGrid size={size} strokeWidth={1.75} aria-hidden="true" />
 }
 
-export function createMaterialsApp(): FrameAppDefinition {
+export function createMaterialsApp(
+  openDependencyCheck: (() => void) | null = null,
+): FrameAppDefinition {
   const Provider = ({ children }: FrameProviderProps) => (
-    <MaterialsProvider>{children}</MaterialsProvider>
+    <MaterialsProvider openDependencyCheck={openDependencyCheck}>{children}</MaterialsProvider>
   )
 
   return {
@@ -62,7 +65,10 @@ export const inject = ['folioFrame', 'folioShell'] as const
 export function apply(ctx: Context): void {
   ctx.effect(() => {
     const frame: FolioFrameService = ctx.folioFrame
-    const disposeApp = frame.registerApp(createMaterialsApp())
+    // VectorCraft 的检测、安装与路径配置归「本地依赖检测」面板，工作区只保留跳转。
+    const disposeApp = frame.registerApp(
+      createMaterialsApp(() => void openDependencyCheckPanel(ctx.folioShell)),
+    )
     const disposeWorkspace = ctx.folioShell.registerWorkspace(createMaterialsWorkspace(frame))
     return () => {
       disposeWorkspace()

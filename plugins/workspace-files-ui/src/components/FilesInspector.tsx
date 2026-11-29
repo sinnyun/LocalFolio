@@ -52,7 +52,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
   const {
     navigatePane,
     revealInExplorer,
-    openLightboxForEntry,
+    previewEntry,
     isFavoritePath,
     addFavorite,
     removeFavorite,
@@ -213,7 +213,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
                 size="icon-xs"
                 aria-label="查看大图"
                 title="查看大图"
-                onClick={() => openLightboxForEntry(selectedPaneId, entry)}
+                onClick={() => void previewEntry(entry)}
               >
                 <Maximize2 size={12} />
               </Button>

@@ -9,7 +9,7 @@ import type {
 } from '@folio/base-contract'
 import { executeActionWithConfirmation } from '@folio/base-contract'
 import { createFolioFsService } from '../../../base-fs-host/src/host.js'
-import { isZpaqfranzVersionAtLeast, pickBestWindowsAsset } from '../archive-tool.js'
+import { isZpaqfranzVersionAtLeast } from '../archive-tool.js'
 import type { ArchiveToolStatus } from '../types.js'
 import {
   cleanupHarnessState,
@@ -49,7 +49,7 @@ describe('@folio/feature-archive-host', () => {
     try {
       await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
       await waitForTasksDone(runtime, 'projects')
-      await runtime.executeAction('archive.tool.pickLocal', { filePath: fakeExe })
+      await runtime.executeAction('archive.settings.update', { customBinaryPath: fakeExe })
       const ids = new Map((await projects.service.listProjects()).map(project => [project.name, project.id]))
       const archived = ids.get('Archived')!
       const fails = ids.get('Fails')!
@@ -107,13 +107,11 @@ describe('@folio/feature-archive-host', () => {
     const idx = await runtime.executeAction<LibraryIndex>('projects.libraries.list', {})
     const project = idx.projects[0]!
 
-    // Configure fake zpaqfranz.exe via archive.tool.pickLocal
-    const pickRes = await runtime.executeAction<{ cancelled: boolean; status: ArchiveToolStatus }>(
-      'archive.tool.pickLocal',
-      { filePath: fakeExe },
-    )
-    expect(pickRes.cancelled).toBe(false)
-    expect(pickRes.status.installed).toBe(true)
+    // Configure fake zpaqfranz.exe through the shared dependency settings action
+    const configured = await runtime.executeAction<ArchiveToolStatus>('archive.settings.update', {
+      customBinaryPath: fakeExe,
+    })
+    expect(configured.installed).toBe(true)
 
     // 2. Pack project (warms thumbs -> adds -> verifies -> recycles sources -> marks archived)
     await runtime.executeAction('archive.project.pack', {
@@ -275,7 +273,7 @@ describe('@folio/feature-archive-host', () => {
 
     await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
     await waitForTasksDone(runtime, 'projects')
-    await runtime.executeAction('archive.tool.pickLocal', { filePath: fakeExe })
+    await runtime.executeAction('archive.settings.update', { customBinaryPath: fakeExe })
 
     const idx = await runtime.executeAction<LibraryIndex>('projects.libraries.list', {})
     const project = idx.projects[0]!
@@ -294,18 +292,7 @@ describe('@folio/feature-archive-host', () => {
     h.dispose()
   })
 
-  it('prefers zpaqfranz-full.exe in release picker and validates minimum version 65.11', () => {
-    const picked = pickBestWindowsAsset([
-      {
-        tag_name: '65.22',
-        assets: [
-          { name: 'zpaqfranz.exe', browser_download_url: 'https://example.com/zpaqfranz.exe' },
-          { name: 'zpaqfranz-full.exe', browser_download_url: 'https://example.com/zpaqfranz-full.exe' },
-          { name: 'zpaqfranz64.exe', browser_download_url: 'https://example.com/zpaqfranz64.exe' },
-        ],
-      },
-    ])
-    expect(picked?.asset.name).toBe('zpaqfranz-full.exe')
+  it('validates minimum version 65.11 for chunked backups', () => {
     expect(isZpaqfranzVersionAtLeast('65.10', 65, 11)).toBe(false)
     expect(isZpaqfranzVersionAtLeast('65.11', 65, 11)).toBe(true)
     expect(isZpaqfranzVersionAtLeast('65.22o', 65, 11)).toBe(true)

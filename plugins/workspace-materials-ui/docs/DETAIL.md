@@ -105,10 +105,14 @@ defaultLayout: { leftWidth: 264, leftCollapsed: false },
 |---|---|
 | 第二层状态徽标 | `前台 VectorCraft 实时联动` / `前台 VectorCraft 编辑中（未保存）` / `后台 CLI 模式` |
 | 物料信息栏徽标 | `前台实时写入` / `CLI 后台写入` |
-| 底栏 | `VectorCraft 前台实时联动 :<port>`、`<CLI 版本> 就绪`、`未检测到 VectorCraft CLI` 三态 |
+| 底栏 | `VectorCraft 前台实时联动 :<port>`、`<CLI 版本> 就绪`、`未检测到 VectorCraft CLI · 去检测安装` 三态；最后一态直接打开「本地依赖检测」面板 |
 | 第二层 `双向同步` / 第一层 `同步刷新` | 主动探测前台并重解析（`materials.vc.syncNow`） |
 | 左侧状态点 | 文件正在前台打开时变绿 |
-| 设置弹窗 | CLI / GUI 检测徽标、控制通道连接状态，以及「监听文件保存变更」「轮询前台控制通道」两个开关 |
+| 设置弹窗 | 只剩控制通道端口与「监听文件保存变更」「轮询前台控制通道」两个开关；`vectorcraft.exe` / `vectorcraft-cli.exe` 的安装检测与路径配置统一交给依赖检测面板（弹窗里提供跳转） |
+
+### 依赖边界
+
+VectorCraft 的检测、安装引导与 `cliPath` / `appPath` 配置都由 `@folio/base-env-check-ui` 承担；本工作区只读 `materials.status` 判断能不能用，并通过依赖面板转发的 `materials.settings.update` 接收路径。
 
 被动方向由 Host 驱动：文件监听与前台轮询（每 2.5s）触发 `materials` 作用域的失效事件，界面监听 `window` 上的 `folio:invalidate` 后整体 `refreshAll()`；每次刷新都会推进 `previewRev`，预览 URL 因此换 `v=` 重新取图。字段级冲突按 Host 的「文件优先」规则解析（见 Host 文档），界面只负责把重解析后的 `fields` 渲染出来；本地正在编辑（`dirty`）时不会被外部值覆盖草稿。
 

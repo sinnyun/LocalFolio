@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
-import crypto from 'node:crypto'
-import fs from 'node:fs'
+import type { Dirent } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -14,27 +13,7 @@ import {
 
 const execFileAsync = promisify(execFile)
 
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/fcorbelli/zpaqfranz/releases?per_page=8'
 const MIN_BINARY_BYTES = 40 * 1024
-
-interface GitHubReleaseAsset {
-  readonly name?: string
-  readonly browser_download_url?: string
-  readonly size?: number
-}
-
-interface GitHubReleaseEntry {
-  readonly tag_name?: string
-  readonly prerelease?: boolean
-  readonly draft?: boolean
-  readonly assets?: readonly GitHubReleaseAsset[]
-}
-
-export interface DownloadProgressInfo {
-  readonly current: number
-  readonly total: number | null
-  readonly message: string
-}
 
 async function isValidPeExecutable(filePath: string): Promise<boolean> {
   try {
@@ -100,50 +79,11 @@ export function isZpaqfranzVersionAtLeast(
   return minor >= minMinor
 }
 
-function applyMirrorPrefix(rawUrl: string, mirrorPrefix: string): string {
-  const prefix = mirrorPrefix.trim()
-  if (!prefix) return rawUrl
-  if (prefix.endsWith('/')) return `${prefix}${rawUrl}`
-  return `${prefix}/${rawUrl}`
-}
-
-export function pickBestWindowsAsset(
-  releases: readonly GitHubReleaseEntry[],
-): { readonly tag: string; readonly asset: GitHubReleaseAsset } | null {
-  for (const rel of releases) {
-    if (rel.draft) continue
-    const assets = rel.assets ?? []
-    const exactFull = assets.find(a => /^zpaqfranz-full\.exe$/i.test(a.name ?? ''))
-    if (exactFull?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: exactFull }
-
-    const anyFull = assets.find(a => /^zpaqfranz-full.*\.exe$/i.test(a.name ?? ''))
-    if (anyFull?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: anyFull }
-
-    const exact64 = assets.find(a => /^zpaqfranz64\.exe$/i.test(a.name ?? ''))
-    if (exact64?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: exact64 }
-
-    const exact = assets.find(a => /^zpaqfranz\.exe$/i.test(a.name ?? ''))
-    if (exact?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: exact }
-
-    const anyWin64Exe = assets.find(a => /64.*\.exe$/i.test(a.name ?? ''))
-    if (anyWin64Exe?.browser_download_url) {
-      return { tag: rel.tag_name ?? 'latest', asset: anyWin64Exe }
-    }
-
-    const anyExe = assets.find(a => /\.exe$/i.test(a.name ?? ''))
-    if (anyExe?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: anyExe }
-
-    const winZip = assets.find(a => /(win|x64|64).*\.zip$/i.test(a.name ?? ''))
-    if (winZip?.browser_download_url) return { tag: rel.tag_name ?? 'latest', asset: winZip }
-  }
-  return null
-}
-
 async function computeCacheStats(cacheDir: string): Promise<ArchiveCacheStats> {
   let fileCount = 0
   let totalBytes = 0
   const walk = async (dir: string): Promise<void> => {
-    let entries: fs.Dirent[]
+    let entries: Dirent[]
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true })
     } catch {
@@ -177,7 +117,7 @@ export async function pruneDirectoryLru(
   let totalBytes = 0
 
   const walk = async (dir: string): Promise<void> => {
-    let items: fs.Dirent[]
+    let items: Dirent[]
     try {
       items = await fsp.readdir(dir, { withFileTypes: true })
     } catch {
@@ -234,13 +174,6 @@ export interface ArchiveToolManager {
   updateSettings(patch: Partial<ArchiveSettings>): Promise<ArchiveSettings>
   getStatus(): Promise<ArchiveToolStatus>
   requireActiveBinary(): Promise<string>
-  downloadManagedBinary(options?: {
-    readonly mirrorPrefix?: string
-    readonly directUrl?: string
-    readonly signal?: AbortSignal
-    readonly onProgress?: (info: DownloadProgressInfo) => void
-  }): Promise<ArchiveToolStatus>
-  importLocalBinary(sourceExePath: string): Promise<ArchiveToolStatus>
   clearExtractCache(): Promise<ArchiveCacheStats>
   pruneExtractCache(excludePath?: string): Promise<void>
 }
@@ -338,188 +271,11 @@ export function createArchiveToolManager(storage: PluginStorageNamespace): Archi
       if (!status.installed || !status.binaryPath) {
         throw new FolioError(
           'archive_tool_missing',
-          '尚未安装 zpaqfranz 归档引擎，请先在「归档设置」中一键下载安装',
+          '尚未安装 zpaqfranz 归档引擎，请先在「本地依赖检测」面板中一键下载安装',
           400,
         )
       }
       return status.binaryPath
-    },
-
-    async downloadManagedBinary(options = {}): Promise<ArchiveToolStatus> {
-      const settings = await settingsStore.read()
-      const mirrorPrefix = options.mirrorPrefix ?? settings.mirrorPrefix
-      if (options.mirrorPrefix !== undefined && options.mirrorPrefix !== settings.mirrorPrefix) {
-        await settingsStore.update(curr => ({ ...curr, mirrorPrefix: options.mirrorPrefix! }))
-      }
-
-      options.onProgress?.({ current: 0, total: null, message: '正在获取 zpaqfranz 最新版本信息…' })
-
-      let downloadUrl = options.directUrl?.trim() ?? ''
-      let assetName = 'zpaqfranz.exe'
-      let releaseTag = 'latest'
-
-      if (!downloadUrl) {
-        const apiUrl = applyMirrorPrefix(GITHUB_RELEASES_API, mirrorPrefix)
-        const relResp = await fetch(apiUrl, {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': 'LocalFolio-ArchiveFeature',
-          },
-          signal: options.signal,
-        })
-        if (!relResp.ok) {
-          throw new FolioError(
-            'tool_download_failed',
-            `无法访问 GitHub Releases (${relResp.status})，可尝试填写镜像前缀或手动导入本地 exe`,
-            502,
-          )
-        }
-        const releases = (await relResp.json()) as GitHubReleaseEntry[]
-        const picked = pickBestWindowsAsset(Array.isArray(releases) ? releases : [])
-        if (!picked?.asset.browser_download_url) {
-          throw new FolioError(
-            'tool_asset_not_found',
-            '未在 zpaqfranz Release 中找到 Windows 可执行文件',
-            404,
-          )
-        }
-        releaseTag = picked.tag
-        assetName = picked.asset.name ?? 'zpaqfranz.exe'
-        downloadUrl = applyMirrorPrefix(picked.asset.browser_download_url, mirrorPrefix)
-      } else {
-        assetName = path.basename(new URL(downloadUrl).pathname) || 'zpaqfranz.exe'
-      }
-
-      await fsp.mkdir(managedDir, { recursive: true })
-      const isZip = assetName.toLowerCase().endsWith('.zip')
-      const tmpDownload = path.join(
-        managedDir,
-        `${assetName}.${crypto.randomUUID().slice(0, 8)}.tmp`,
-      )
-      const unpackDir = isZip
-        ? path.join(managedDir, `.unpack-${crypto.randomUUID().slice(0, 8)}`)
-        : null
-
-      try {
-        options.onProgress?.({
-          current: 0,
-          total: null,
-          message: `正在下载 ${assetName} (${releaseTag})…`,
-        })
-
-        const binResp = await fetch(downloadUrl, {
-          headers: { 'User-Agent': 'LocalFolio-ArchiveFeature' },
-          signal: options.signal,
-        })
-        if (!binResp.ok || !binResp.body) {
-          throw new FolioError(
-            'tool_download_failed',
-            `下载失败 (HTTP ${binResp.status})，请检查网络或配置镜像`,
-            502,
-          )
-        }
-
-        const totalHeader = Number(binResp.headers.get('content-length') ?? '0')
-        const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : null
-        const writer = fs.createWriteStream(tmpDownload)
-        let received = 0
-
-        try {
-          const reader = binResp.body.getReader()
-          while (true) {
-            if (options.signal?.aborted) {
-              throw new FolioError('aborted', '下载已取消', 499)
-            }
-            const { done, value } = await reader.read()
-            if (done) break
-            if (value && value.byteLength > 0) {
-              received += value.byteLength
-              await new Promise<void>((resolve, reject) => {
-                writer.write(Buffer.from(value), err => (err ? reject(err) : resolve()))
-              })
-              options.onProgress?.({
-                current: received,
-                total,
-                message: total
-                  ? `下载中 ${Math.round((received / total) * 100)}% (${(received / 1024 / 1024).toFixed(2)} MB)`
-                  : `已下载 ${(received / 1024 / 1024).toFixed(2)} MB`,
-              })
-            }
-          }
-          await new Promise<void>((resolve, reject) => {
-            writer.end((err?: Error | null) => (err ? reject(err) : resolve()))
-          })
-        } catch (err) {
-          writer.destroy()
-          throw err
-        }
-
-        let extractedExePath = tmpDownload
-        if (isZip && unpackDir) {
-          options.onProgress?.({ current: received, total, message: '正在解压下载包…' })
-          await fsp.mkdir(unpackDir, { recursive: true })
-          await execFileAsync(
-            'powershell.exe',
-            [
-              '-NoProfile',
-              '-NonInteractive',
-              '-Command',
-              `Expand-Archive -LiteralPath '${tmpDownload.replace(/'/g, "''")}' -DestinationPath '${unpackDir.replace(/'/g, "''")}' -Force`,
-            ],
-            { timeout: 30_000, windowsHide: true },
-          )
-          const candidates = await fsp.readdir(unpackDir, { recursive: true })
-          const found =
-            candidates.find(name => /zpaqfranz-full\.exe$/i.test(String(name))) ??
-            candidates.find(name => /zpaqfranz(?:64)?\.exe$/i.test(String(name)))
-          if (!found) {
-            throw new FolioError('tool_invalid_archive', '压缩包内未找到 zpaqfranz.exe', 500)
-          }
-          extractedExePath = path.join(unpackDir, String(found))
-        }
-
-        if (!(await isValidPeExecutable(extractedExePath))) {
-          throw new FolioError(
-            'tool_invalid_binary',
-            '下载的文件不是有效的 Windows 可执行程序',
-            500,
-          )
-        }
-
-        const stagedTarget = `${managedBinaryPath}.staged.${crypto.randomUUID().slice(0, 8)}`
-        await fsp.copyFile(extractedExePath, stagedTarget)
-        await fsp.rename(stagedTarget, managedBinaryPath)
-
-        await settingsStore.update(curr => ({ ...curr, customBinaryPath: null }))
-        options.onProgress?.({
-          current: total ?? received,
-          total: total ?? received,
-          message: 'zpaqfranz 安装完成',
-        })
-        return await getStatus()
-      } finally {
-        await fsp.unlink(tmpDownload).catch(() => {})
-        if (unpackDir) {
-          await fsp.rm(unpackDir, { recursive: true, force: true }).catch(() => {})
-        }
-      }
-    },
-
-    async importLocalBinary(sourceExePath: string): Promise<ArchiveToolStatus> {
-      const normalized = path.resolve(sourceExePath.trim())
-      if (!normalized || !(await isValidPeExecutable(normalized))) {
-        throw new FolioError(
-          'tool_invalid_binary',
-          '所选文件不是有效的 Windows zpaqfranz.exe 可执行文件',
-          400,
-        )
-      }
-      await fsp.mkdir(managedDir, { recursive: true })
-      const staged = `${managedBinaryPath}.import.${crypto.randomUUID().slice(0, 8)}`
-      await fsp.copyFile(normalized, staged)
-      await fsp.rename(staged, managedBinaryPath)
-      await settingsStore.update(curr => ({ ...curr, customBinaryPath: null }))
-      return getStatus()
     },
 
     async clearExtractCache(): Promise<ArchiveCacheStats> {

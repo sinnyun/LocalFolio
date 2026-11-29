@@ -7,7 +7,7 @@
 │ 收藏夹           │ 导航 · 面包屑 · 双栏开关           │ 预览 · 音视频 · 文本 │
 │ 标签             │ 统一集合视图：筛选 · 类型 · 星级   │ 星级 · 标签 · 备注   │
 │ 快捷文件夹       │ 分组 · 排序 · 网格/瀑布/等高/列表  │ 复制路径与定位       │
-│ 驱动器容量条     │ 右键菜单 · 拖出 · 灯箱             │ 元数据与属性         │
+│ 驱动器容量条     │ 右键菜单 · 拖出 · Quick Look        │ 元数据与属性         │
 │ 文件树（懒加载） │ 一栏或双栏（独立历史）             │ 折叠交给框架         │
 ├──────────────────┴────────────────────────────────────┴──────────────────────┤
 │ Status：栏位 · 目录名 · 筛选计数 · 已选文件摘要                              │
@@ -27,7 +27,7 @@
 | 区域 | 组件（`src/components/`） | 职责 |
 |---|---|---|
 | 左 `Left` | `FilesSidebar` | 收藏夹分组、标签列表、快捷文件夹、驱动器容量条、懒加载文件树 |
-| 中 `Main` | `FilesMain` | 一个或两个 `FilePane`、收藏夹/标签管理弹层、图片灯箱 |
+| 中 `Main` | `FilesMain` | 一个或两个 `FilePane`、收藏夹/标签管理弹层 |
 | 右 `Right` | `FilesInspector` | 单文件预览、快捷操作、星级/标签/备注、元数据与定位 |
 | 底 `Status` | `FilesStatus` | 当前栏位、目录名、计数与截断标记、已选文件摘要 |
 | `Provider` | `FilesProvider`（`src/context.tsx`） | 分片 Context（侧栏/树/标签/布局/选中/对话框/元数据），一次挂载；状态容器在 `src/state/files-state.ts`，导航、数据与订阅分别在 `src/hooks/` 下 |
@@ -45,7 +45,7 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 
 ## 页面结构
 
-`FilesMain` 只做三件事：铺 `FilePane`（双栏时中间一条 1px 分隔线）、挂两个管理弹层、挂灯箱。真实结构在 `FilePane` 的两段里：
+`FilesMain` 只做两件事：铺 `FilePane`（双栏时中间一条 1px 分隔线）、挂两个管理弹层。真实结构在 `FilePane` 的两段里：
 
 | 段 | 内容 |
 |---|---|
@@ -71,13 +71,13 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 | `Backspace` | 等价于「上一级」 |
 | `Ctrl+Enter` | 保存检查器备注（失焦同样会保存） |
 
-- **双击条目**：目录进入、图片打开灯箱、其它文件忽略（界面没有打开外部程序的入口）。
+- **双击条目**：目录进入，其它文件一律交给系统 Quick Look 预览（图片看大图，PDF / 视频 / Office / 文本看内容）。界面不再自带查看器。
 - **右键条目**：交给 `folioInteractions` 渲染桥接菜单，菜单内容由插件按条目动态解析：
 
 | 菜单项 | 出现条件 | 行为 |
 |---|---|---|
 | 进入文件夹 | 目录 | 当前栏进入 |
-| 查看大图 | 图片 | 打开灯箱，图集 = 该栏所有图片（含父子分组里的），按当前顺序 |
+| 用 Quick Look 预览 | 非目录 | `files.preview`，由 Host 唤起系统 Quick Look |
 | 在另一栏中打开 | 总是 | 切双栏，把该目录（文件取其父目录）载入另一栏 |
 | 收藏文件夹 / 取消收藏文件夹 | 目录 | `files.favorites.add` / `files.favorites.remove` |
 | 星级评分 ▸ 清除 / 1–5 星 | 总是 | `files.meta.set` |
@@ -86,7 +86,7 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 | 复制完整路径 / 在系统资源管理器中打开 | 总是 | 剪贴板（失败回退隐藏 `textarea`）／`files.reveal` |
 
 - **拖出**：非目录条目在 `pointerdown` 预建拖拽会话（`url` = `/lf/files/download?…`、`paths` = 原路径、`sourceWorkspace: 'files'`），桌面端原生拖拽接管时取消浏览器拖拽；拖拽结束释放会话。
-- **灯箱**：放大 / 缩小 / 上一张 / 下一张 / 关闭 全部由 `@folio/base-ui-kit` 的 `Lightbox` 提供，插件只把当前栏图片池与起始下标传进去。
+- **Quick Look 预览**：`previewEntry` → `files.preview` → `ctx.folioNative.previewPath()`，预览窗口归 Quick Look 自己管理（方向键在同目录继续切换）；未安装 Quick Look 时 Host 返回 `not-installed`，界面用 toast 提示安装而不是悄悄退回旧查看器。
 - **双栏**：只有两栏，没有同步滚动；活动栏用内描边高亮，`FilesStatus` 显示「左栏 / 右栏」标记。
 - **文件树**：点箭头懒加载一层（`files.tree`），点名字在当前活动栏导航；「在文件树中定位当前目录」用面包屑祖先链批量展开，只在当前栏是普通目录时可用。
 - **快捷文件夹与固定**：`+` 把当前目录固定为快捷文件夹（`files.prefs.pin`），已固定项悬停出现取消固定。文件夹在当前目录上的「星」是**收藏夹**，与快捷文件夹是两套数据。
@@ -107,6 +107,7 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 | `files.tags.*` / `files.tags.files` | 标签管理器的增删改、聚合视图取文件与 `missingPaths` |
 | `files.prefs.pin` / `unpin` | 快捷文件夹 |
 | `files.reveal` | 检查器与右键菜单的「在资源管理器中打开」 |
+| `files.preview` | 双击文件与右键菜单的「用 Quick Look 预览」 |
 
 媒体与缩略图走三条只读路由（都带 `v=<mtime 取整>` 做缓存失效）：`/lf/files/thumb?size=<桶>`、`/lf/files/media`、`/lf/files/download`。
 
@@ -118,14 +119,14 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 
 - `viewMode` 为 `grid | waterfall | equal | list`；`groupBy` 为 `none | time | type | name | folder`。旧版本写入的 `gridSize` 会迁移为 `cardSize`，旧 `parent` 分组会迁移为 `folder`。
 - 视图偏好取**当前聚焦栏**的值写回（两栏共用一份），左右路径各自保存；刷新后按 `leftPath` / `rightPath` 恢复，`dualPane` 为真时右栏同时载入。
-- **不持久化**：`filterQuery`、`categoryFilter`、`minRating`、导航历史与游标、选中项、文件树展开状态、灯箱状态。刷新即回到默认筛选与空选中。
+- **不持久化**：`filterQuery`、`categoryFilter`、`minRating`、导航历史与游标、选中项、文件树展开状态。刷新即回到默认筛选与空选中。
 
-组件内状态：`panes`（每栏的目录、条目、历史、视图偏好、加载/错误）、`activePaneId` 与 `selectedEntry`（选中项跨栏共享）、`treeChildren` / `treeExpanded` / `treeLoading`、`lightbox`、两个弹层的开关。导航用每栏一个 `AbortController` 取消上一请求；标签/星级/备注写库是「先本地乐观更新，成功后用 Host 返回的 `tagCounts` 校正，失败再 `files.meta.get` 回灌」。
+组件内状态：`panes`（每栏的目录、条目、历史、视图偏好、加载/错误）、`activePaneId` 与 `selectedEntry`（选中项跨栏共享）、`treeChildren` / `treeExpanded` / `treeLoading`、两个弹层的开关。导航用每栏一个 `AbortController` 取消上一请求；标签/星级/备注写库是「先本地乐观更新，成功后用 Host 返回的 `tagCounts` 校正，失败再 `files.meta.get` 回灌」。
 
 ## 与 Host 的分工
 
-- 界面负责：四区内容、两栏与全部视图状态、面包屑/路径输入、筛选/分组/排序/四视图、检查器、右键菜单内容解析、拖拽会话、灯箱、两个管理弹层。
-- Host 负责：列目录与截断、驱动器容量、分类与 MIME、Windows 系统缩略图、媒体流/下载、收藏与标签与元数据持久化、资源管理器定位。**缩略图生成与缓存都在 Windows Shell 里**，界面不缓存也不生成。
+- 界面负责：四区内容、两栏与全部视图状态、面包屑/路径输入、筛选/分组/排序/四视图、检查器、右键菜单内容解析、拖拽会话、两个管理弹层。
+- Host 负责：列目录与截断、驱动器容量、分类与 MIME、Windows 系统缩略图、媒体流/下载、收藏与标签与元数据持久化、资源管理器定位、Quick Look 唤起。**缩略图生成与缓存都在 Windows Shell 里**，界面不缓存也不生成。
 - 单目录上限、`childGroups` 的 40×100 截断、缩略图 204 语义等细节见 Host 文档；界面侧只要记住「条目可能被截断」并显示 `已截断`。
 
 ## 限制与边界

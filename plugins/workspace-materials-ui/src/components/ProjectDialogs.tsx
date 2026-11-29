@@ -1,7 +1,6 @@
 import * as React from 'react'
-import { FolderOpen } from 'lucide-react'
+import { FolderCog, FolderOpen } from 'lucide-react'
 import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -29,6 +28,7 @@ export function ProjectDialogs(): React.ReactElement {
     createNewA3File,
     pickSaveFilePath,
     updateSettings,
+    openDependencyCheck,
   } = useMaterials()
 
   // New project form
@@ -41,8 +41,6 @@ export function ProjectDialogs(): React.ReactElement {
   const [artboardCount, setArtboardCount] = React.useState('1')
 
   // Settings form
-  const [cliPath, setCliPath] = React.useState('')
-  const [appPath, setAppPath] = React.useState('')
   const [controlPort, setControlPort] = React.useState('7979')
   const [autoWatch, setAutoWatch] = React.useState(true)
   const [autoPoll, setAutoPoll] = React.useState(true)
@@ -56,8 +54,6 @@ export function ProjectDialogs(): React.ReactElement {
 
   React.useEffect(() => {
     if (!settingsOpen || !status) return
-    setCliPath(status.settings.cliPath)
-    setAppPath(status.settings.appPath)
     setControlPort(String(status.settings.controlPort || 7979))
     setAutoWatch(status.settings.autoWatchFiles)
     setAutoPoll(status.settings.autoPollLiveControl)
@@ -95,8 +91,6 @@ export function ProjectDialogs(): React.ReactElement {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     await updateSettings({
-      cliPath: cliPath.trim(),
-      appPath: appPath.trim(),
       controlPort: Math.max(1024, Math.min(65535, Number(controlPort) || 7979)),
       autoWatchFiles: autoWatch,
       autoPollLiveControl: autoPoll,
@@ -227,40 +221,32 @@ export function ProjectDialogs(): React.ReactElement {
           <DialogHeader>
             <DialogTitle>VectorCraft 运行与双向同步设置</DialogTitle>
             <DialogDescription>
-              自动检测本地安装的 VectorCraft CLI 与桌面程序；留空将使用系统默认安装路径。
+              程序安装检测与路径配置已统一到「本地依赖检测」面板；这里调整控制通道端口与文件同步行为。
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={e => void handleSaveSettings(e)} className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2.5 text-xs">
-              <Badge variant={status?.cliFound ? 'default' : 'destructive'}>
-                CLI: {status?.cliFound ? status.cliVersion || '已检测' : '未找到'}
-              </Badge>
-              <Badge variant={status?.appFound ? 'secondary' : 'outline'}>
-                GUI: {status?.appFound ? '已检测' : '未找到'}
-              </Badge>
-              <Badge variant={status?.liveConnected ? 'default' : 'outline'}>
-                实时控制通道: {status?.liveConnected ? `已连接 :${status.controlPort}` : '未连接'}
-              </Badge>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">vectorcraft-cli.exe 路径（留空自动探测）</label>
-              <Input
-                value={cliPath}
-                onChange={e => setCliPath(e.target.value)}
-                placeholder={status?.cliPath ?? 'C:\\Program Files\\VectorCraft\\vectorcraft-cli.exe'}
-                className="h-8 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium">vectorcraft.exe 路径（留空自动探测）</label>
-              <Input
-                value={appPath}
-                onChange={e => setAppPath(e.target.value)}
-                placeholder={status?.appPath ?? 'C:\\Program Files\\VectorCraft\\vectorcraft.exe'}
-                className="h-8 text-xs"
-              />
+            <div className="flex items-start justify-between gap-2 rounded-md border bg-muted/30 p-2.5 text-xs">
+              <div className="flex min-w-0 flex-col">
+                <span className="font-medium">VectorCraft 程序与 CLI</span>
+                <span className="text-[11px] text-muted-foreground">
+                  安装检测与路径配置已统一到「本地依赖检测」面板；这里只管运行与同步。
+                </span>
+              </div>
+              {openDependencyCheck ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 text-xs"
+                  onClick={() => {
+                    setSettingsOpen(false)
+                    openDependencyCheck()
+                  }}
+                >
+                  <FolderCog size={12} className="mr-1" />
+                  打开依赖检测
+                </Button>
+              ) : null}
             </div>
 
             <div className="space-y-1">

@@ -54,15 +54,41 @@ export function snapThumbBucket(gridSize: number): number {
   return 512
 }
 
+/** 归档内条目：磁盘上没有实体，缩略图与媒体都走项目库的按需提取路由。 */
+export function isArchiveEntry(entry: FileEntry): boolean {
+  return Boolean(entry.archiveOnly && entry.projectId && entry.projectRelPath)
+}
+
+function archiveEntryPath(entry: FileEntry): string {
+  return entry.projectRelPath!.split('\\').join('/')
+}
+
+function projectQuery(entry: FileEntry): URLSearchParams {
+  return new URLSearchParams({
+    projectId: entry.projectId!,
+    relPath: archiveEntryPath(entry),
+    v: String(Math.trunc(entry.mtimeMs)),
+  })
+}
+
 export function buildThumbUrl(entry: FileEntry, size = 160): string {
+  if (isArchiveEntry(entry) && entry.projectThumbKey) {
+    const params = projectQuery(entry)
+    params.set('tk', entry.projectThumbKey)
+    return `/lf/projects/thumb?${params.toString()}`
+  }
   return `/lf/files/thumb?path=${encodeURIComponent(entry.path)}&size=${size}&v=${Math.trunc(entry.mtimeMs)}`
 }
 
 export function buildMediaUrl(entry: FileEntry): string {
+  if (isArchiveEntry(entry)) {
+    return `/lf/projects/media?${projectQuery(entry).toString()}`
+  }
   return `/lf/files/media?path=${encodeURIComponent(entry.path)}&v=${Math.trunc(entry.mtimeMs)}`
 }
 
 export function buildDownloadUrl(entry: FileEntry): string {
+  // 下载路由会在路径不存在时回落到项目库解析器，归档内条目因此也能直接下载。
   return `/lf/files/download?path=${encodeURIComponent(entry.path)}&v=${Math.trunc(entry.mtimeMs)}`
 }
 

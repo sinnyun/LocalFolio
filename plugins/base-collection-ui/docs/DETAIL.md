@@ -12,7 +12,8 @@
 | `layout.ts` | `layoutCollection`、`resolveCollectionColumnCount`、`CollectionViewMode` | 四种中间视图的统一几何：`grid` 等比网格（行列同 `gap`）、`waterfall` 按宽高比堆叠、`equal` 等高行（按比例分宽）、`list` 单列；输出带 `x/y/width/height` 的扁平行，一次虚拟化覆盖全部模式 |
 | `grouping.ts` | `groupItems`、`groupItemsByTime/ByCategory/ByNameInitial`、`collectionCategoryLabel` | 统一分组桶（今天/昨天/本周…、固定类别序、`0-9` / `A`–`Z` / `中文与符号`），供文件浏览器与项目库共用 |
 | `aspect.ts` | `readCachedAspectRatio`、`writeCachedAspectRatio`、`normalizeAspectRatio` | 缩略图真实宽高比的进程内缓存，瀑布/等高布局在图片解码后只重排一次 |
-| `CollectionToolbar.tsx` | `<CollectionToolbar />`、`COLLECTION_VIEW_OPTIONS`、`COLLECTION_GROUP_OPTIONS` | 统一工具栏：关键词筛选、类型筛选、分组方式、排序 + 升降序、卡片尺寸滑杆、四视图切换；`leading` / `actions` / `extraFilters` 插槽承载各工作区的独有控件 |
+| `CollectionToolbar.tsx` | `<CollectionToolbar />`、`COLLECTION_VIEW_OPTIONS`、`COLLECTION_GROUP_OPTIONS` | 统一工具栏：关键词筛选框、类型筛选图标菜单、分组方式图标菜单、排序依据图标菜单 + 升降序按钮、缩略图尺寸滑杆、四视图切换；`leading` / `actions` / `extraFilters` 插槽承载各工作区的独有控件 |
+| `CollectionIconMenu.tsx` | `<CollectionIconMenu />`、`CollectionMenuOption` | 图标触发的单选下拉：触发器是 `size-6` 图标按钮，菜单项可带图标，`active` 缺省按「当前值 ≠ 第一个选项」推断；类型筛选、星级筛选、分组、排序、标签筛选与卡片缩放都用它，工作区可在 `extraFilters` 里直接复用 |
 | `CollectionBrowser.tsx` | `<CollectionBrowser />` | 工具栏 + 四视图主体 + 吸顶/可折叠分组头 + 虚拟滚动 + 加载/空态插槽；卡片内容由 `renderItem` 决定 |
 | `filter-sort.ts` | `compareNaturalName`、`filterItems`、`sortByNaturalName`、`filterAndSortItems`、`filterAndSortGroups` | 自然文件名排序；关键词过滤支持完整查询表达式（见下节） |
 | `GroupedVirtualGrid.tsx` | `<GroupedVirtualGrid />` | 吸顶分组头、可折叠分组标题栏（支持自定义标题与右侧操作按钮）、虚拟化网格行、加载骨架屏与空状态插槽 |
@@ -54,6 +55,25 @@
     dir: sortDir,
     onDirChange: setSortDir,
   }}
+/>
+```
+
+## 工具栏形态
+
+工具栏自身只留一个关键词输入框，其余切换项统一收敛成图标 + 下拉菜单，和四视图图标按钮同一尺寸（`size-6`），横向空间不再随选项文案长度变化：
+
+- **类型筛选**（`ListFilter`）、**分组方式**（`Layers`）、**排序依据**（`ArrowUpDown`）由 `CollectionIconMenu` 渲染；排序方向仍是独立的升降序图标按钮，点一下即翻转。
+- 图标按钮的 `title` / `aria-label` 是 `${label}：${当前选项}`（如 `分组方式：按时间分组`），悬停与读屏都能读到当前值。
+- 当前值不等于第一个选项时按钮高亮（`bg-primary/10 text-primary`），第一个选项因此天然是「全部 / 不分组 / 默认排序」的默认态；`active` 传 `false` 可关掉高亮（项目总览的排序与缩放就是这么做的）。
+- 选项类型 `CollectionOption` 支持可选的 `icon`，菜单项左侧显示该图标；`extraFilters` 里可直接复用 `<CollectionIconMenu />`（星级筛选就是这么接的）。
+
+```tsx
+<CollectionIconMenu
+  icon={Star}
+  label="按星级筛选"
+  value={String(minRating)}
+  onChange={next => setMinRating(Number(next))}
+  options={RATING_OPTIONS}
 />
 ```
 

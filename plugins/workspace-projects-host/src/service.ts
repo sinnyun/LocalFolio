@@ -23,6 +23,11 @@ import {
   type ScanHelpers,
 } from './scan.js'
 import {
+  buildProjectDirectoryListing,
+  resolveProjectFileForPurpose,
+  toProjectRelativePath,
+} from './project-browse.js'
+import {
   createProjectMediaRouteHandler,
   createProjectThumbRouteHandler,
 } from './thumb-service.js'
@@ -149,6 +154,37 @@ export function createProjectsHostService(deps: ProjectsServiceDeps): FolioProje
     async listProjects(): Promise<readonly ProjectHostRecord[]> {
       const idx = await indexStore.read()
       return idx.projects.map(toHostRecord)
+    },
+
+    async findProjectForPath(targetPath) {
+      if (!targetPath?.trim()) return null
+      const idx = await indexStore.read()
+      let best: { project: ProjectHostRecord; relPath: string } | null = null
+      for (const summary of idx.projects) {
+        const relPath = toProjectRelativePath(summary.path, targetPath)
+        if (relPath === null) continue
+        if (!best || summary.path.length > best.project.path.length) {
+          best = { project: toHostRecord(summary), relPath }
+        }
+      }
+      return best
+    },
+
+    async listProjectDirectory(projectId, relDir) {
+      const summary = await resolveProjectById(projectId)
+      if (!summary) return null
+      const manifest = await metaStore.readManifest(summary.path, summary.id)
+      if (!manifest) return null
+      return buildProjectDirectoryListing(summary, manifest, relDir)
+    },
+
+    async resolveProjectFile(projectId, relPath, purpose, options) {
+      return resolveProjectFileForPurpose(deps, {
+        projectId,
+        relPath,
+        purpose,
+        signal: options?.signal,
+      })
     },
 
     async readProjectSnapshot(projectId, snapshotOpts = {}): Promise<ProjectHostManifestSnapshot | null> {

@@ -8,6 +8,16 @@
 - **全局轻量索引**：`%LOCALAPPDATA%\LocalFolio\plugins\workspace-projects-host\data\index.json`，用于首屏毫秒级加载左侧项目列表。
 - **数据形状归契约层**：清单、摘要、索引、AI 分层、归档元信息的 Zod schema 与类型都在 `@folio/base-contract` 的 `project-schema.ts`。本插件不再有自己的 `types.ts`（原先那个纯转发的壳会在运行时把整个契约 barrel 拉进每个 Host 模块），工作区界面也从同一处取类型。服务接口（`FolioProjectsHostService` / `FolioProjectsUiService`）仍在契约的 `projects.ts`。
 
+### 给文件浏览器的三个查询接口
+
+`folioProjectsHost` 除了原有的索引 / 快照 / 缩略图预热，还公开三个只读查询，供 `@folio/workspace-files-host` 把项目目录渲染成归档感知的浏览视图（实现见 `project-browse.ts`）：
+
+| 接口 | 语义 |
+|---|---|
+| `findProjectForPath(targetPath)` | 判断绝对路径落在哪个已登记项目里（项目根或后代），返回项目记录与 posix 相对路径（根为 `''`）。目标**不必存在**：归档项目的逻辑文件在磁盘上没有实体。项目之间按路径长度取最长匹配，避免嵌套库互相抢。 |
+| `listProjectDirectory(projectId, relDir)` | 读取清单中某一层的文件与子目录，并给每个条目算 `archiveOnly`（归档项目里磁盘上确实没有实体才为真）。清单缺失返回 `null`，调用方按纯磁盘目录处理。只读清单，不触发扫描。 |
+| `resolveProjectFile(projectId, relPath, purpose?)` | 把相对路径解析成系统可用路径：磁盘上有实体直接返回；否则按目的（`open` / `media` / `reveal`）交给已注册的 `ProjectFileResolver`（如 zpaq 单文件提取），并带上清单里的 `thumbKey`。`projects.file.open|preview|reveal` 与 `/lf/projects/media` 都收敛到这条链路。 |
+
 ## 性能设计
 
 1. **Worker 线程扫描**：`scanner.worker.ts` 运行在独立 `node:worker_threads`，采用 `fs.promises.opendir()` 流式遍历与有界 `stat` 并发，绝不阻塞主进程。

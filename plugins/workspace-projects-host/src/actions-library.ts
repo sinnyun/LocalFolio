@@ -9,14 +9,13 @@ import {
   type LibraryRoot,
   type ProjectCheckResult,
   type ProjectDetailResult,
-  type ProjectFileResolveContext,
   type ProjectFileResolver,
 } from '@folio/base-contract'
 import { computeLibraryId, isPathInside, normalizeProjectPath } from './classify.js'
+import { resolveProjectFileForPurpose } from './project-browse.js'
 import {
   EMPTY_CHANGE_SUMMARY,
   buildProjectSummary,
-  toHostRecord,
   type ScanDeps,
   type ScanHelpers,
 } from './scan.js'
@@ -35,39 +34,18 @@ async function resolveFileForSystem(
   deps: Pick<LibraryActionDeps, 'resolveProjectById' | 'metaStore' | 'getSortedResolvers'>,
   input: { projectId: string; relPath: string },
 ): Promise<{ localPath: string; extractedFromArchive: boolean }> {
-  const summary = await deps.resolveProjectById(input.projectId)
-  if (!summary) {
-    throw new FolioError('project_not_found', `项目不存在: ${input.projectId}`, 404)
-  }
-  const absPath = normalizeProjectPath(path.join(summary.path, input.relPath))
-  if (!isPathInside(summary.path, absPath)) {
-    throw new FolioError('forbidden_path', '拒绝越权路径访问', 403)
-  }
-  const liveStat = await fsp.stat(absPath).catch(() => null)
-  if (liveStat?.isFile()) {
-    return { localPath: absPath, extractedFromArchive: false }
-  }
-
-  const manifest = await deps.metaStore.readManifest(summary.path, summary.id)
-  const entry = manifest?.groups.flatMap(g => g.files).find(f => f.relPath === input.relPath)
-  const ctx: ProjectFileResolveContext = {
-    project: toHostRecord(summary),
+  const resolved = await resolveProjectFileForPurpose(deps, {
+    projectId: input.projectId,
     relPath: input.relPath,
-    thumbKey: entry?.thumbKey,
-    archive: manifest?.archive ?? null,
+    purpose: 'open',
+  })
+  if (!resolved) {
+    throw new FolioError('not_found', `文件不存在: ${input.relPath}`, 404)
   }
-  for (const resolver of deps.getSortedResolvers()) {
-    if (!resolver.resolveForOpen) continue
-    const resolved = await resolver.resolveForOpen(ctx)
-    if (resolved?.localPath) {
-      return {
-        localPath: resolved.localPath,
-        extractedFromArchive: Boolean(resolved.extractedFromArchive),
-      }
-    }
+  return {
+    localPath: resolved.localPath,
+    extractedFromArchive: resolved.extractedFromArchive,
   }
-
-  throw new FolioError('not_found', `文件不存在: ${input.relPath}`, 404)
 }
 
 /** `projects.libraries.*`、`projects.project.get`、`projects.detail.*`、`projects.sync` 共 9 个动作。 */
@@ -451,22 +429,13 @@ export function registerProjectFileActions(deps: LibraryActionDeps): (() => void
           }
 
           if (input.relPath) {
-            const manifest = await metaStore.readManifest(summary.path, summary.id)
-            const entry = manifest?.groups
-              .flatMap(g => g.files)
-              .find(f => f.relPath === input.relPath)
-            const ctx: ProjectFileResolveContext = {
-              project: toHostRecord(summary),
+            const resolved = await resolveProjectFileForPurpose(deps, {
+              projectId: input.projectId,
               relPath: input.relPath,
-              thumbKey: entry?.thumbKey,
-              archive: manifest?.archive ?? null,
-            }
-            for (const resolver of getSortedResolvers()) {
-              if (!resolver.resolveForReveal) continue
-              const resolved = await resolver.resolveForReveal(ctx)
-              if (resolved?.localPath) {
-                return native.revealPath(resolved.localPath)
-              }
+              purpose: 'reveal',
+            })
+            if (resolved?.localPath) {
+              return native.revealPath(resolved.localPath)
             }
           }
 

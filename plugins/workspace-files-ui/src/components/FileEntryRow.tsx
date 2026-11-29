@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { Star, StickyNote } from 'lucide-react'
-import { cn } from '@folio/base-ui-kit/client'
+import { Archive, Star, StickyNote } from 'lucide-react'
+import { cn, toast } from '@folio/base-ui-kit/client'
+import { rpcCall } from '@folio/base-contract/rpc'
 import type { CollectionItemRenderLayout } from '@folio/base-collection-ui/client'
 import type { FolioFileDragSession } from '@folio/base-contract'
 import {
@@ -14,6 +15,7 @@ import {
   formatBytes,
   formatDateTime,
   getParentDirLabel,
+  isArchiveEntry,
 } from '../format.js'
 import type { FileEntry, PaneId, PaneState, TagDef } from '../types.js'
 import type { FilesOpsValue } from '../hooks/use-files-ops.js'
@@ -98,6 +100,17 @@ export const FileEntryCard = React.memo(function FileEntryCard({
     )
   }, [meta, layout.mode, tagById])
 
+  const archiveBadge = entry.archiveOnly ? (
+    <span
+      data-lf-entry-archive=""
+      title="在归档包内，双击或拖出时按需提取"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-sky-500/15 px-1 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400"
+    >
+      <Archive size={9} />
+      <span>归档</span>
+    </span>
+  ) : null
+
   const interactionProps = {
     type: 'button' as const,
     draggable: !entry.isDir,
@@ -132,6 +145,7 @@ export const FileEntryCard = React.memo(function FileEntryCard({
             className="size-7 shrink-0"
           />
           <span className="truncate font-medium">{entry.name}</span>
+          {archiveBadge}
         </div>
         <div className="min-w-0">{metaBadges}</div>
         <span className="truncate text-[11px] text-muted-foreground">
@@ -172,12 +186,15 @@ export const FileEntryCard = React.memo(function FileEntryCard({
         <div className="line-clamp-2 break-all text-xs font-medium leading-snug text-foreground">
           {entry.name}
         </div>
-        <div className="truncate text-[10px] tabular-nums text-muted-foreground">
-          {parentInfo
-            ? `${parentInfo.parentName} · ${entry.isDir ? '文件夹' : formatBytes(entry.size)}`
-            : entry.isDir
-              ? '文件夹'
-              : `${formatBytes(entry.size)} · ${categoryLabel(entry.category)}`}
+        <div className="flex min-w-0 items-center gap-1 text-[10px] tabular-nums text-muted-foreground">
+          <span className="truncate">
+            {parentInfo
+              ? `${parentInfo.parentName} · ${entry.isDir ? '文件夹' : formatBytes(entry.size)}`
+              : entry.isDir
+                ? '文件夹'
+                : `${formatBytes(entry.size)} · ${categoryLabel(entry.category)}`}
+          </span>
+          {archiveBadge}
         </div>
         {metaBadges}
       </div>
@@ -266,6 +283,9 @@ export function useFileEntryInteractions({
   )
 
   const dragSessionsRef = React.useRef<Map<string, FolioFileDragSession>>(new Map())
+  const materializedRef = React.useRef<Map<string, string>>(new Map())
+  const materializingRef = React.useRef<Map<string, Promise<string | null>>>(new Map())
+  const archiveDragHintRef = React.useRef<Set<string>>(new Set())
 
   React.useEffect(() => {
     return () => {
@@ -276,24 +296,74 @@ export function useFileEntryInteractions({
     }
   }, [])
 
-  const handleEntryPointerDown = React.useCallback(
-    (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>): void => {
-      if (event.button !== 0 || entry.isDir || !interactions) return
-      const prev = dragSessionsRef.current.get(entry.path)
-      if (prev) prev.dispose()
-      const session = interactions.createFileDragSession(
+  /** 归档内条目要先提取成实体文件，拖到资源管理器才会真的带出文件。 */
+  const materializeEntry = React.useCallback((entry: FileEntry): Promise<string | null> => {
+    if (!isArchiveEntry(entry)) return Promise.resolve(entry.path)
+    const cached = materializedRef.current.get(entry.path)
+    if (cached) return Promise.resolve(cached)
+    const pending = materializingRef.current.get(entry.path)
+    if (pending) return pending
+    const promise = rpcCall<{
+      readonly results: ReadonlyArray<{ readonly path: string; readonly localPath: string | null }>
+    }>('files.project.materialize', { paths: [entry.path] })
+      .then(res => {
+        const localPath = res.results?.find(item => item.path === entry.path)?.localPath ?? null
+        if (localPath) materializedRef.current.set(entry.path, localPath)
+        return localPath
+      })
+      .catch(() => null)
+      .finally(() => {
+        materializingRef.current.delete(entry.path)
+      })
+    materializingRef.current.set(entry.path, promise)
+    return promise
+  }, [])
+
+  const createDragSession = React.useCallback(
+    (entry: FileEntry, localPath: string | null): FolioFileDragSession | null => {
+      if (!interactions) return null
+      return interactions.createFileDragSession(
         {
           kind: 'url',
           url: buildDownloadUrl(entry),
           name: entry.name,
           mediaType: entry.mime,
         },
-        { paths: [entry.path], sourceWorkspace: 'files' },
+        { paths: localPath ? [localPath] : [], sourceWorkspace: 'files' },
       )
+    },
+    [interactions],
+  )
+
+  const handleEntryPointerDown = React.useCallback(
+    (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>): void => {
+      if (event.button !== 0 || entry.isDir || !interactions) return
+      const prev = dragSessionsRef.current.get(entry.path)
+      if (prev) {
+        prev.dispose()
+        dragSessionsRef.current.delete(entry.path)
+      }
+
+      if (isArchiveEntry(entry)) {
+        // 按下就先提取：等用户真的拖动时多半已经拿到实体路径，原生拖出即可工作。
+        void materializeEntry(entry).then(localPath => {
+          if (!localPath) return
+          const existing = dragSessionsRef.current.get(entry.path)
+          existing?.dispose()
+          const session = createDragSession(entry, localPath)
+          if (!session) return
+          dragSessionsRef.current.set(entry.path, session)
+          session.prepare()
+        })
+        return
+      }
+
+      const session = createDragSession(entry, entry.path)
+      if (!session) return
       dragSessionsRef.current.set(entry.path, session)
       session.prepare()
     },
-    [interactions],
+    [createDragSession, interactions, materializeEntry],
   )
 
   const handleEntryDragStart = React.useCallback(
@@ -301,24 +371,29 @@ export function useFileEntryInteractions({
       if (entry.isDir || !interactions || !event.dataTransfer) return
       let session = dragSessionsRef.current.get(entry.path)
       if (!session) {
-        session = interactions.createFileDragSession(
-          {
-            kind: 'url',
-            url: buildDownloadUrl(entry),
-            name: entry.name,
-            mediaType: entry.mime,
-          },
-          { paths: [entry.path], sourceWorkspace: 'files' },
-        )
-        dragSessionsRef.current.set(entry.path, session)
+        if (isArchiveEntry(entry)) {
+          // 首次拖出时提取可能还没完成，先继续提取并用 URL 兜底，下次拖动就是原生文件。
+          void materializeEntry(entry)
+          if (!archiveDragHintRef.current.has(entry.path)) {
+            archiveDragHintRef.current.add(entry.path)
+            toast({
+              title: '归档文件正在提取',
+              description: '首次拖出需要先从归档解出文件，稍候再拖一次即可直接拖到资源管理器。',
+              tone: 'neutral',
+            })
+          }
+        }
+        session = createDragSession(entry, isArchiveEntry(entry) ? null : entry.path) ?? undefined
+        if (session) dragSessionsRef.current.set(entry.path, session)
       }
+      if (!session) return
       const continueBrowserDrag = session.start(event.dataTransfer, event.currentTarget)
       if (!continueBrowserDrag) {
         // Electron Desktop native drag took over; cancel browser drag so OS drag proceeds.
         event.preventDefault()
       }
     },
-    [interactions],
+    [createDragSession, interactions, materializeEntry],
   )
 
   const handleEntryDragEnd = React.useCallback((entry: FileEntry): void => {

@@ -101,6 +101,8 @@ function createInitialPane(id: PaneId, prefs: PersistedFilesPrefs): PaneState {
         : 'name',
     sortDir: prefs.sortDir === 'desc' ? 'desc' : 'asc',
     showHidden: Boolean(prefs.showHidden),
+    archiveOnly: false,
+    project: null,
     loading: false,
     error: null,
     selectedPath: null,

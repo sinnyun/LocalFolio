@@ -509,6 +509,29 @@ describe('@folio/base-collection-ui', () => {
       fireEvent.click(container.querySelector('[data-lf-collection-group-toggle="alpha"]')!)
       expect(screen.queryByText('alpha-59.jpg')).toBeNull()
     })
+
+    it('renders type filter, grouping, and sorting as icon menus', () => {
+      render(<BrowserHarness />)
+
+      // 文本下拉已全部收敛成图标按钮 + 菜单
+      expect(screen.queryAllByRole('combobox')).toHaveLength(0)
+
+      const openMenu = (trigger: HTMLElement): void => {
+        fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+      }
+
+      openMenu(screen.getByRole('button', { name: '按类型筛选：全部分类' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '图片' }))
+      expect(screen.getByRole('button', { name: '按类型筛选：图片' })).toBeTruthy()
+
+      openMenu(screen.getByRole('button', { name: '分组方式：不分组' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '按时间分组' }))
+      expect(screen.getByRole('button', { name: '分组方式：按时间分组' })).toBeTruthy()
+
+      openMenu(screen.getByRole('button', { name: '排序依据：按名称' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '按时间' }))
+      expect(screen.getByRole('button', { name: '排序依据：按时间' })).toBeTruthy()
+    })
   })
 
   describe('LocalFilePickerDialog', () => {

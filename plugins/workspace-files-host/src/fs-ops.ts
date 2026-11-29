@@ -13,6 +13,11 @@ import {
   normalizeBrowsePath,
   readImageDimensions,
 } from './classify.js'
+import {
+  loadProjectListing,
+  mergeProjectDirectoryEntries,
+  type FilesProjectProvider,
+} from './project-browse.js'
 import type {
   DirChildGroup,
   FileEntry,
@@ -130,34 +135,52 @@ export interface ListDirectoryOptions {
   readonly path?: string
   readonly showHidden?: boolean
   readonly includeSubdirChildren?: boolean
+  /** 提供后，落在项目库项目里的目录会合并清单条目（归档内的文件也能列出来）。 */
+  readonly projects?: FilesProjectProvider
 }
 
 export async function listDirectory(options: ListDirectoryOptions): Promise<ListDirectoryResult> {
   const rawPath = options.path?.trim() || os.homedir()
   const dirPath = normalizeBrowsePath(rawPath)
   const showHidden = Boolean(options.showHidden)
+  const provider = options.projects
 
-  let st: fs.Stats
+  const match = provider ? await provider.findProjectForPath(dirPath) : null
+  const projectListing = await loadProjectListing(provider, match)
+
+  let st: fs.Stats | null = null
   try {
     st = await fsp.stat(dirPath)
   } catch (error) {
-    throw mapFsError(error, dirPath)
+    // 归档目录本身可能只剩在清单里：有清单条目就当作虚拟目录继续列。
+    if (!projectListing || projectListing.entries.length === 0) {
+      throw mapFsError(error, dirPath)
+    }
   }
-  if (!st.isDirectory()) {
+  if (st && !st.isDirectory()) {
     throw new FolioError('not_a_directory', `目标不是文件夹: ${dirPath}`, 400)
   }
 
-  let dirents: fs.Dirent[]
-  try {
-    dirents = await fsp.readdir(dirPath, { withFileTypes: true })
-  } catch (error) {
-    throw mapFsError(error, dirPath)
+  let dirents: fs.Dirent[] = []
+  if (st) {
+    try {
+      dirents = await fsp.readdir(dirPath, { withFileTypes: true })
+    } catch (error) {
+      if (!projectListing) throw mapFsError(error, dirPath)
+    }
   }
 
   const visibleDirents = showHidden ? dirents : dirents.filter(d => !isHiddenName(d.name))
   const truncated = visibleDirents.length > MAX_DIR_ENTRIES
   const sliced = truncated ? visibleDirents.slice(0, MAX_DIR_ENTRIES) : visibleDirents
-  const entries = await statDirentsInBatches(dirPath, sliced, true)
+  const realEntries = await statDirentsInBatches(dirPath, sliced, true)
+  const entries = mergeProjectDirectoryEntries({
+    dirPath,
+    realEntries,
+    match,
+    listing: projectListing,
+    showHidden,
+  })
 
   const childGroups: DirChildGroup[] = []
   if (options.includeSubdirChildren) {
@@ -167,6 +190,30 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
       .slice(0, MAX_SUBDIR_GROUPS)
 
     for (const subdir of subdirs) {
+      const subListing =
+        provider && subdir.projectId && subdir.projectRelPath
+          ? await provider.listProjectDirectory(subdir.projectId, subdir.projectRelPath).catch(() => null)
+          : null
+
+      if (subdir.archiveOnly) {
+        if (!subListing) continue
+        const subEntries = mergeProjectDirectoryEntries({
+          dirPath: subdir.path,
+          realEntries: [],
+          match: match ? { ...match, relPath: subdir.projectRelPath ?? match.relPath } : null,
+          listing: subListing,
+          showHidden,
+        })
+        childGroups.push({
+          folderName: subdir.name,
+          folderPath: subdir.path,
+          entries: subEntries,
+          totalChildren: subEntries.length,
+          truncated: false,
+        })
+        continue
+      }
+
       try {
         const subDirents = await fsp.readdir(subdir.path, { withFileTypes: true })
         const visibleSub = showHidden
@@ -174,12 +221,19 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
           : subDirents.filter(d => !isHiddenName(d.name))
         const subTruncated = visibleSub.length > MAX_SUBDIR_CHILDREN
         const subSliced = subTruncated ? visibleSub.slice(0, MAX_SUBDIR_CHILDREN) : visibleSub
-        const subEntries = await statDirentsInBatches(subdir.path, subSliced, true)
+        const realSubEntries = await statDirentsInBatches(subdir.path, subSliced, true)
+        const subEntries = mergeProjectDirectoryEntries({
+          dirPath: subdir.path,
+          realEntries: realSubEntries,
+          match: match ? { ...match, relPath: subdir.projectRelPath ?? match.relPath } : null,
+          listing: subListing,
+          showHidden,
+        })
         childGroups.push({
           folderName: subdir.name,
           folderPath: subdir.path,
           entries: subEntries,
-          totalChildren: visibleSub.length,
+          totalChildren: Math.max(visibleSub.length, subEntries.length),
           truncated: subTruncated,
         })
       } catch {
@@ -188,14 +242,25 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
     }
   }
 
+  const project = projectListing?.project ?? match?.project ?? null
+
   return {
     path: dirPath,
     parentPath: getParentPath(dirPath),
     breadcrumbs: buildBreadcrumbs(dirPath),
     entries,
     childGroups,
-    totalEntries: visibleDirents.length,
+    totalEntries: entries.length,
     truncated,
+    archiveOnly: st === null,
+    project: project
+      ? {
+          id: project.id,
+          name: project.name,
+          archived: project.archived,
+          archiveFileName: project.archiveFileName,
+        }
+      : null,
   }
 }
 
@@ -280,21 +345,180 @@ export async function statEntries(
   return out
 }
 
-export async function inspectFile(targetRawPath: string): Promise<FileInspectResult> {
+export interface InspectFileOptions {
+  /** 提供后，磁盘上没有实体的归档条目会临时提取出来再读尺寸 / 文本预览。 */
+  readonly projects?: FilesProjectProvider
+}
+
+function posixDirname(relPath: string): string {
+  const idx = relPath.lastIndexOf('/')
+  return idx > 0 ? relPath.slice(0, idx) : ''
+}
+
+/**
+ * 归档内条目的详情：先把条目提取到缓存，再按真实文件读尺寸与文本预览，
+ * 但返回的 `entry.path` 仍然保持虚拟路径（界面上的身份不能变成缓存路径）。
+ */
+async function inspectProjectVirtualEntry(
+  targetPath: string,
+  provider: FilesProjectProvider,
+): Promise<FileInspectResult | null> {
+  const match = await provider.findProjectForPath(targetPath)
+  if (!match || !match.relPath) return null
+
+  const listing = await provider.listProjectDirectory(match.project.id, posixDirname(match.relPath))
+  const meta = listing?.entries.find(item => item.relPath === match.relPath)
+  if (!meta) return null
+
+  const name = meta.name
+  const isHidden = isHiddenName(name)
+
+  if (meta.isDir) {
+    const childListing = await provider.listProjectDirectory(match.project.id, match.relPath)
+    const children = childListing?.entries.length ?? 0
+    const folders = childListing?.entries.filter(item => item.isDir).length ?? 0
+    return {
+      entry: {
+        name,
+        path: targetPath,
+        ext: '',
+        isDir: true,
+        isSymlink: false,
+        isHidden,
+        size: 0,
+        mtimeMs: meta.mtimeMs,
+        ctimeMs: meta.mtimeMs,
+        category: 'folder',
+        mime: 'inode/directory',
+        thumbSupported: true,
+        projectId: match.project.id,
+        projectRelPath: match.relPath,
+        archiveOnly: true,
+      },
+      resolvedPath: targetPath,
+      parentPath: getParentPath(targetPath),
+      readonly: true,
+      childCount: children,
+      folderChildCount: folders,
+      fileChildCount: children - folders,
+      imageDimensions: null,
+      textPreview: null,
+      textTruncated: false,
+      mediaUrl: null,
+      thumbUrl: null,
+    }
+  }
+
+  const resolved = await provider.resolveProjectFile(match.project.id, match.relPath, 'media')
+  if (!resolved) return null
+  const localPath = normalizeBrowsePath(resolved.localPath)
+  const classification = classifyFile(name, false)
+
+  const st = await fsp.stat(localPath).catch(() => null)
+  const size = st?.isFile() ? st.size : meta.size
+  const mtimeMs = st?.isFile() ? st.mtimeMs : meta.mtimeMs
+
+  let imageDimensions: { readonly width: number; readonly height: number } | null = null
+  let textPreview: string | null = null
+  let textTruncated = false
+
+  if (classification.category === 'image') {
+    imageDimensions = await readImageDimensions(localPath, classification.ext)
+  }
+  if (isTextPreviewable(classification.ext)) {
+    let handle: fsp.FileHandle | null = null
+    try {
+      handle = await fsp.open(localPath, 'r')
+      const buf = Buffer.allocUnsafe(TEXT_PREVIEW_BYTES)
+      const { bytesRead } = await handle.read(buf, 0, buf.length, 0)
+      const slice = buf.subarray(0, bytesRead)
+      if (!slice.includes(0)) {
+        textPreview = slice.toString('utf8')
+        textTruncated = size > TEXT_PREVIEW_BYTES
+      }
+    } catch {
+      // Ignore unreadable text preview
+    } finally {
+      await handle?.close().catch(() => {})
+    }
+  }
+
+  const params = new URLSearchParams({
+    projectId: match.project.id,
+    relPath: match.relPath,
+    v: String(Math.trunc(mtimeMs)),
+  })
+  const mediaUrl = isStreamableMediaExt(classification.ext)
+    ? `/lf/projects/media?${params.toString()}`
+    : null
+  const thumbParams = new URLSearchParams({
+    projectId: match.project.id,
+    relPath: match.relPath,
+    ...(meta.thumbKey ? { tk: meta.thumbKey } : {}),
+    v: String(Math.trunc(mtimeMs)),
+  })
+  const thumbUrl = classification.thumbSupported
+    ? `/lf/projects/thumb?${thumbParams.toString()}`
+    : null
+
+  return {
+    entry: {
+      name,
+      path: targetPath,
+      ext: classification.ext,
+      isDir: false,
+      isSymlink: false,
+      isHidden,
+      size,
+      mtimeMs,
+      ctimeMs: mtimeMs,
+      category: classification.category,
+      mime: classification.mime,
+      thumbSupported: classification.thumbSupported,
+      projectId: match.project.id,
+      projectRelPath: match.relPath,
+      ...(meta.thumbKey ? { projectThumbKey: meta.thumbKey } : {}),
+      archiveOnly: true,
+    },
+    resolvedPath: localPath,
+    parentPath: getParentPath(targetPath),
+    readonly: true,
+    childCount: null,
+    folderChildCount: null,
+    fileChildCount: null,
+    imageDimensions,
+    textPreview,
+    textTruncated,
+    mediaUrl,
+    thumbUrl,
+  }
+}
+
+export async function inspectFile(
+  targetRawPath: string,
+  options: InspectFileOptions = {},
+): Promise<FileInspectResult> {
   const targetPath = normalizeBrowsePath(targetRawPath)
   if (!targetPath) {
     throw new FolioError('invalid_path', '文件路径不能为空', 400)
   }
 
   let entry: FileEntry | null
+  let statError: unknown = null
   try {
     await fsp.lstat(targetPath)
     entry = await buildFileEntry(targetPath, path.basename(targetPath) || targetPath)
   } catch (error) {
-    throw mapFsError(error, targetPath)
+    statError = error
+    entry = null
   }
+
   if (!entry) {
-    throw new FolioError('not_found', `无法读取文件信息: ${targetPath}`, 404)
+    if (options.projects) {
+      const virtual = await inspectProjectVirtualEntry(targetPath, options.projects).catch(() => null)
+      if (virtual) return virtual
+    }
+    throw mapFsError(statError, targetPath)
   }
 
   let resolvedPath = entry.path

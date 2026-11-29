@@ -415,6 +415,14 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
               {categoryLabel(entry.category)}
               {!entry.isDir ? ` · ${formatBytes(entry.size)}` : ''}
             </p>
+            {entry.archiveOnly ? (
+              <p
+                data-lf-inspector-archive=""
+                className="mt-1 text-[11px] leading-snug text-sky-600 dark:text-sky-400"
+              >
+                此条目只存在于归档包内：预览与打开会先按需提取到本地缓存，复制和拖出拿到的也是归档里的原文件。
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -433,7 +441,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
             variant="outline"
             size="sm"
             data-lf-inspector-reveal=""
-            onClick={() => void revealInExplorer(fullPath)}
+            onClick={() => void revealInExplorer(entry.archiveOnly ? entry.path : fullPath)}
           >
             <ExternalLink size={13} />
             <span>在资源管理器中打开</span>
@@ -443,6 +451,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
             variant="outline"
             size="sm"
             data-lf-inspector-properties=""
+            disabled={entry.archiveOnly}
             onClick={() => ops.requestProperties(entry.path)}
           >
             <span>属性…</span>
@@ -461,6 +470,7 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
             <Button
               variant="outline"
               size="sm"
+              disabled={entry.archiveOnly}
               onClick={() => void ops.openTerminal(entry.path)}
             >
               <span>在终端中打开</span>

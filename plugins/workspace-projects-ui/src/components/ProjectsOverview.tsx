@@ -1,14 +1,20 @@
 import * as React from 'react'
-import { useVirtualGroupedGrid } from '@folio/base-collection-ui/client'
+import { CollectionIconMenu, useVirtualGroupedGrid } from '@folio/base-collection-ui/client'
 import type { FrameViewProps, ProjectsUiExtension } from '@folio/base-contract'
 import {
+  ArrowDownAZ,
+  ArrowUpDown,
   Check,
   CheckSquare,
+  Clock,
   FolderOpen,
   FolderPlus,
+  HardDrive,
   Layers,
+  LayoutGrid,
   Search,
   Sparkles,
+  Tag,
   X,
 } from 'lucide-react'
 import {
@@ -21,11 +27,6 @@ import {
   EmptyMedia,
   EmptyTitle,
   Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
   cn,
 } from '@folio/base-ui-kit/client'
@@ -43,6 +44,18 @@ const CARD_DIMENSIONS: Record<
   md: { minWidth: 204, rowHeight: 264, thumbClass: 'h-32' },
   lg: { minWidth: 252, rowHeight: 312, thumbClass: 'h-44' },
 }
+
+const OVERVIEW_SORT_OPTIONS = [
+  { value: 'name', label: '按名称', icon: ArrowDownAZ },
+  { value: 'mtime', label: '按最近扫描', icon: Clock },
+  { value: 'size', label: '按体积', icon: HardDrive },
+] as const
+
+const OVERVIEW_ZOOM_OPTIONS = [
+  { value: 'sm', label: '小卡' },
+  { value: 'md', label: '中卡' },
+  { value: 'lg', label: '大卡' },
+] as const
 
 interface OverviewGroup {
   readonly id: string
@@ -274,6 +287,13 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
     [allProjects, selectedProjectIds],
   )
   const hasFilters = Boolean(overviewSearchQuery.trim() || overviewTagFilter || overviewOnlyChanged)
+  const tagFilterOptions = React.useMemo(
+    () => [
+      { value: 'all', label: '全部标签' },
+      ...overviewAvailableTags.map(tag => ({ value: tag, label: `#${tag}` })),
+    ],
+    [overviewAvailableTags],
+  )
   const scopeTitle = overviewShowAll ? '全部项目' : activeLibrary?.name ?? '项目库'
   const scopeSubtitle = overviewShowAll
     ? `${libraries.length} 个项目库 · 点击卡片进入项目`
@@ -375,50 +395,31 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
             ) : null}
           </div>
 
-          <Select
+          <CollectionIconMenu
+            icon={Tag}
+            label="按标签筛选"
             value={overviewTagFilter ?? 'all'}
-            onValueChange={value => setOverviewTagFilter(value === 'all' ? null : value)}
-          >
-            <SelectTrigger className="h-7 w-24 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部标签</SelectItem>
-              {overviewAvailableTags.map(tag => (
-                <SelectItem key={tag} value={tag}>
-                  #{tag}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onChange={value => setOverviewTagFilter(value === 'all' ? null : value)}
+            options={tagFilterOptions}
+          />
 
-          <Select
+          <CollectionIconMenu
+            icon={ArrowUpDown}
+            label="项目排序"
             value={overviewSortMode}
-            onValueChange={value => setOverviewSortMode(value as SortMode)}
-          >
-            <SelectTrigger className="h-7 w-20 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="name">按名称</SelectItem>
-              <SelectItem value="mtime">按最近扫描</SelectItem>
-              <SelectItem value="size">按体积</SelectItem>
-            </SelectContent>
-          </Select>
+            onChange={value => setOverviewSortMode(value as SortMode)}
+            options={OVERVIEW_SORT_OPTIONS}
+            active={false}
+          />
 
-          <Select
+          <CollectionIconMenu
+            icon={LayoutGrid}
+            label="卡片尺寸"
             value={overviewCardZoom}
-            onValueChange={value => setOverviewCardZoom(value as CardZoom)}
-          >
-            <SelectTrigger className="h-7 w-20 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="sm">小卡</SelectItem>
-              <SelectItem value="md">中卡</SelectItem>
-              <SelectItem value="lg">大卡</SelectItem>
-            </SelectContent>
-          </Select>
+            onChange={value => setOverviewCardZoom(value as CardZoom)}
+            options={OVERVIEW_ZOOM_OPTIONS}
+            active={false}
+          />
 
           <Button
             type="button"

@@ -46,6 +46,14 @@ export function makeEntry(overrides: Partial<FileEntry> & { name: string }): Fil
     category: overrides.category ?? (isDir ? 'folder' : 'document'),
     mime: overrides.mime ?? (isDir ? 'inode/directory' : 'text/plain'),
     thumbSupported: overrides.thumbSupported ?? false,
+    ...(overrides.projectId !== undefined ? { projectId: overrides.projectId } : {}),
+    ...(overrides.projectRelPath !== undefined
+      ? { projectRelPath: overrides.projectRelPath }
+      : {}),
+    ...(overrides.projectThumbKey !== undefined
+      ? { projectThumbKey: overrides.projectThumbKey }
+      : {}),
+    ...(overrides.archiveOnly !== undefined ? { archiveOnly: overrides.archiveOnly } : {}),
   }
 }
 
@@ -59,7 +67,7 @@ export function findByDataAttr(attr: string, value: string): HTMLElement | null 
  * 重置 fixture 与全部替身：收藏 / 标签 / 文件元数据为空、标签计数从元数据推导，
  * 目录树固定为 `C:\Data`（含 `SubFolder` 子目录），与用例里的断言保持一致。
  */
-export function installFilesHarness(): void {
+export function installFilesHarness(options: { readonly archiveEntry?: boolean } = {}): void {
   frameStore.reset()
   window.localStorage.clear()
   rpcCalls.length = 0
@@ -103,6 +111,24 @@ export function installFilesHarness(): void {
       category: 'document',
       size: 320,
     }),
+    // 归档项目里的逻辑文件：磁盘上没有实体，缩略图与打开都走项目库路由。
+    ...(options.archiveEntry
+      ? [
+          makeEntry({
+            name: 'archived.psd',
+            path: 'C:\\Data\\archived.psd',
+            ext: '.psd',
+            category: 'image',
+            mime: 'image/vnd.adobe.photoshop',
+            size: 8192,
+            thumbSupported: true,
+            projectId: 'prj_archive',
+            projectRelPath: 'renders/archived.psd',
+            projectThumbKey: 'tk_archived',
+            archiveOnly: true,
+          }),
+        ]
+      : []),
   ]
 
   const subEntries: FileEntry[] = [
@@ -206,6 +232,21 @@ export function installFilesHarness(): void {
             : [],
           totalEntries: dataEntries.length,
           truncated: false,
+        })
+      }
+
+      if (actionId === 'files.project.materialize') {
+        const paths = Array.isArray((body as { paths?: unknown }).paths)
+          ? ((body as { paths: string[] }).paths)
+          : []
+        return okJson({
+          results: paths.map(target => ({
+            path: target,
+            localPath: target.replace('C:\\Data\\', 'C:\\Cache\\'),
+            archiveOnly: Boolean(
+              allKnownEntries.find(item => item.path === target)?.archiveOnly,
+            ),
+          })),
         })
       }
 

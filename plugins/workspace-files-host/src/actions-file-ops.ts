@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import {
@@ -28,6 +29,14 @@ import { searchFiles } from './search.js'
 export interface FileOpsActionOptions {
   readonly runtime: FolioRuntimeService
   readonly native?: FolioNativeService
+  /**
+   * 归档内条目没有磁盘实体：打开前交给项目库解析器提取一次。
+   * 返回 null 表示不是项目内文件或解析不出来，按原逻辑处理。
+   */
+  readonly resolveProjectTarget?: (
+    targetPath: string,
+    purpose: 'open',
+  ) => Promise<{ readonly localPath: string; readonly extractedFromArchive: boolean } | null>
 }
 
 function parentOf(targetPath: string): string {
@@ -46,9 +55,13 @@ async function mapped<T>(operation: () => Promise<T>, targetPath: string): Promi
   }
 }
 
+async function fspAccess(targetPath: string): Promise<boolean> {
+  const st = await fsp.stat(targetPath).catch(() => null)
+  return Boolean(st)
+}
+
 export function createFileOpsActionDisposers(options: FileOpsActionOptions): Array<() => void> {
   const { runtime, native } = options
-
   return [
     runtime.registerAction(
       defineAction({
@@ -262,7 +275,18 @@ export function createFileOpsActionDisposers(options: FileOpsActionOptions): Arr
           if (!native) {
             throw new FolioError('native_unavailable', '基础桌面原生服务未就绪', 503)
           }
-          return openWithDefaultApp(input.path, native)
+          let targetPath = input.path
+          let extractedFromArchive = false
+          const exists = await fspAccess(input.path)
+          if (!exists) {
+            const resolved = await options.resolveProjectTarget?.(input.path, 'open')
+            if (resolved) {
+              targetPath = resolved.localPath
+              extractedFromArchive = resolved.extractedFromArchive
+            }
+          }
+          const result = await openWithDefaultApp(targetPath, native)
+          return { ...result, extractedFromArchive }
         },
       }),
     ),

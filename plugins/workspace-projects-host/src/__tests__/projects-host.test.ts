@@ -718,4 +718,128 @@ describe('@folio/workspace-projects-host', () => {
     tasksHost.dispose()
     runtime.dispose()
   })
+
+  it('exposes path lookup, per-directory listings, and resolver-based resolution for the file browser', async () => {
+    const dataDir = await makeTempDir()
+    const libRoot = await makeTempDir()
+    const projDir = path.join(libRoot, 'Archived Archive')
+    await fsp.mkdir(path.join(projDir, 'renders'), { recursive: true })
+    await fsp.writeFile(path.join(projDir, 'renders', 'hero.psd'), 'psd-bytes')
+    await fsp.writeFile(path.join(projDir, 'brief.md'), '# brief')
+
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({
+      storage,
+      admit: () => true,
+      trustedOrigins: [],
+    })
+    const tasksHost = registerBaseTasksHost({ runtime })
+    const nativeCalls = { renderCount: 0, opened: [] as string[], revealed: [] as string[] }
+    const native = createMockNative(nativeCalls)
+    const thumbs = createFolioThumbsService({ native, tasks: tasksHost.service })
+    const host = createWorkspaceProjectsHost({
+      runtime,
+      storage,
+      tasks: tasksHost.service,
+      native,
+      thumbs,
+      workerPath: null,
+    })
+
+    try {
+      await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
+      await waitForTasksDone(runtime, 'projects')
+      const [project] = await host.service.listProjects()
+      expect(project).toBeTruthy()
+
+      // 1. 路径匹配：项目根、子目录命中；项目外不命中
+      expect(await host.service.findProjectForPath(projDir)).toMatchObject({
+        relPath: '',
+        project: { id: project!.id },
+      })
+      expect(await host.service.findProjectForPath(path.join(projDir, 'renders'))).toMatchObject({
+        relPath: 'renders',
+      })
+      expect(await host.service.findProjectForPath(path.join(libRoot, 'not-a-project'))).toBeNull()
+
+      // 2. 模拟归档后的状态：源文件已清理，条目只剩在清单里
+      await fsp.rm(path.join(projDir, 'renders'), { recursive: true, force: true })
+      await fsp.rm(path.join(projDir, 'brief.md'), { force: true })
+      await host.service.updateProjectArchiveMeta(project!.id, {
+        mode: 'archived',
+        engine: 'zpaqfranz',
+        archiveFileName: 'Archived Archive.zpaq',
+        archiveBytes: 100,
+        originalBytes: 200,
+        archivedFileCount: 2,
+        archivedAt: Date.now(),
+        sourceDisposal: 'delete',
+      })
+
+      const rootListing = await host.service.listProjectDirectory(project!.id, '')
+      expect(rootListing?.entries.map(entry => entry.name).sort()).toEqual(['brief.md', 'renders'])
+      const brief = rootListing!.entries.find(entry => entry.name === 'brief.md')!
+      expect(brief.archiveOnly).toBe(true)
+      const renders = rootListing!.entries.find(entry => entry.name === 'renders')!
+      expect(renders).toMatchObject({ isDir: true, archiveOnly: true })
+
+      const subListing = await host.service.listProjectDirectory(project!.id, 'renders')
+      expect(subListing?.entries).toHaveLength(1)
+      expect(subListing?.entries[0]).toMatchObject({
+        name: 'hero.psd',
+        isDir: false,
+        archiveOnly: true,
+      })
+      expect(subListing?.entries[0]?.thumbKey).toBeTruthy()
+
+      // 3. 归档条目交给扩展解析器；磁盘上还在的文件不走解析器
+      const extractedPath = path.join(dataDir, 'extracted-hero.psd')
+      await fsp.writeFile(extractedPath, 'psd-bytes')
+      const disposeResolver = host.service.registerFileResolver({
+        id: 'test-archive-resolver',
+        order: 1,
+        async resolveForOpen(ctx) {
+          if (ctx.relPath !== 'renders/hero.psd') return null
+          return { localPath: extractedPath, extractedFromArchive: true }
+        },
+        async resolveForMedia(ctx) {
+          if (ctx.relPath !== 'renders/hero.psd') return null
+          return { localPath: extractedPath }
+        },
+        async resolveForReveal() {
+          return { localPath: projDir }
+        },
+      })
+
+      try {
+        const resolved = await host.service.resolveProjectFile(
+          project!.id,
+          'renders/hero.psd',
+          'open',
+        )
+        expect(resolved).toMatchObject({
+          localPath: extractedPath,
+          extractedFromArchive: true,
+        })
+        expect(resolved?.thumbKey).toBeTruthy()
+
+        const missing = await host.service.resolveProjectFile(project!.id, 'renders/none.psd', 'open')
+        expect(missing).toBeNull()
+
+        // 预览与打开这两个动作共用解析链路
+        await runtime.executeAction('projects.file.open', {
+          projectId: project!.id,
+          relPath: 'renders/hero.psd',
+        })
+        expect(nativeCalls.opened[0]).toBe(extractedPath)
+      } finally {
+        disposeResolver()
+      }
+    } finally {
+      host.dispose()
+      thumbs.dispose()
+      tasksHost.dispose()
+      runtime.dispose()
+    }
+  })
 })

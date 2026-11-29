@@ -25,6 +25,22 @@ export interface FileEntry {
   readonly category: FileCategory
   readonly mime: string
   readonly thumbSupported: boolean
+  /** 条目所属的项目库项目；只在浏览项目目录时出现。 */
+  readonly projectId?: string
+  /** 相对项目根的 posix 路径（`a/b.png`）。 */
+  readonly projectRelPath?: string
+  /** 项目清单里记录的缩略图键，归档内条目靠它取项目侧缓存缩略图。 */
+  readonly projectThumbKey?: string
+  /** true 表示磁盘上没有实体，只能从归档包里按需提取。 */
+  readonly archiveOnly?: boolean
+}
+
+/** 当前目录落在哪个项目库项目里；界面据此切换成项目浏览语义。 */
+export interface ProjectFolderContext {
+  readonly id: string
+  readonly name: string
+  readonly archived: boolean
+  readonly archiveFileName: string | null
 }
 
 export interface DriveInfo {
@@ -67,6 +83,10 @@ export interface ListDirectoryResult {
   readonly childGroups: readonly DirChildGroup[]
   readonly totalEntries: number
   readonly truncated: boolean
+  /** 目录本身只存在于归档清单里（磁盘上没有这个文件夹）。 */
+  readonly archiveOnly: boolean
+  /** 当前目录属于某个项目库项目时给出，界面用于展示「项目内 / 已归档」状态。 */
+  readonly project?: ProjectFolderContext | null
 }
 
 export interface TreeNodeInfo {

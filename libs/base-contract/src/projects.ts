@@ -119,6 +119,42 @@ export interface ProjectHostManifestSnapshot {
   readonly files: readonly ProjectHostFileInfo[]
 }
 
+/** `findProjectForPath` 的返回值：命中的项目 + 目标相对项目根的 posix 路径（根为 `''`）。 */
+export interface ProjectPathMatch {
+  readonly project: ProjectHostRecord
+  readonly relPath: string
+}
+
+/**
+ * 项目清单里某一层的条目。`archiveOnly` 表示磁盘上已经没有对应实体：
+ * 文件在归档包里、目录只存在于归档内容中——只有这时才需要临时提取。
+ */
+export interface ProjectDirectoryEntryInfo {
+  readonly relPath: string
+  readonly name: string
+  readonly isDir: boolean
+  readonly size: number
+  readonly mtimeMs: number
+  readonly thumbKey: string | null
+  readonly archiveOnly: boolean
+}
+
+/** `listProjectDirectory` 的结果：某一层的清单条目（不含磁盘上清单外的新文件）。 */
+export interface ProjectDirectoryListing {
+  readonly project: ProjectHostRecord
+  readonly relDir: string
+  readonly entries: readonly ProjectDirectoryEntryInfo[]
+}
+
+export type ProjectFileResolvePurpose = 'open' | 'media' | 'reveal'
+
+export interface ProjectFileResolveResult {
+  readonly localPath: string
+  readonly extractedFromArchive: boolean
+  /** 清单里记录的缩略图键；没有清单条目时为 null。 */
+  readonly thumbKey: string | null
+}
+
 export interface ProjectFileResolveContext {
   readonly project: ProjectHostRecord
   readonly relPath: string
@@ -153,6 +189,26 @@ export interface TemporaryProjectThumbSource {
  */
 export interface FolioProjectsHostService {
   resolveProject(projectId: string): Promise<ProjectHostRecord | null>
+  /**
+   * 判断某个绝对路径是否落在已登记的项目里（项目根或其后代），返回项目与相对路径。
+   * 目标本身不必存在：归档项目的逻辑文件在磁盘上没有实体。
+   */
+  findProjectForPath(targetPath: string): Promise<ProjectPathMatch | null>
+  /** 读取项目清单中某一层（相对项目根的 posix 目录）的条目。清单缺失时返回 null。 */
+  listProjectDirectory(
+    projectId: string,
+    relDir: string,
+  ): Promise<ProjectDirectoryListing | null>
+  /**
+   * 把项目内相对路径解析成可交给系统使用的实际路径：
+   * 磁盘上有实体就直接用；只有归档包里有就走扩展解析器临时提取。
+   */
+  resolveProjectFile(
+    projectId: string,
+    relPath: string,
+    purpose?: ProjectFileResolvePurpose,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<ProjectFileResolveResult | null>
   syncProject(projectId: string, signal?: AbortSignal): Promise<void>
   listProjects(): Promise<readonly ProjectHostRecord[]>
   readProjectSnapshot(

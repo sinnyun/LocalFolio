@@ -158,7 +158,16 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
 
   const previewEntry = React.useCallback(async (entry: FileEntry) => {
     try {
-      await rpcCall('files.preview', { path: entry.path })
+      const result = await rpcCall<{ readonly extractedFromArchive?: boolean }>('files.preview', {
+        path: entry.path,
+      })
+      if (result?.extractedFromArchive) {
+        toast({
+          title: '已从归档提取并预览',
+          description: '文件解到本地缓存后交给 Quick Look，原归档包未被修改。',
+          tone: 'success',
+        })
+      }
     } catch (err) {
       toast({
         title: '无法用 Quick Look 预览',

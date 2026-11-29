@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { rpcCall, rpcCallWithConfirmation } from '@folio/base-contract/rpc'
 import { toast } from '@folio/base-ui-kit/client'
+import { isArchiveEntry } from '../format.js'
 import type { FilesState } from '../state/files-state.js'
 import type { FilesNavigation } from './use-files-navigation.js'
 import type {
@@ -101,9 +102,88 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
     [homeDir, panesRef],
   )
 
+  /** 按大小写不敏感路径在当前两栏里找回条目（选中集合只存路径）。 */
+  const findEntriesByPaths = React.useCallback(
+    (paths: readonly string[]): FileEntry[] => {
+      const wanted = new Set(paths.map(item => item.toLowerCase()))
+      if (wanted.size === 0) return []
+      const found = new Map<string, FileEntry>()
+      for (const paneId of ['left', 'right'] as const) {
+        const pane = panesRef.current[paneId]
+        for (const entry of pane.entries) {
+          const key = entry.path.toLowerCase()
+          if (wanted.has(key) && !found.has(key)) found.set(key, entry)
+        }
+        for (const group of pane.childGroups) {
+          for (const entry of group.entries) {
+            const key = entry.path.toLowerCase()
+            if (wanted.has(key) && !found.has(key)) found.set(key, entry)
+          }
+        }
+      }
+      return Array.from(found.values())
+    },
+    [panesRef],
+  )
+
+  const selectionEntries = React.useCallback(
+    (paneId: PaneId): FileEntry[] => findEntriesByPaths(panesRef.current[paneId].selectedPaths),
+    [findEntriesByPaths, panesRef],
+  )
+
+  /** 归档内条目只读：重命名 / 删除 / 副本这类写操作统一挡在这里并给出原因。 */
+  const guardArchivePaths = React.useCallback(
+    (paths: readonly string[], action: string): boolean => {
+      const blocked = findEntriesByPaths(paths).filter(isArchiveEntry)
+      if (blocked.length === 0) return true
+      toast({
+        title: `归档内文件不能${action}`,
+        description:
+          blocked.length > 1
+            ? `${blocked.length} 个条目只存在于归档包里；可以复制或拖出来再编辑。`
+            : '它只存在于归档包里；可以复制或拖出来再编辑。',
+        tone: 'danger',
+      })
+      return false
+    },
+    [findEntriesByPaths],
+  )
+
+  /** 复制 / 拖出前把归档条目提取成实体路径，后续复制链路完全按普通文件工作。 */
+  const materializePaths = React.useCallback(
+    async (entries: readonly FileEntry[], paths: readonly string[]): Promise<string[]> => {
+      const archiveEntries = entries.filter(isArchiveEntry)
+      if (archiveEntries.length === 0) return [...paths]
+      toast({
+        title: `正在从归档提取 ${archiveEntries.length} 个文件…`,
+        description: '提取到本地缓存后即可复制或拖出。',
+        tone: 'neutral',
+      })
+      const res = await rpcCall<{
+        readonly results: ReadonlyArray<{ readonly path: string; readonly localPath: string | null }>
+      }>('files.project.materialize', { paths: archiveEntries.map(entry => entry.path) })
+      const byPath = new Map(
+        res.results
+          .filter(item => item.localPath)
+          .map(item => [item.path.toLowerCase(), item.localPath!] as const),
+      )
+      return paths.map(item => byPath.get(item.toLowerCase()) ?? item)
+    },
+    [],
+  )
+
   const requestNewFolder = React.useCallback(
     (dirPath?: string) => {
       const base = (dirPath ?? currentDirectory(activePaneIdRef.current)) || homeDir
+      const pane = panesRef.current[activePaneIdRef.current]
+      if (pane.archiveOnly) {
+        toast({
+          title: '归档目录是只读的',
+          description: '这个目录只存在于归档包里，先在项目库中还原源文件再新建。',
+          tone: 'danger',
+        })
+        return
+      }
       setDialog({
         kind: 'name',
         mode: 'new-folder',
@@ -112,12 +192,21 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
         initialName: '新建文件夹',
       })
     },
-    [activePaneIdRef, currentDirectory, homeDir],
+    [activePaneIdRef, currentDirectory, homeDir, panesRef],
   )
 
   const requestNewFile = React.useCallback(
     (dirPath?: string) => {
       const base = (dirPath ?? currentDirectory(activePaneIdRef.current)) || homeDir
+      const pane = panesRef.current[activePaneIdRef.current]
+      if (pane.archiveOnly) {
+        toast({
+          title: '归档目录是只读的',
+          description: '这个目录只存在于归档包里，先在项目库中还原源文件再新建。',
+          tone: 'danger',
+        })
+        return
+      }
       setDialog({
         kind: 'name',
         mode: 'new-file',
@@ -126,32 +215,50 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
         initialName: '新建文本文档.txt',
       })
     },
-    [activePaneIdRef, currentDirectory, homeDir],
+    [activePaneIdRef, currentDirectory, homeDir, panesRef],
   )
 
-  const requestRename = React.useCallback((targetPath: string) => {
-    setDialog({
-      kind: 'name',
-      mode: 'rename',
-      dirPath: '',
-      targetPath,
-      initialName: fileNameOf(targetPath),
-    })
-  }, [])
+  const requestRename = React.useCallback(
+    (targetPath: string) => {
+      if (!guardArchivePaths([targetPath], '重命名')) return
+      setDialog({
+        kind: 'name',
+        mode: 'rename',
+        dirPath: '',
+        targetPath,
+        initialName: fileNameOf(targetPath),
+      })
+    },
+    [guardArchivePaths],
+  )
 
-  const requestDelete = React.useCallback((paths: readonly string[], permanent = false) => {
-    if (paths.length === 0) return
-    setDialog({ kind: 'delete', paths: [...paths], permanent })
-  }, [])
+  const requestDelete = React.useCallback(
+    (paths: readonly string[], permanent = false) => {
+      if (paths.length === 0) return
+      if (!guardArchivePaths(paths, permanent ? '永久删除' : '删除')) return
+      setDialog({ kind: 'delete', paths: [...paths], permanent })
+    },
+    [guardArchivePaths],
+  )
 
-  const requestBatchRename = React.useCallback((paths: readonly string[]) => {
-    if (paths.length === 0) return
-    setDialog({ kind: 'batch-rename', paths: [...paths] })
-  }, [])
+  const requestBatchRename = React.useCallback(
+    (paths: readonly string[]) => {
+      if (paths.length === 0) return
+      if (!guardArchivePaths(paths, '批量重命名')) return
+      setDialog({ kind: 'batch-rename', paths: [...paths] })
+    },
+    [guardArchivePaths],
+  )
 
-  const requestProperties = React.useCallback((targetPath: string) => {
-    setDialog({ kind: 'properties', path: targetPath })
-  }, [])
+  const requestProperties = React.useCallback(
+    (targetPath: string) => {
+      if (!guardArchivePaths([targetPath], '查看磁盘属性')) {
+        return
+      }
+      setDialog({ kind: 'properties', path: targetPath })
+    },
+    [guardArchivePaths],
+  )
 
   const requestSearch = React.useCallback(
     (rootPath?: string, initialQuery?: string) => {
@@ -390,20 +497,42 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
     (paneId: PaneId) => {
       const paths = panesRef.current[paneId].selectedPaths
       if (paths.length === 0) return
-      setClipboard({ mode: 'copy', paths, sourcePaneId: paneId })
-      toast({ title: `已复制 ${paths.length} 项到剪贴板`, tone: 'neutral' })
+      const entries = selectionEntries(paneId)
+      const archiveEntries = entries.filter(isArchiveEntry)
+
+      // 纯磁盘条目走同步路径：剪贴板立即就绪，粘贴不等待任何异步流程。
+      if (archiveEntries.length === 0) {
+        setClipboard({ mode: 'copy', paths, sourcePaneId: paneId })
+        toast({ title: `已复制 ${paths.length} 项到剪贴板`, tone: 'neutral' })
+        return
+      }
+
+      void (async () => {
+        try {
+          const localPaths = await materializePaths(entries, paths)
+          setClipboard({ mode: 'copy', paths: localPaths, sourcePaneId: paneId })
+          toast({ title: `已复制 ${paths.length} 项到剪贴板`, tone: 'neutral' })
+        } catch (error) {
+          toast({
+            title: '无法复制归档内文件',
+            description: error instanceof Error ? error.message : String(error),
+            tone: 'danger',
+          })
+        }
+      })()
     },
-    [panesRef],
+    [materializePaths, panesRef, selectionEntries],
   )
 
   const cutSelection = React.useCallback(
     (paneId: PaneId) => {
       const paths = panesRef.current[paneId].selectedPaths
       if (paths.length === 0) return
+      if (!guardArchivePaths(paths, '剪切')) return
       setClipboard({ mode: 'cut', paths, sourcePaneId: paneId })
       toast({ title: `已剪切 ${paths.length} 项`, tone: 'neutral' })
     },
-    [panesRef],
+    [guardArchivePaths, panesRef],
   )
 
   const pasteInto = React.useCallback(
@@ -413,15 +542,25 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
         return
       }
       const target = destDir || currentDirectory(paneId)
+      const targetPane = panesRef.current[paneId]
+      if (!destDir && targetPane.archiveOnly) {
+        toast({
+          title: '归档目录是只读的',
+          description: '这个目录只存在于归档包里，请先选择磁盘上的目标文件夹。',
+          tone: 'danger',
+        })
+        return
+      }
       await runTransfer(clipboard.paths, target, clipboard.mode === 'cut' ? 'move' : 'copy')
     },
-    [clipboard, currentDirectory, runTransfer],
+    [clipboard, currentDirectory, panesRef, runTransfer],
   )
 
   const duplicateSelection = React.useCallback(
     async (paneId: PaneId) => {
       const paths = panesRef.current[paneId].selectedPaths
       if (paths.length === 0) return
+      if (!guardArchivePaths(paths, '创建副本')) return
       try {
         const result = await rpcCall<{ created: FileEntry[]; failed: unknown[] }>(
           'files.ops.duplicate',
@@ -441,21 +580,32 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
         })
       }
     },
-    [panesRef, refreshOpenPanes],
+    [guardArchivePaths, panesRef, refreshOpenPanes],
   )
 
   const transferSelectionTo = React.useCallback(
     async (paneId: PaneId, destDir: string, mode: TransferMode) => {
       const paths = panesRef.current[paneId].selectedPaths
-      await runTransfer(paths, destDir, mode)
+      if (mode === 'move' && !guardArchivePaths(paths, '移动')) return
+      try {
+        const localPaths = await materializePaths(selectionEntries(paneId), paths)
+        await runTransfer(localPaths, destDir, mode)
+      } catch (error) {
+        toast({
+          title: '无法复制归档内文件',
+          description: error instanceof Error ? error.message : String(error),
+          tone: 'danger',
+        })
+      }
     },
-    [panesRef, runTransfer],
+    [guardArchivePaths, materializePaths, panesRef, runTransfer, selectionEntries],
   )
 
   const transferSelectionViaPicker = React.useCallback(
     async (paneId: PaneId, mode: TransferMode) => {
       const paths = panesRef.current[paneId].selectedPaths
       if (paths.length === 0) return
+      if (mode === 'move' && !guardArchivePaths(paths, '移动')) return
       try {
         const picked = await rpcCall<{
           supported: boolean
@@ -470,7 +620,8 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
           return
         }
         if (picked.cancelled || !picked.folderPath) return
-        await runTransfer(paths, picked.folderPath, mode)
+        const localPaths = await materializePaths(selectionEntries(paneId), paths)
+        await runTransfer(localPaths, picked.folderPath, mode)
       } catch (error) {
         toast({
           title: '无法选择目标文件夹',
@@ -479,12 +630,28 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
         })
       }
     },
-    [currentDirectory, panesRef, runTransfer],
+    [
+      currentDirectory,
+      guardArchivePaths,
+      materializePaths,
+      panesRef,
+      runTransfer,
+      selectionEntries,
+    ],
   )
 
   const openWithDefault = React.useCallback(async (targetPath: string) => {
     try {
-      await rpcCall('files.ops.open', { path: targetPath })
+      const result = await rpcCall<{ extractedFromArchive?: boolean }>('files.ops.open', {
+        path: targetPath,
+      })
+      if (result?.extractedFromArchive) {
+        toast({
+          title: '已从归档提取并打开',
+          description: '文件解到本地缓存后交给系统默认程序，原归档包未被修改。',
+          tone: 'success',
+        })
+      }
     } catch (error) {
       toast({
         title: '无法用默认程序打开',

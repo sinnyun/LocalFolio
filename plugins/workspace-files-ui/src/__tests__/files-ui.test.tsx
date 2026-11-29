@@ -446,6 +446,64 @@ describe('@folio/workspace-files-ui integration', () => {
     expect(releaseMock).toHaveBeenCalledTimes(1)
   })
 
+  it('treats archive-only project entries as read-only and materializes them before copy', async () => {
+    installFilesHarness({ archiveEntry: true })
+    const fallbackMenu = createFallbackMenuStore()
+    const interactions = createFolioInteractionsService({
+      resolveContextMenus: () => undefined,
+      resolveFileDrag: () => undefined,
+      resolveFileActions: () => ({
+        canSaveAs: false,
+        save: vi.fn(async () => undefined),
+        copyImage: vi.fn(async () => {}),
+      }),
+      fallbackMenu,
+    })
+    mountWorkspace(
+      interactions,
+      <FallbackContextMenuHost store={fallbackMenu} onError={() => {}} />,
+    )
+
+    const archived = await waitFor(() => {
+      const el = findByDataAttr('data-lf-file-item', 'C:\\Data\\archived.psd')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(archived.querySelector('[data-lf-entry-archive]')).not.toBeNull()
+
+    // 缩略图走项目库路由：归档内条目没有磁盘实体，只有项目侧缓存缩略图。
+    const thumbHost = findByDataAttr('data-lf-file-thumb', 'C:\\Data\\archived.psd')
+    const thumbSrc = thumbHost?.querySelector('img')?.getAttribute('src') ?? ''
+    expect(thumbSrc).toContain('/lf/projects/thumb?')
+    expect(thumbSrc).toContain('projectId=prj_archive')
+
+    fireEvent.contextMenu(archived, { clientX: 100, clientY: 100 })
+    await waitFor(() => {
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.copy"]')).not.toBeNull()
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.delete"]')).not.toBeNull()
+    })
+    const menuItem = (id: string): HTMLButtonElement =>
+      document.querySelector(`[data-lf-fallback-menuitem="${id}"]`) as HTMLButtonElement
+
+    expect(menuItem('files.delete').disabled).toBe(true)
+    expect(menuItem('files.rename').disabled).toBe(true)
+    expect(menuItem('files.cut').disabled).toBe(true)
+    expect(menuItem('files.move-to').disabled).toBe(true)
+    expect(menuItem('files.copy').disabled).toBe(false)
+    expect(menuItem('files.copy-to').disabled).toBe(false)
+
+    fireEvent.click(menuItem('files.copy'))
+    await waitFor(() => {
+      expect(rpcCalls.some(call => call.actionId === 'files.project.materialize')).toBe(true)
+    })
+    const materializeCall = rpcCalls.find(
+      call => call.actionId === 'files.project.materialize',
+    )!
+    expect((materializeCall.input as { paths: string[] }).paths).toEqual([
+      'C:\\Data\\archived.psd',
+    ])
+  })
+
   it('patches only changed entries on files:changed, bumps single thumb revision, and skips list refetch on meta.set', async () => {
     const heroUpdated: FileEntry = makeEntry({
       name: 'hero.png',

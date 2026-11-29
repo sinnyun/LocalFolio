@@ -11,6 +11,7 @@ import {
   buildDownloadUrl,
   buildMediaUrl,
   getParentDirLabel,
+  isArchiveEntry,
   toPathKey,
 } from '../format.js'
 import { isEqualFileEntry, patchEntriesByPath } from '../merge.js'
@@ -300,6 +301,8 @@ export function useFilesSync(
         const selectionEntries = selectionOf(pane, entry)
         const selectedPaths = selectionEntries.map(item => item.path)
         const batch = selectedPaths.length > 1
+        /** 选中项里有归档内条目时，所有会改动磁盘的菜单项统一禁用。 */
+        const hasArchiveOnly = selectionEntries.some(isArchiveEntry)
         const meta = metadataRef.current.files[toPathKey(entry.path)]
         const currentRating = meta?.rating ?? 0
         const isFav =
@@ -353,6 +356,7 @@ export function useFilesSync(
           {
             id: 'files.cut',
             label: batch ? `剪切 ${selectedPaths.length} 项` : '剪切',
+            disabled: hasArchiveOnly,
             run: () => ops.cutSelection(paneId),
           },
           {
@@ -368,6 +372,7 @@ export function useFilesSync(
           {
             id: 'files.duplicate',
             label: batch ? `创建 ${selectedPaths.length} 个副本` : '创建副本',
+            disabled: hasArchiveOnly,
             run: () => void ops.duplicateSelection(paneId),
           },
           {
@@ -378,30 +383,33 @@ export function useFilesSync(
           {
             id: 'files.move-to',
             label: '移动到…',
+            disabled: hasArchiveOnly,
             run: () => void ops.transferSelectionViaPicker(paneId, 'move'),
           },
           {
             id: 'files.rename',
             label: '重命名…',
-            disabled: batch,
+            disabled: batch || hasArchiveOnly,
             run: () => ops.requestRename(entry.path),
           },
           {
             id: 'files.batch-rename',
             label: `批量重命名 ${selectedPaths.length} 项…`,
-            disabled: !batch,
+            disabled: !batch || hasArchiveOnly,
             run: () => ops.requestBatchRename(selectedPaths),
           },
           {
             id: 'files.delete',
             label: batch ? `删除 ${selectedPaths.length} 项到回收站` : '删除到回收站',
             danger: true,
+            disabled: hasArchiveOnly,
             run: () => ops.requestDelete(selectedPaths, false),
           },
           {
             id: 'files.delete-permanent',
             label: '永久删除…',
             danger: true,
+            disabled: hasArchiveOnly,
             run: () => ops.requestDelete(selectedPaths, true),
           },
         )
@@ -464,6 +472,7 @@ export function useFilesSync(
         actions.push({
           id: 'files.toggle-hidden',
           label: entry.isHidden ? '取消系统隐藏属性' : '设置系统隐藏属性',
+          disabled: hasArchiveOnly,
           run: async () => {
             try {
               await rpcCall('files.ops.setHidden', { paths: hiddenPaths, hidden: !entry.isHidden })
@@ -552,7 +561,7 @@ export function useFilesSync(
           {
             id: 'files.properties',
             label: '属性…',
-            disabled: batch,
+            disabled: batch || hasArchiveOnly,
             run: () => ops.requestProperties(entry.path),
           },
           {
@@ -583,7 +592,7 @@ export function useFilesSync(
               : pane.mode === 'search'
                 ? pane.searchRoot ?? ''
                 : ''
-        const canWrite = pane.mode !== 'tag'
+        const canWrite = pane.mode !== 'tag' && !pane.archiveOnly
 
         const actions: FolioContextMenuAction[] = [
           {

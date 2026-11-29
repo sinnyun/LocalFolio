@@ -42,6 +42,12 @@ export {
 } from './components/CollectionBrowser.js'
 
 export {
+  CollectionIconMenu,
+  type CollectionIconMenuProps,
+  type CollectionMenuOption,
+} from './components/CollectionIconMenu.js'
+
+export {
   CollectionToolbar,
   COLLECTION_GROUP_OPTIONS,
   COLLECTION_VIEW_OPTIONS,

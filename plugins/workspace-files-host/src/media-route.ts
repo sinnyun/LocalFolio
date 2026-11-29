@@ -127,7 +127,14 @@ export function createThumbRouteHandler(
   }
 }
 
-export function createMediaRouteHandler(fsService?: FolioFsService): FolioRouteHandler {
+export interface MissingPathResolver {
+  (targetPath: string): Promise<string | null>
+}
+
+export function createMediaRouteHandler(
+  fsService?: FolioFsService,
+  resolveMissingPath?: MissingPathResolver,
+): FolioRouteHandler {
   return async (request: Request): Promise<Response> => {
     if (!fsService) {
       throw new FolioError('fs_unavailable', '基础文件系统服务未就绪', 503)
@@ -137,11 +144,17 @@ export function createMediaRouteHandler(fsService?: FolioFsService): FolioRouteH
     if (!rawPath) {
       throw new FolioError('missing_path', '缺少 path 参数', 400)
     }
-    return fsService.serveMediaFile(request, rawPath, { etagPrefix: 'media' })
+    const targetPath = resolveMissingPath
+      ? (await resolveMissingPath(rawPath).catch(() => null)) ?? rawPath
+      : rawPath
+    return fsService.serveMediaFile(request, targetPath, { etagPrefix: 'media' })
   }
 }
 
-export function createDownloadRouteHandler(fsService?: FolioFsService): FolioRouteHandler {
+export function createDownloadRouteHandler(
+  fsService?: FolioFsService,
+  resolveMissingPath?: MissingPathResolver,
+): FolioRouteHandler {
   return async (request: Request): Promise<Response> => {
     if (!fsService) {
       throw new FolioError('fs_unavailable', '基础文件系统服务未就绪', 503)
@@ -151,6 +164,9 @@ export function createDownloadRouteHandler(fsService?: FolioFsService): FolioRou
     if (!rawPath) {
       throw new FolioError('missing_path', '缺少 path 参数', 400)
     }
-    return fsService.serveDownloadFile(request, rawPath, { etagPrefix: 'dl' })
+    const targetPath = resolveMissingPath
+      ? (await resolveMissingPath(rawPath).catch(() => null)) ?? rawPath
+      : rawPath
+    return fsService.serveDownloadFile(request, targetPath, { etagPrefix: 'dl' })
   }
 }

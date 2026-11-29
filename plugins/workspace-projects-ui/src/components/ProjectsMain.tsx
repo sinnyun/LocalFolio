@@ -6,13 +6,27 @@ import {
 import type { FrameViewProps } from '@folio/base-contract'
 import {
   AlertTriangle,
+  ArrowDownAZ,
   ArrowLeft,
   ChevronsDownUp,
   ChevronsUpDown,
+  Clock,
   ExternalLink,
+  File,
+  FileArchive,
+  FileAudio,
+  FileCode2,
+  FileImage,
+  FileText,
+  FileType,
+  FileVideo,
+  Folder,
   FolderOpen,
   FolderPlus,
+  HardDrive,
+  Layers,
   RefreshCw,
+  Shapes,
 } from 'lucide-react'
 import {
   Badge,
@@ -44,22 +58,22 @@ import { LazyThumbImage } from './LazyThumbImage.js'
 import { ProjectsOverview } from './ProjectsOverview.js'
 
 const CATEGORY_FILTER_OPTIONS = [
-  { value: 'all', label: '全部分类' },
-  { value: 'image', label: '图片' },
-  { value: 'design', label: '设计工程' },
-  { value: 'video', label: '视频' },
-  { value: 'document', label: '文档' },
-  { value: 'audio', label: '音频' },
-  { value: 'code', label: '代码' },
-  { value: 'archive', label: '压缩包' },
-  { value: 'other', label: '其他' },
+  { value: 'all', label: '全部分类', icon: Shapes },
+  { value: 'image', label: '图片', icon: FileImage },
+  { value: 'design', label: '设计工程', icon: Layers },
+  { value: 'video', label: '视频', icon: FileVideo },
+  { value: 'document', label: '文档', icon: FileText },
+  { value: 'audio', label: '音频', icon: FileAudio },
+  { value: 'code', label: '代码', icon: FileCode2 },
+  { value: 'archive', label: '压缩包', icon: FileArchive },
+  { value: 'other', label: '其他', icon: File },
 ] as const
 
 const SORT_OPTIONS = [
-  { value: 'name', label: '按名称' },
-  { value: 'mtime', label: '按修改时间' },
-  { value: 'size', label: '按文件大小' },
-  { value: 'type', label: '按文件类型' },
+  { value: 'name', label: '按名称', icon: ArrowDownAZ },
+  { value: 'mtime', label: '按修改时间', icon: Clock },
+  { value: 'size', label: '按文件大小', icon: HardDrive },
+  { value: 'type', label: '按文件类型', icon: FileType },
 ] as const
 
 interface ProjectFileCardProps {

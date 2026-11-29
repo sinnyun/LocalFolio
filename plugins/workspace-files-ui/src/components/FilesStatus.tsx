@@ -1,5 +1,6 @@
 import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
+import { cn } from '@folio/base-ui-kit/client'
 import {
   useFileMetaRecord,
   useFilesLayout,
@@ -89,6 +90,24 @@ export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProp
         </span>
       ) : null}
       <span className="truncate font-medium text-foreground">{folderLabel}</span>
+      {pane.project ? (
+        <span
+          data-lf-files-project={pane.project.id}
+          title={
+            pane.project.archived
+              ? '项目库项目已归档：缩略图与打开都按需从归档包提取'
+              : '当前目录属于项目库项目'
+          }
+          className={cn(
+            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+            pane.archiveOnly
+              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+              : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {pane.archiveOnly ? '归档目录 · 只读' : pane.project.archived ? '归档项目' : '项目内'}
+        </span>
+      ) : null}
       <span aria-hidden="true" className="opacity-40">
         ·
       </span>

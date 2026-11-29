@@ -6,6 +6,32 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## 0.3.0-alpha.18
+
+本版两块变化：集合视图工具栏从文字下拉改成图标菜单；文件浏览器浏览到项目库项目时自动切换成「归档感知」浏览，归档包里的文件也能看缩略图、双击打开、拖出与复制。
+
+### 文件浏览器 ↔ 项目库归档联动
+
+文件浏览器现在会在浏览到项目库项目时自动切换成「归档感知」浏览：项目里只剩在 `.zpaq` 包里的文件也能看到缩略图、双击打开、拖出和复制，拿到的都是归档里的原文件。
+
+- **契约**（`libs/base-contract`，`projects.ts`）：`folioProjectsHost` 新增三个只读接口——`findProjectForPath`（路径 → 项目 + 相对路径，目标不必存在）、`listProjectDirectory`（清单某一层的条目与 `archiveOnly` 标记）、`resolveProjectFile`（按 `open` / `media` / `reveal` 目的解析实体路径并带回 `thumbKey`），配套 `ProjectPathMatch` / `ProjectDirectoryListing` / `ProjectFileResolveResult` 类型。
+- **项目库后端**（`@folio/workspace-projects-host`，`project-browse.ts`）：实现上述三个接口；把 `projects.file.open|preview|reveal` 里重复的「磁盘优先、再交给 `ProjectFileResolver`」逻辑收成 `resolveProjectFileForPurpose` 一份，`open` 优先 `resolveForOpen`、`media` 反之、`reveal` 只认 `resolveForReveal`。
+- **文件浏览器后端**（`@folio/workspace-files-host`）：`registerWorkspaceFilesHost` 增加可选的 `projects` 取用器（`apply` 里用 `ctx.get('folioProjectsHost')`，没装项目库时完全降级）。项目目录的 `files.list` 合并清单条目、隐藏 zpaq 卷/备份等产物、为只剩在清单里的目录合成可进入的虚拟目录，并在结果里返回 `project` / `archiveOnly`；`files.inspect` 对归档条目先提取再读尺寸与文本，但 `entry.path` 保持虚拟路径、`mediaUrl` / `thumbUrl` 指向项目路由；`files.preview` / `files.ops.open` / `files.reveal` 与 `/lf/files/media`、`/lf/files/download` 在路径不存在时回落项目解析；新增 `files.project.materialize` 把一批条目转成实体路径（最多 200 条）。
+- **文件浏览器界面**（`@folio/workspace-files-ui`）：归档条目显示「归档」徽标，状态栏显示「项目内 / 归档项目 / 归档目录 · 只读」；缩略图改走 `/lf/projects/thumb`，检查器对归档条目禁用属性与终端并提示来源；拖拽在 `pointerdown` 就先提取（首次未就绪时用下载 URL 兜底并提示再拖一次），`复制` / `复制到…` 先提取再进剪贴板与传输任务；`剪切` / `移动` / `重命名` / `删除` / `副本` / `隐藏属性` / `属性` 对归档条目禁用（菜单置灰 + 入口提示），只读目录禁用新建与粘贴。`FileEntry` 增加 `projectId` / `projectRelPath` / `projectThumbKey` / `archiveOnly`，`PaneState` 记录当前目录的 `project` 与 `archiveOnly`。
+- **测试**：`workspace-projects-host` 新增 1 个用例（路径匹配、归档目录清单、解析器回落与 `projects.file.open` 实参）；`workspace-files-host` 新增 `project-browse.test.ts` 4 个用例（清单合并与产物隐藏、缺失目录、预览/打开/定位/materialize 回落、归档条目详情）；`workspace-files-ui` 新增 1 个用例（归档徽标、项目缩略图路由、写操作菜单禁用、复制前 materialize）。全量 `pnpm test` 54 个文件 / 358 用例通过（`base-env-check-host` 那条探测真实可执行文件版本的用例首次全量跑时出现一次环境性波动，单跑与复跑均通过）。真机用临时项目验证：归档（源文件回收）后文件浏览器显示「归档项目 + 归档徽标 + 项目缩略图」，双击 `hero.jpg` 从 `.zpaq` 提取后交给 Quick Look，`Ctrl+C` / `Ctrl+V` 复制出的 `cover.png` 与归档内原文件同为 667 B。
+
+### 集合视图工具栏图标化
+
+文件浏览器与项目库的集合视图工具栏从一排文本下拉改成图标按钮 + 下拉菜单，四区里那一行不再被「按时间分组」「按最近扫描」这类长文案撑开。
+
+- **新原语**（`@folio/base-collection-ui`，`CollectionIconMenu.tsx`）：`size-6` 图标触发器 + 单选菜单（`DropdownMenuRadioGroup`），`title` / `aria-label` 拼成 `${label}：${当前选项}`；`active` 缺省按「当前值 ≠ 第一个选项」推断，让「全部分类 / 不分组 / 默认排序」自然成为未激活态；`CollectionOption` 增加可选 `icon`，菜单项可带图标。该组件随 `@folio/base-collection-ui/client` 导出，工作区可直接在 `extraFilters` 里复用。
+- **统一工具栏**（`CollectionToolbar`）：类型筛选（`ListFilter`）、分组方式（`Layers`，菜单项带 不分组/时间/类型/名称/文件夹 图标）、排序依据（`ArrowUpDown`）改为图标菜单；排序方向仍是独立的升降序图标按钮。缩略图尺寸滑杆的「缩略图」文字换成 `Image` 图标，数值保留。关键词输入框、四视图切换与各工作区插槽不变。
+- **文件浏览器**（`@folio/workspace-files-ui`）：星级筛选同样换成 `Star` 图标菜单（与隐藏文件图标开关并排）；分类与排序菜单项补上对应文件类型图标。原有 `data-lf-files-*` 标记全部保留，只是从 `SelectTrigger` 移到了图标按钮上。
+- **项目库**（`@folio/workspace-projects-ui`）：项目内文件的中区随共享工具栏一起变化，分类/排序菜单项补图标；项目卡片总览的标签筛选（`Tag`）、排序（`ArrowUpDown`）、卡片缩放（`LayoutGrid`）也改为图标菜单，其中排序与缩放保持不高亮。
+- **测试**：`base-collection-ui` 新增 1 个用例，断言工具栏不再渲染 `combobox`、三个触发器按 `分组方式：按时间分组` 这类可访问名暴露当前值，并能从菜单里选中新选项；三段内环（`base-collection-ui` / `workspace-files-ui` / `workspace-projects-ui`）全部通过。
+
+---
+
 ## 0.3.0-alpha.17
 
 文件浏览器从「只读浏览」补成可实际管理文件的资源管理器：多选、写操作、后台复制/移动、递归搜索与属性。

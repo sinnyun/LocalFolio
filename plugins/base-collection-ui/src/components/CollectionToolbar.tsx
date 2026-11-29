@@ -1,32 +1,30 @@
 import * as React from 'react'
 import {
+  ALargeSmall,
   ArrowDownNarrowWide,
+  ArrowUpDown,
   ArrowUpNarrowWide,
+  Clock,
   Columns3,
+  FolderTree,
+  Image as ImageIcon,
+  Layers,
   LayoutGrid,
   List,
+  ListFilter,
   Rows3,
   Search,
+  Shapes,
+  Ungroup,
   X,
 } from 'lucide-react'
-import {
-  Button,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  cn,
-} from '@folio/base-ui-kit/client'
+import { Button, Input, cn } from '@folio/base-ui-kit/client'
 import type { LucideIcon } from 'lucide-react'
+import { CollectionIconMenu, type CollectionMenuOption } from './CollectionIconMenu.js'
 import type { CollectionGroupBy } from '../grouping.js'
 import type { CollectionViewMode } from '../layout.js'
 
-export interface CollectionOption<TValue extends string = string> {
-  readonly value: TValue
-  readonly label: string
-}
+export type CollectionOption<TValue extends string = string> = CollectionMenuOption<TValue>
 
 export const COLLECTION_VIEW_OPTIONS: readonly CollectionOption<CollectionViewMode>[] = [
   { value: 'grid', label: '网格视图' },
@@ -36,11 +34,11 @@ export const COLLECTION_VIEW_OPTIONS: readonly CollectionOption<CollectionViewMo
 ]
 
 export const COLLECTION_GROUP_OPTIONS: readonly CollectionOption<CollectionGroupBy>[] = [
-  { value: 'none', label: '不分组' },
-  { value: 'time', label: '按时间分组' },
-  { value: 'type', label: '按类型分组' },
-  { value: 'name', label: '按名称分组' },
-  { value: 'folder', label: '按文件夹分组' },
+  { value: 'none', label: '不分组', icon: Ungroup },
+  { value: 'time', label: '按时间分组', icon: Clock },
+  { value: 'type', label: '按类型分组', icon: Shapes },
+  { value: 'name', label: '按名称分组', icon: ALargeSmall },
+  { value: 'folder', label: '按文件夹分组', icon: FolderTree },
 ]
 
 export interface CollectionSortState {
@@ -49,6 +47,7 @@ export interface CollectionSortState {
   readonly options: readonly CollectionOption[]
   readonly dir: 'asc' | 'desc'
   readonly onDirChange: (dir: 'asc' | 'desc') => void
+  readonly icon?: LucideIcon
   readonly dataAttr?: Record<string, string>
   readonly dirDataAttr?: Record<string, string>
 }
@@ -57,6 +56,8 @@ export interface CollectionCategoryState {
   readonly value: string
   readonly onChange: (value: string) => void
   readonly options: readonly CollectionOption[]
+  readonly icon?: LucideIcon
+  readonly menuLabel?: string
   readonly dataAttr?: Record<string, string>
 }
 
@@ -64,6 +65,7 @@ export interface CollectionGroupByState {
   readonly value: CollectionGroupBy
   readonly onChange: (value: CollectionGroupBy) => void
   readonly options?: readonly CollectionOption<CollectionGroupBy>[]
+  readonly icon?: LucideIcon
   readonly dataAttr?: Record<string, string>
 }
 
@@ -162,69 +164,45 @@ export function CollectionToolbar({
       ) : null}
 
       {category && category.options.length > 0 ? (
-        <Select value={category.value} onValueChange={category.onChange}>
-          <SelectTrigger
-            size="sm"
-            aria-label="按类型筛选"
-            className="h-7 w-24 px-2 text-xs"
-            {...category.dataAttr}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="pointer-events-auto">
-            {category.options.map(option => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CollectionIconMenu
+          icon={category.icon ?? ListFilter}
+          label="按类型筛选"
+          menuLabel={category.menuLabel ?? '按类型筛选'}
+          value={category.value}
+          onChange={category.onChange}
+          options={category.options}
+          dataAttr={category.dataAttr}
+        />
       ) : null}
 
       {extraFilters}
 
       {groupBy ? (
-        <Select
-          value={groupBy.value}
-          onValueChange={value => groupBy.onChange(value as CollectionGroupBy)}
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="分组方式"
-            className="h-7 w-28 px-2 text-xs"
-            {...groupBy.dataAttr}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="pointer-events-auto">
-            {(groupBy.options ?? COLLECTION_GROUP_OPTIONS).map(option => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <>
+          {category || extraFilters ? (
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+          ) : null}
+          <CollectionIconMenu
+            icon={groupBy.icon ?? Layers}
+            label="分组方式"
+            value={groupBy.value}
+            onChange={groupBy.onChange}
+            options={groupBy.options ?? COLLECTION_GROUP_OPTIONS}
+            dataAttr={groupBy.dataAttr}
+          />
+        </>
       ) : null}
 
       {sort ? (
         <div className="flex items-center gap-0.5">
-          <Select value={sort.value} onValueChange={sort.onChange}>
-            <SelectTrigger
-              size="sm"
-              aria-label="排序依据"
-              className="h-7 w-24 px-2 text-xs"
-              {...sort.dataAttr}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="pointer-events-auto">
-              {sort.options.map(option => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CollectionIconMenu
+            icon={sort.icon ?? ArrowUpDown}
+            label="排序依据"
+            value={sort.value}
+            onChange={sort.onChange}
+            options={sort.options}
+            dataAttr={sort.dataAttr}
+          />
           <Button
             variant="ghost"
             size="icon-xs"
@@ -245,7 +223,13 @@ export function CollectionToolbar({
       <div className="ml-auto flex items-center gap-1.5">
         {viewMode !== 'list' ? (
           <div className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5">
-            <span className="text-[10px] text-muted-foreground">缩略图</span>
+            <span
+              title="缩略图尺寸"
+              aria-hidden="true"
+              className="flex items-center text-muted-foreground"
+            >
+              <ImageIcon size={12} />
+            </span>
             <input
               type="range"
               min={cardSizeRange.min}

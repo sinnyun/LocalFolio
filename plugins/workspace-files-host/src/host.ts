@@ -24,6 +24,7 @@ import {
   createThumbRouteHandler,
 } from './media-route.js'
 import { createMetadataManager } from './metadata.js'
+import type { FilesProjectProvider } from './project-browse.js'
 import { FavoritesStateSchema, FilesPrefsSchema, MetadataStateSchema } from './types.js'
 import { createFilesDirectoryWatcher } from './watcher.js'
 import { createWindowsShellThumbProvider, type ShellThumbProvider } from './win-thumb.js'
@@ -36,6 +37,11 @@ export interface RegisterWorkspaceFilesHostOptions {
   readonly native?: FolioNativeService
   readonly tasks?: FolioTasksService
   readonly thumbProvider?: ShellThumbProvider
+  /**
+   * 项目库后端（`folioProjectsHost`）的懒取用。装在同一个实例里时，
+   * 浏览项目目录会合并清单条目并支持归档内文件；没装则完全退化为纯文件系统浏览。
+   */
+  readonly projects?: () => FilesProjectProvider | undefined
 }
 
 export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOptions): () => void {
@@ -65,6 +71,36 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
   const dirWatcher = createFilesDirectoryWatcher(payload => {
     runtime.events.emitEvent('files:changed', payload)
   })
+
+  const projects = (): FilesProjectProvider | undefined => {
+    try {
+      return options.projects?.() ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * 归档内条目没有磁盘实体，需要先让项目库的解析器（zpaq 等）给出实体路径。
+   * 路径不在项目里或解析不出来时返回 null，调用方按原逻辑报错。
+   */
+  const resolveProjectTarget = async (
+    targetPath: string,
+    purpose: 'open' | 'media' | 'reveal' = 'open',
+  ): Promise<{ readonly localPath: string; readonly extractedFromArchive: boolean } | null> => {
+    const provider = projects()
+    if (!provider) return null
+    const match = await provider.findProjectForPath(targetPath).catch(() => null)
+    if (!match || !match.relPath) return null
+    return provider
+      .resolveProjectFile(match.project.id, match.relPath, purpose)
+      .catch(() => null)
+  }
+
+  const fileExists = async (targetPath: string): Promise<boolean> => {
+    const st = await fsp.stat(targetPath).catch(() => null)
+    return Boolean(st)
+  }
 
   const disposers = [
     runtime.registerAction(
@@ -102,7 +138,7 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
             includeSubdirChildren: z.boolean().optional().default(false),
           })
           .default({ showHidden: false, includeSubdirChildren: false }),
-        run: async input => listDirectory(input),
+        run: async input => listDirectory({ ...input, projects: projects() }),
       }),
     ),
 
@@ -130,7 +166,7 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
         input: z.object({
           path: z.string().min(1),
         }),
-        run: async input => inspectFile(input.path),
+        run: async input => inspectFile(input.path, { projects: projects() }),
       }),
     ),
 
@@ -175,6 +211,13 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
           if (!native) {
             throw new FolioError('native_unavailable', '基础桌面原生服务未就绪', 503)
           }
+          if (await fileExists(input.path)) {
+            return native.revealPath(input.path)
+          }
+          const resolved = await resolveProjectTarget(input.path, 'reveal')
+          if (resolved) {
+            return native.revealPath(resolved.localPath)
+          }
           return native.revealPath(input.path)
         },
       }),
@@ -192,7 +235,16 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
           if (!native?.previewPath) {
             throw new FolioError('native_unavailable', '基础桌面原生服务未就绪', 503)
           }
-          const result = await native.previewPath(input.path)
+          let targetPath = input.path
+          let extractedFromArchive = false
+          if (!(await fileExists(targetPath))) {
+            const resolved = await resolveProjectTarget(targetPath, 'open')
+            if (resolved) {
+              targetPath = resolved.localPath
+              extractedFromArchive = resolved.extractedFromArchive
+            }
+          }
+          const result = await native.previewPath(targetPath)
           if (!result.supported) {
             throw new FolioError(
               'quicklook_unavailable',
@@ -204,7 +256,34 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
               503,
             )
           }
-          return result
+          return { ...result, extractedFromArchive }
+        },
+      }),
+    ),
+
+    runtime.registerAction(
+      defineAction({
+        id: 'files.project.materialize',
+        title: '把归档内条目提取成可复制的实体路径',
+        tier: 'read',
+        input: z.object({
+          paths: z.array(z.string().min(1)).min(1).max(200),
+        }),
+        run: async input => {
+          const results = await Promise.all(
+            input.paths.map(async targetPath => {
+              if (await fileExists(targetPath)) {
+                return { path: targetPath, localPath: targetPath, archiveOnly: false }
+              }
+              const resolved = await resolveProjectTarget(targetPath, 'open')
+              return {
+                path: targetPath,
+                localPath: resolved?.localPath ?? null,
+                archiveOnly: Boolean(resolved),
+              }
+            }),
+          )
+          return { results }
         },
       }),
     ),
@@ -491,11 +570,25 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
       '/files/thumb',
       createThumbRouteHandler({ thumbs, native, thumbProvider }),
     ),
-    runtime.registerRoute('GET', '/files/media', createMediaRouteHandler(fsService)),
-    runtime.registerRoute('GET', '/files/download', createDownloadRouteHandler(fsService)),
+    runtime.registerRoute(
+      'GET',
+      '/files/media',
+      createMediaRouteHandler(fsService, async targetPath => {
+        const resolved = await resolveProjectTarget(targetPath, 'media')
+        return resolved?.localPath ?? null
+      }),
+    ),
+    runtime.registerRoute(
+      'GET',
+      '/files/download',
+      createDownloadRouteHandler(fsService, async targetPath => {
+        const resolved = await resolveProjectTarget(targetPath, 'media')
+        return resolved?.localPath ?? null
+      }),
+    ),
 
     // 文件写操作（新建 / 重命名 / 删除 / 批量重命名 / 搜索 / 属性）
-    ...createFileOpsActionDisposers({ runtime, native }),
+    ...createFileOpsActionDisposers({ runtime, native, resolveProjectTarget }),
     // 复制 / 移动（后台任务 + 冲突策略 + 失败重试）
     ...createTransferActionDisposers({ runtime, tasks }),
   ]
@@ -529,6 +622,8 @@ export function apply(ctx: Context): void {
         native: ctx.folioNative,
         // 任务服务按可选消费：没装 base-tasks-host 时复制 / 移动动作返回 503，其余能力照常。
         tasks: ctx.get('folioTasks'),
+        // 项目库按可选消费：装了就把项目目录合并成归档感知的浏览视图。
+        projects: () => ctx.get('folioProjectsHost') as FilesProjectProvider | undefined,
       }),
     'workspace-files-host: actions + thumb/media routes',
   )

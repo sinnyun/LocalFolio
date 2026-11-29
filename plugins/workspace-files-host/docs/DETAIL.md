@@ -8,6 +8,8 @@
 |---|---|---|
 | 列目录、懒加载子目录、文件树 | `fs-ops.ts` | `files.list` / `files.tree` |
 | 文件详情、图片尺寸、文本片段、预览 URL | `fs-ops.ts` + `classify.ts` | `files.inspect` |
+| 项目目录合并清单、归档条目识别 | `project-browse.ts` | 供 `files.list` / `files.inspect` 使用 |
+| 归档条目提取成可复制实体 | `project-browse.ts` + `host.ts` | `files.project.materialize` |
 | 驱动器枚举与容量、标准快捷文件夹 | `drives.ts` | `files.roots` |
 | 文件夹收藏夹与分组 | `favorites.ts` | `files.favorites.*` |
 | 文件星级 / 标签 / 备注索引 | `metadata.ts` | `files.meta.*` / `files.tags.*` |
@@ -21,6 +23,16 @@
 | 用默认程序打开、在目标目录开终端、选择文件夹 | `file-ops.ts` | `files.ops.open` / `files.ops.openTerminal` / `files.ops.pickFolder` |
 
 Host **不写文件内容**：新建空文件、复制、移动、重命名、删除都只做文件系统操作，不解析或改写文件内容；缩略图与图标缓存全部交给 Windows Shell 自己维护。
+
+### 1.1 与项目库联动（可选依赖）
+
+运行期通过 `ctx.get('folioProjectsHost')` 取项目库后端，**没装项目库时整段逻辑静默降级为纯文件系统浏览**，与旧行为完全一致。接入后的规则（`project-browse.ts`）：
+
+- **合并清单**：当前目录落在已登记项目里时，`files.list` 把磁盘条目与项目清单同一层合并。磁盘上真实存在的条目永远优先，只补 `projectId` / `projectRelPath` / `projectThumbKey` 标记；只有清单里 `archiveOnly`（磁盘没有实体、归档包里才有）的条目才会被虚拟出来。
+- **隐藏实现产物**：归档项目的根目录不再显示 `<项目>.zpaq` 卷、`_backup.txt`、`.tmp/.spaz` 等 zpaq 产物，和项目库的可见内容保持一致。
+- **虚拟目录**：源文件已被回收 / 删除的项目，子目录可能只剩在清单里。这种目录照样能进入（`files.list` 在 `stat` 失败但清单有内容时不报错），并标记 `archiveOnly`；`files.list` 结果的 `project` / `archiveOnly` 让界面显示「项目内 / 归档目录 · 只读」。
+- **动作回落**：`files.preview`、`files.ops.open`、`files.reveal` 在路径不存在时按项目相对路径交给 `resolveProjectFile`（预览/打开会触发 zpaq 单文件提取）；`/lf/files/media`、`/lf/files/download` 路由同样在文件缺失时回落，因此检查器预览、下载、另存为对归档条目也能用。缩略图由界面直接走项目库的 `/lf/projects/thumb`（项目侧有持久化缓存），不重复生成。
+- **复制 / 拖出的实体化**：`files.project.materialize` 把一批条目转成真实路径——磁盘条目原样返回，归档条目提取到 `feature-archive-host` 的提取缓存。界面在拖拽按下与复制/「复制到…」前调用它，后续的剪贴板与传输链路处理的是普通文件。提取缓存的生命周期、LRU 与清理都归 `feature-archive-host`，本插件不复制也不删除它们。
 
 ## 2. 注册
 
@@ -53,9 +65,10 @@ export function apply(ctx: Context): void {
 | 方法 | 路径 | 用途 | 分级 |
 |---|---|---|---|
 | POST | `/lf/rpc/files.roots` | 快捷文件夹 + 驱动器 + `homePath` / `platform` / `pinnedFolders` | read |
-| POST | `/lf/rpc/files.list` | 列目录（`path?`、`showHidden?`、`includeSubdirChildren?`） | read |
+| POST | `/lf/rpc/files.list` | 列目录（`path?`、`showHidden?`、`includeSubdirChildren?`；项目目录会并入清单条目） | read |
 | POST | `/lf/rpc/files.tree` | 单层子目录树（`path` 必填，含 `hasSubdirs`） | read |
-| POST | `/lf/rpc/files.inspect` | 文件 / 目录详情、图片尺寸、文本片段、`mediaUrl` / `thumbUrl` | read |
+| POST | `/lf/rpc/files.inspect` | 文件 / 目录详情、图片尺寸、文本片段、`mediaUrl` / `thumbUrl`；归档条目先提取再读 | read |
+| POST | `/lf/rpc/files.project.materialize` | 把归档内条目提取成实体路径（`paths`，最多 200） | read |
 | POST | `/lf/rpc/files.reveal` | 在资源管理器中打开或选中 | read |
 | POST | `/lf/rpc/files.prefs.pin` | 固定快捷文件夹 | modify |
 | POST | `/lf/rpc/files.prefs.unpin` | 取消固定快捷文件夹 | modify |

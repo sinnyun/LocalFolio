@@ -10,7 +10,10 @@ rem   --skip-verify   skip the local "pnpm run verify" gate.
 rem   --dry-run       run preflight checks and print the plan, change nothing.
 rem
 rem Environment:
-rem   RELEASE_MSG     optional commit message (default: chore(release): vX)
+rem   RELEASE_MSG       optional commit message (default: chore(release): vX)
+rem   RELEASE_NO_PAUSE  set to 1 to never pause, even when double-clicked
+rem                     (for automation; interactive use needs no setting - a
+rem                     double-click pauses so the output stays readable)
 rem
 rem What it does:
 rem   1. preflight: main branch, remote up to date, gh authenticated, tag free
@@ -22,6 +25,29 @@ rem   6. wait for the GitHub Actions run, then print the release/installer links
 rem
 rem ASCII only on purpose: cmd.exe codepages mangle non-ASCII output.
 rem ============================================================================
+setlocal EnableExtensions
+
+rem ---------------------------------------------------------------------------
+rem Keep the console open when the script is double-clicked from Explorer.
+rem Any "exit /b" (including the early preflight failures) would otherwise close
+rem the window before the message can be read. Running from an existing terminal
+rem or CI does not pause: cmdcmdline then does not contain this script's name.
+rem Set RELEASE_NO_PAUSE=1 to force no pause (scripts and automated checks).
+rem ---------------------------------------------------------------------------
+call :main %*
+set "RC=%ERRORLEVEL%"
+echo.
+if not "%RC%"=="0" (echo [exit] failed with code %RC%.) else (echo [exit] ok.)
+if not defined RELEASE_NO_PAUSE (
+  echo %cmdcmdline% | find /i "%~nx0" >nul && (
+    echo.
+    echo Press any key to close this window . . .
+    pause >nul
+  )
+)
+exit /b %RC%
+
+:main
 setlocal EnableExtensions
 cd /d "%~dp0"
 
@@ -68,7 +94,23 @@ if errorlevel 1 (
 )
 where gh >nul 2>nul
 if errorlevel 1 (
+  rem gh 可能刚装好，而 Explorer 缓存的 PATH 还是登录时的旧值：从资源管理器
+  rem 双击启动的 cmd 看不到新 PATH，但从已经打开的终端调用却能看到。这里按常见
+  rem 安装位置兜底找一次，避免必须重启 Explorer 才能发布。
+  for %%d in ("%ProgramFiles%\GitHub CLI" "%LOCALAPPDATA%\GitHubCLI\bin" "%LOCALAPPDATA%\Microsoft\WinGet\Links") do (
+    if not defined GH_DIR if exist "%%~d\gh.exe" (
+      set "GH_DIR=%%~d"
+      set "PATH=%%~d;%PATH%"
+      echo [info] gh found at %%~d
+    )
+  )
+)
+where gh >nul 2>nul
+if errorlevel 1 (
   echo [error] GitHub CLI gh not found in PATH.
+  echo         if it is already installed, restart Explorer or log off and on
+  echo         so new windows inherit the updated PATH, then run this again.
+  echo         install it with: winget install --id GitHub.cli
   exit /b 1
 )
 call gh auth token >nul 2>nul

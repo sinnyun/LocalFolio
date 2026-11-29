@@ -6,7 +6,7 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
-## Unreleased
+## 0.3.0-alpha.13
 
 本轮把四件跨插件的通用能力收进 `@folio/base-contract` 并让消费方改成只消费，同时补上两条数据安全纪律。
 

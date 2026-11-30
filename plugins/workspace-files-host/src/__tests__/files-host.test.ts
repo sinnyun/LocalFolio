@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { FolioNativeService } from '@folio/base-contract'
 import { createFolioFsService } from '../../../base-fs-host/src/host.js'
 import { createFolioRuntimeService, type ManagedFolioRuntime } from '../../../base-runtime-host/src/host.js'
 import { createFolioStorageService } from '../../../base-storage-host/src/host.js'
@@ -28,6 +29,7 @@ describe('@folio/workspace-files-host', () => {
   let runtime: ManagedFolioRuntime
   let disposeFiles: () => void
   let thumbCalls: Array<{ filePath: string; size: number }>
+  let shellMenuCalls: Array<Record<string, unknown>>
 
   beforeEach(async () => {
     tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'folio-files-host-'))
@@ -58,11 +60,20 @@ describe('@folio/workspace-files-host', () => {
       storage,
       admit: req => req.headers['x-test-auth'] === 'ok' || 401,
     })
+    shellMenuCalls = []
+    const nativeStub = {
+      async showShellContextMenu(options: Record<string, unknown>) {
+        shellMenuCalls.push(options)
+        return { supported: true, shown: true }
+      },
+    } as unknown as FolioNativeService
+
     disposeFiles = registerWorkspaceFilesHost({
       runtime,
       storage,
       fs: createFolioFsService(),
       thumbProvider: stubThumbProvider,
+      native: nativeStub,
     })
   })
 
@@ -143,6 +154,122 @@ describe('@folio/workspace-files-host', () => {
       quickFolders: Array<{ path: string; pinned: boolean }>
     }>('files.roots', {})
     expect(rootsAfter.quickFolders.some(q => q.pinned)).toBe(false)
+  })
+
+  it('adds, renames, moves, and removes quick folders in the preferences store', async () => {
+    const targetDir = path.join(sampleRoot, 'alpha-dir')
+    const nestedDir = path.join(targetDir, 'nested')
+
+    const added = await runtime.executeAction<{ id: string }>('files.prefs.quick.add', {
+      path: targetDir,
+      name: 'Alpha 快捷',
+    })
+    expect(added.id).toMatch(/^custom:/)
+
+    type Roots = {
+      quickFolders: Array<{ id: string; name: string; path: string; kind: string; pinned: boolean }>
+      hideNetworkDrives: boolean
+      hiddenNetworkDriveCount: number
+      drives: Array<{ kind: string }>
+    }
+    const rootsAfterAdd = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsAfterAdd.quickFolders.find(folder => folder.id === added.id)).toMatchObject({
+      name: 'Alpha 快捷',
+      path: path.resolve(targetDir),
+      kind: 'pinned',
+      pinned: true,
+    })
+
+    await runtime.executeAction('files.prefs.quick.update', {
+      id: added.id,
+      name: 'Alpha 改名',
+      path: nestedDir,
+    })
+    const rootsAfterUpdate = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsAfterUpdate.quickFolders.find(folder => folder.id === added.id)).toMatchObject({
+      name: 'Alpha 改名',
+      path: path.resolve(nestedDir),
+    })
+
+    // 系统项也能改名 / 换路径，并在移除后不再出现。
+    const home = rootsAfterUpdate.quickFolders.find(folder => folder.id === 'home')
+    expect(home).toBeDefined()
+    await runtime.executeAction('files.prefs.quick.update', { id: 'home', name: '我的主目录' })
+    const rootsAfterRename = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsAfterRename.quickFolders.find(folder => folder.id === 'home')?.name).toBe(
+      '我的主目录',
+    )
+
+    await runtime.executeAction('files.prefs.quick.remove', { id: 'home' })
+    await runtime.executeAction('files.prefs.quick.remove', { id: added.id })
+    const rootsAfterRemove = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsAfterRemove.quickFolders.some(folder => folder.id === 'home')).toBe(false)
+    expect(rootsAfterRemove.quickFolders.some(folder => folder.id === added.id)).toBe(false)
+
+    // 隐藏网络驱动器只过滤 network 类型，并把数量回传界面。
+    const hidden = await runtime.executeAction<{ hideNetworkDrives: boolean }>(
+      'files.prefs.networkDrives',
+      { hidden: true },
+    )
+    expect(hidden.hideNetworkDrives).toBe(true)
+    const rootsWithHiddenNetwork = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsWithHiddenNetwork.hideNetworkDrives).toBe(true)
+    expect(
+      rootsWithHiddenNetwork.drives.every(drive => drive.kind !== 'network'),
+    ).toBe(true)
+    expect(rootsWithHiddenNetwork.hiddenNetworkDriveCount).toBeGreaterThanOrEqual(0)
+
+    await runtime.executeAction('files.prefs.networkDrives', { hidden: false })
+    const rootsWithNetwork = await runtime.executeAction<Roots>('files.roots', {})
+    expect(rootsWithNetwork.hideNetworkDrives).toBe(false)
+    expect(rootsWithNetwork.hiddenNetworkDriveCount).toBe(0)
+  })
+
+  it('opens the Windows shell context menu for an entry and for a folder background', async () => {
+    const filePath = path.join(sampleRoot, 'photo.png')
+    const fileResult = await runtime.executeAction<{ supported: boolean; shown: boolean }>(
+      'files.shell.contextMenu',
+      { path: filePath, x: 320, y: 240 },
+    )
+    expect(fileResult).toMatchObject({ supported: true, shown: true })
+    expect(shellMenuCalls[0]).toMatchObject({
+      path: path.resolve(filePath),
+      screenX: 320,
+      screenY: 240,
+      background: false,
+    })
+
+    const backgroundResult = await runtime.executeAction<{ shown: boolean }>(
+      'files.shell.contextMenu',
+      { path: sampleRoot, x: 12, y: 18, background: true },
+    )
+    expect(backgroundResult.shown).toBe(true)
+    expect(shellMenuCalls[1]).toMatchObject({
+      path: path.resolve(sampleRoot),
+      background: true,
+    })
+
+    // 同一文件夹的多选交给 Shell 的多选菜单。
+    const secondPath = path.join(sampleRoot, 'notes.md')
+    const multiResult = await runtime.executeAction<{ shown: boolean }>(
+      'files.shell.contextMenu',
+      { paths: [filePath, secondPath], x: 44, y: 55 },
+    )
+    expect(multiResult.shown).toBe(true)
+    expect(shellMenuCalls[2]).toMatchObject({
+      path: path.resolve(filePath),
+      paths: [path.resolve(filePath), path.resolve(secondPath)],
+      screenX: 44,
+      screenY: 55,
+      background: false,
+    })
+
+    // 跨目录多选无法合并成一个系统菜单，Host 直接给出可读错误。
+    await expect(
+      runtime.executeAction('files.shell.contextMenu', {
+        paths: [filePath, path.join(sampleRoot, 'alpha-dir', 'inside.txt')],
+      }),
+    ).rejects.toThrow(/同一文件夹/)
   })
 
   it('inspects files and serves Windows shell thumbnails and range media behind auth', async () => {

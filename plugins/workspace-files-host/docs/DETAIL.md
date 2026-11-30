@@ -10,7 +10,8 @@
 | 文件详情、图片尺寸、文本片段、预览 URL | `fs-ops.ts` + `classify.ts` | `files.inspect` |
 | 项目目录合并清单、归档条目识别 | `project-browse.ts` | 供 `files.list` / `files.inspect` 使用 |
 | 归档条目提取成可复制实体 | `project-browse.ts` + `host.ts` | `files.project.materialize` |
-| 驱动器枚举与容量、标准快捷文件夹 | `drives.ts` | `files.roots` |
+| 驱动器枚举与容量、标准快捷文件夹、用户快捷文件夹覆盖 / 隐藏、网络驱动器过滤 | `drives.ts` | `files.roots` / `files.prefs.quick.*` / `files.prefs.networkDrives` |
+| Windows 资源管理器同款原生右键菜单 | `host.ts` + `ctx.folioNative` | `files.shell.contextMenu` |
 | 文件夹收藏夹与分组 | `favorites.ts` | `files.favorites.*` |
 | 文件星级 / 标签 / 备注索引 | `metadata.ts` | `files.meta.*` / `files.tags.*` |
 | Windows 系统缩略图（`IShellItemImageFactory`） | `win-thumb.ts` | `GET /lf/files/thumb` |
@@ -64,7 +65,7 @@ export function apply(ctx: Context): void {
 
 | 方法 | 路径 | 用途 | 分级 |
 |---|---|---|---|
-| POST | `/lf/rpc/files.roots` | 快捷文件夹 + 驱动器 + `homePath` / `platform` / `pinnedFolders` | read |
+| POST | `/lf/rpc/files.roots` | 快捷文件夹 + 驱动器 + `homePath` / `platform` / `pinnedFolders` / `hideNetworkDrives` / `hiddenNetworkDriveCount` | read |
 | POST | `/lf/rpc/files.list` | 列目录（`path?`、`showHidden?`、`includeSubdirChildren?`；项目目录会并入清单条目） | read |
 | POST | `/lf/rpc/files.tree` | 单层子目录树（`path` 必填，含 `hasSubdirs`） | read |
 | POST | `/lf/rpc/files.inspect` | 文件 / 目录详情、图片尺寸、文本片段、`mediaUrl` / `thumbUrl`；归档条目先提取再读 | read |
@@ -72,6 +73,11 @@ export function apply(ctx: Context): void {
 | POST | `/lf/rpc/files.reveal` | 在资源管理器中打开或选中 | read |
 | POST | `/lf/rpc/files.prefs.pin` | 固定快捷文件夹 | modify |
 | POST | `/lf/rpc/files.prefs.unpin` | 取消固定快捷文件夹 | modify |
+| POST | `/lf/rpc/files.prefs.quick.add` | 新增自定义快捷文件夹（`path`、`name?`；路径必须是可访问目录，重复 409） | modify |
+| POST | `/lf/rpc/files.prefs.quick.update` | 改快捷文件夹的名称 / 路径（系统项存覆盖、固定项改写 `pinnedFolders`、自定义项改写条目） | modify |
+| POST | `/lf/rpc/files.prefs.quick.remove` | 移除快捷文件夹（系统项记为隐藏，不删磁盘目录） | delete |
+| POST | `/lf/rpc/files.prefs.networkDrives` | 隐藏 / 显示网络驱动器（`hidden`） | modify |
+| POST | `/lf/rpc/files.shell.contextMenu` | 弹出 Windows 原生 Shell 右键菜单（`path`、`x?` / `y?` 物理屏幕坐标、`background?`） | read |
 | POST | `/lf/rpc/files.favorites.get` | 读取收藏夹与分组 | read |
 | POST | `/lf/rpc/files.favorites.add` | 加入收藏（`path`、`name?`、`groupId?`） | modify |
 | POST | `/lf/rpc/files.favorites.update` | 改名 / 移动分组 / 排序 | modify |
@@ -106,7 +112,13 @@ export function apply(ctx: Context): void {
 | POST | `/lf/rpc/files.ops.transfer` | 入队复制 / 移动任务（`sources`、`destDir`、`mode`、`conflict`） | modify |
 | POST | `/lf/rpc/files.search` | 目录内递归搜索（`rootPath`、`query`、`showHidden?`、上限参数） | read |
 
-写操作后统一 `runtime.events.emitInvalidate('files', <路径或 id>)`；失效作用域取动作 id 第一个点之前的部分（`files`），因此界面侧的 `files.*` 查询会自动重取。复制 / 移动任务逐项 `emitInvalidate` 目标目录与（移动时）源目录，同时通过 `ctx.folioTasks` 的 SSE 进度通知任务监控面板。
+写操作后统一 `runtime.events.emitInvalidate(...)`；目录 / 文件类写操作带路径或 id，偏好类（快捷文件夹增删改、网络驱动器开关）只发 `scope: 'files'`，界面据此重取 `files.roots`。失效作用域取动作 id 第一个点之前的部分（`files`），因此界面侧的 `files.*` 查询会自动重取。复制 / 移动任务逐项 `emitInvalidate` 目标目录与（移动时）源目录，同时通过 `ctx.folioTasks` 的 SSE 进度通知任务监控面板。
+
+### 3.1 Windows 原生右键菜单（`files.shell.contextMenu`）
+
+`path` / `paths` 必须是磁盘上真实存在的文件或目录；归档条目会先经项目库解析器提取，再对实体路径弹菜单。多选时 `paths` 是整组路径，全部位于同一父目录才会交给 Shell 的多选 `GetUIObjectOf`；跨目录无法合并，直接返回 `mixed_parents` 的可读错误。`x` / `y` 是界面按 `window.screenX + clientX` 与 `devicePixelRatio` 换算出的**物理屏幕坐标**，缺省时由原生层取当前光标位置；`background: true` 且只选一个目录时打开目录背景菜单，否则打开条目菜单。
+
+动作本身只负责校验与转发给 `ctx.folioNative.showShellContextMenu()`：菜单由 Shell 的 `IContextMenu` 自己渲染与执行（打开方式、发送到、属性、复制为路径等），Host 不参与具体命令，也不等待用户选择。原生服务缺省或非 Windows 时返回 503 / 不可用，界面保留自己的桥接菜单。
 
 ## 4. 列目录、树与详情
 
@@ -161,6 +173,11 @@ export function apply(ctx: Context): void {
 Windows 下并发探测 A–Z 全部盘符，用 `fsp.statfs` 的 `bsize × blocks` / `bsize × bavail` 算总容量与可用容量；卷标来自一次 PowerShell `Get-CimInstance Win32_LogicalDisk`（`-NoProfile -NonInteractive`，2.5 s 超时），结果按 `DeviceID` 缓存 **30 秒**，超时或失败就只用盘符命名。`DriveType` 2 映射 `removable`、4 映射 `network`、其余 `fixed`。非 Windows 平台固定给 `/`（`kind: 'root'`）再加 `/Volumes`（macOS）或 `/mnt`（Linux）下的挂载目录。
 
 标准快捷文件夹按 `home` / `desktop` / `documents` / `downloads` / `pictures` / `videos` / `music` 逐项 `stat` 探测，只保留真实存在的；随后追加 `preferences.json` 里的 `pinnedFolders`（去重、不可访问则跳过），`id` 形如 `pin:<绝对路径>`、`kind: 'pinned'`。
+
+用户管理叠加在合并结果之上（`applyQuickFolderPreferences`）：
+
+- `quickFolderOverrides[id]` 给系统项 / 固定项覆盖 `name` 与 `path`；`hiddenQuickFolders` 隐藏系统项（只影响侧栏，不删目录）；`customQuickFolders` 追加用户新增项（`id: custom:<uuid>`，`kind: 'pinned'`）。
+- 合并顺序是系统项 → 固定项 → 自定义项，路径按小写去重；`files.prefs.quick.*` 负责增删改，`files.prefs.networkDrives` 只控制 `files.roots` 是否返回 `kind: 'network'` 的驱动器，同时回传被隐藏数量。
 
 ## 7. Windows 系统缩略图（`win-thumb.ts`）
 
@@ -222,7 +239,7 @@ Windows 下并发探测 A–Z 全部盘符，用 `fsp.statfs` 的 `bsize × bloc
 
 | 文件（`data/` 下） | schema | 默认值 |
 |---|---|---|
-| `preferences.json` | `FilesPrefsSchema` — `pinnedFolders: string[]` | `{ pinnedFolders: [] }` |
+| `preferences.json` | `FilesPrefsSchema` — `pinnedFolders`、`quickFolderOverrides`、`hiddenQuickFolders`、`customQuickFolders`、`hideNetworkDrives` | 空数组 / 空对象 / `false` |
 | `favorites.json` | `FavoritesStateSchema` — `version: 1`、`groups[]`、`items[]` | 单个分组 `default` / 「常用收藏」/ `#3b82f6` |
 | `metadata.json` | `MetadataStateSchema` — `version: 1`、`tags[]`、`files: Record<key, FileMetaRecord>` | `{ tags: [], files: {} }` |
 

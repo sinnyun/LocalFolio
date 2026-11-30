@@ -16,6 +16,7 @@ import {
   formatDateTime,
   getParentDirLabel,
   isArchiveEntry,
+  toNativeScreenPoint,
 } from '../format.js'
 import type { FileEntry, PaneId, PaneState, TagDef } from '../types.js'
 import type { FilesOpsValue } from '../hooks/use-files-ops.js'
@@ -418,7 +419,10 @@ export function useFileEntryInteractions({
         )
       }
       interactions.openContextMenu(
-        { kind: 'folio.files.entry', value: { paneId, path: entry.path } },
+        {
+          kind: 'folio.files.entry',
+          value: { paneId, path: entry.path, ...toNativeScreenPoint(event) },
+        },
         { x: event.clientX, y: event.clientY },
       )
     },

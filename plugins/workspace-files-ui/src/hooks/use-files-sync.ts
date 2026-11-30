@@ -68,7 +68,9 @@ export function useFilesSync(
     setFileMeta,
     revealInExplorer,
     previewEntry,
+    showShellContextMenu,
   } = data
+  const isWindowsHost = state.roots?.platform === 'win32'
 
   React.useEffect(() => {
     void refreshRoots()
@@ -252,6 +254,7 @@ export function useFilesSync(
     }
     void refreshMetadata()
     void refreshFavorites()
+    void refreshRoots()
   })
 
   React.useEffect(() => {
@@ -293,6 +296,10 @@ export function useFilesSync(
         const paneId = value.paneId === 'right' ? 'right' : 'left'
         const targetPath = typeof value.path === 'string' ? value.path : ''
         if (!targetPath) return []
+        const shellPoint = {
+          x: typeof value.screenX === 'number' ? value.screenX : undefined,
+          y: typeof value.screenY === 'number' ? value.screenY : undefined,
+        }
 
         const pane = panesRef.current[paneId]
         const entry = findEntry(pane, targetPath)
@@ -559,6 +566,17 @@ export function useFilesSync(
             run: () => revealInExplorer(entry.path),
           },
           {
+            id: 'files.shell-menu',
+            label: batch ? `打开系统右键菜单（${selectedPaths.length} 项）` : '打开系统右键菜单',
+            disabled: hasArchiveOnly || !isWindowsHost,
+            run: () =>
+              void showShellContextMenu({
+                path: entry.path,
+                paths: selectedPaths,
+                ...shellPoint,
+              }),
+          },
+          {
             id: 'files.properties',
             label: '属性…',
             disabled: batch || hasArchiveOnly,
@@ -593,6 +611,10 @@ export function useFilesSync(
                 ? pane.searchRoot ?? ''
                 : ''
         const canWrite = pane.mode !== 'tag' && !pane.archiveOnly
+        const shellPoint = {
+          x: typeof value.screenX === 'number' ? value.screenX : undefined,
+          y: typeof value.screenY === 'number' ? value.screenY : undefined,
+        }
 
         const actions: FolioContextMenuAction[] = [
           {
@@ -645,6 +667,18 @@ export function useFilesSync(
             disabled: !canWrite,
             run: () => void ops.openTerminal(dirPath),
           },
+          {
+            id: 'files.pane.shell-menu',
+            label: '打开系统右键菜单',
+            separatorBefore: true,
+            disabled: !dirPath || !isWindowsHost,
+            run: () =>
+              void showShellContextMenu({
+                path: dirPath,
+                background: true,
+                ...shellPoint,
+              }),
+          },
         ]
 
         if (pane.mode === 'directory') {
@@ -673,6 +707,8 @@ export function useFilesSync(
     setFileMeta,
     setTagManagerOpen,
     revealInExplorer,
+    showShellContextMenu,
+    isWindowsHost,
     refreshPane,
     selectAll,
     clearSelection,

@@ -20,6 +20,22 @@ export interface FilesData {
   refreshMetadata: () => Promise<void>
   pinFolder: (dirPath: string) => Promise<void>
   unpinFolder: (dirPath: string) => Promise<void>
+  addQuickFolder: (input: { name?: string; path: string }) => Promise<boolean>
+  updateQuickFolder: (input: {
+    id: string
+    name?: string
+    path?: string
+  }) => Promise<boolean>
+  removeQuickFolder: (id: string) => Promise<void>
+  setHideNetworkDrives: (hidden: boolean) => Promise<void>
+  pickFolder: (options?: { title?: string; initialDir?: string }) => Promise<string | null>
+  showShellContextMenu: (input: {
+    path: string
+    paths?: readonly string[]
+    x?: number
+    y?: number
+    background?: boolean
+  }) => Promise<void>
   revealInExplorer: (targetPath: string) => Promise<void>
   /** 用系统 Quick Look 预览文件（图片、 PDF、视频等统一走这一条）。 */
   previewEntry: (entry: FileEntry) => Promise<void>
@@ -142,6 +158,145 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
       }
     },
     [markSelfApplied, refreshRoots],
+  )
+
+  const addQuickFolder = React.useCallback(
+    async (input: { name?: string; path: string }) => {
+      try {
+        await rpcCall('files.prefs.quick.add', input)
+        await refreshRoots()
+        toast({
+          title: '已添加快捷文件夹',
+          description: input.name?.trim() || input.path,
+          tone: 'success',
+        })
+        return true
+      } catch (err) {
+        toast({
+          title: '添加快捷文件夹失败',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+        return false
+      }
+    },
+    [refreshRoots],
+  )
+
+  const updateQuickFolder = React.useCallback(
+    async (input: { id: string; name?: string; path?: string }) => {
+      try {
+        await rpcCall('files.prefs.quick.update', input)
+        await refreshRoots()
+        return true
+      } catch (err) {
+        toast({
+          title: '更新快捷文件夹失败',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+        return false
+      }
+    },
+    [refreshRoots],
+  )
+
+  const removeQuickFolder = React.useCallback(
+    async (id: string) => {
+      try {
+        await rpcCall('files.prefs.quick.remove', { id })
+        await refreshRoots()
+        toast({ title: '已移除快捷文件夹', tone: 'neutral' })
+      } catch (err) {
+        toast({
+          title: '移除快捷文件夹失败',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+      }
+    },
+    [refreshRoots],
+  )
+
+  const setHideNetworkDrives = React.useCallback(
+    async (hidden: boolean) => {
+      try {
+        await rpcCall('files.prefs.networkDrives', { hidden })
+        await refreshRoots()
+      } catch (err) {
+        toast({
+          title: hidden ? '隐藏网络驱动器失败' : '显示网络驱动器失败',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+      }
+    },
+    [refreshRoots],
+  )
+
+  const pickFolder = React.useCallback(
+    async (options?: { title?: string; initialDir?: string }): Promise<string | null> => {
+      try {
+        const result = await rpcCall<{
+          supported: boolean
+          cancelled: boolean
+          folderPath: string | null
+        }>('files.ops.pickFolder', {
+          title: options?.title ?? '选择文件夹',
+          initialDir: options?.initialDir,
+        })
+        if (!result.supported) {
+          toast({ title: '当前环境不支持选择文件夹', tone: 'neutral' })
+          return null
+        }
+        return result.folderPath
+      } catch (err) {
+        toast({
+          title: '无法选择文件夹',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+        return null
+      }
+    },
+    [],
+  )
+
+  const showShellContextMenu = React.useCallback(
+    async (input: {
+      path: string
+      paths?: readonly string[]
+      x?: number
+      y?: number
+      background?: boolean
+    }) => {
+      try {
+        const result = await rpcCall<{
+          supported: boolean
+          shown: boolean
+          reason?: string
+          error?: string
+        }>('files.shell.contextMenu', input)
+        if (!result.shown) {
+          toast({
+            title: '无法打开系统右键菜单',
+            description:
+              result.error ||
+              (result.reason === 'unsupported-platform'
+                ? '当前系统不支持系统原生右键菜单'
+                : '系统右键菜单没有弹出'),
+            tone: 'danger',
+          })
+        }
+      } catch (err) {
+        toast({
+          title: '无法打开系统右键菜单',
+          description: err instanceof Error ? err.message : String(err),
+          tone: 'danger',
+        })
+      }
+    },
+    [],
   )
 
   const revealInExplorer = React.useCallback(async (targetPath: string) => {
@@ -539,6 +694,12 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
       refreshMetadata,
       pinFolder,
       unpinFolder,
+      addQuickFolder,
+      updateQuickFolder,
+      removeQuickFolder,
+      setHideNetworkDrives,
+      pickFolder,
+      showShellContextMenu,
       revealInExplorer,
       previewEntry,
       isFavoritePath,
@@ -561,6 +722,12 @@ export function useFilesData(state: FilesState, navigation: FilesNavigation): Fi
       refreshMetadata,
       pinFolder,
       unpinFolder,
+      addQuickFolder,
+      updateQuickFolder,
+      removeQuickFolder,
+      setHideNetworkDrives,
+      pickFolder,
+      showShellContextMenu,
       revealInExplorer,
       previewEntry,
       isFavoritePath,

@@ -47,7 +47,8 @@ import {
   useFilesPane,
   useFilesTags,
 } from '../context.js'
-import { groupEntries } from '../format.js'
+import { groupEntries, toNativeScreenPoint } from '../format.js'
+import { isBlankPaneArea, usePaneMarquee } from '../hooks/use-pane-marquee.js'
 import type {
   CategoryFilter,
   FileEntry,
@@ -113,6 +114,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     setShowHidden,
     selectEntry,
     selectAll,
+    selectPaths,
     clearSelection,
     previewEntry,
     isFavoritePath,
@@ -226,6 +228,20 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     paneSectionRef,
   })
 
+  const marquee = usePaneMarquee({
+    paneId,
+    paneSectionRef,
+    onSelectPaths: (paths, additive) =>
+      selectPaths(paneId, paths, additive ? 'add' : 'replace'),
+    onClearSelection: () => clearSelection(paneId),
+  })
+
+  const handlePaneDoubleClick = (event: React.MouseEvent<HTMLElement>): void => {
+    if (!isBlankPaneArea(event.target, paneId)) return
+    if (!canGoUp) return
+    void goUp(paneId)
+  }
+
   const renderEntry = React.useCallback(
     (entry: FileEntry, layout: CollectionItemRenderLayout): React.ReactElement => (
       <FileEntryCard
@@ -281,6 +297,11 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       onMouseDown={() => {
         if (!isActive) setActivePane(paneId)
       }}
+      onPointerDown={marquee.handlePointerDown}
+      onPointerMove={marquee.handlePointerMove}
+      onPointerUp={marquee.handlePointerUp}
+      onPointerCancel={marquee.handlePointerCancel}
+      onDoubleClick={handlePaneDoubleClick}
       onContextMenu={event => {
         if (!interactions) return
         const target = event.target as HTMLElement
@@ -290,13 +311,17 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
         const dirPath =
           pane.mode === 'directory' ? pane.path : pane.mode === 'search' ? pane.searchRoot : ''
         interactions.openContextMenu(
-          { kind: 'folio.files.pane', value: { paneId, path: dirPath ?? '' } },
+          {
+            kind: 'folio.files.pane',
+            value: { paneId, path: dirPath ?? '', ...toNativeScreenPoint(event) },
+          },
           { x: event.clientX, y: event.clientY },
         )
       }}
       onKeyDown={handlePaneKeyDown}
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none',
+        'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none',
+        marquee.rect && 'select-none',
         dualPane && isActive && 'ring-1 ring-inset ring-primary/35',
       )}
     >
@@ -325,6 +350,20 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
           ops.requestSearch(pane.searchRoot ?? undefined, pane.searchQuery ?? undefined)
         }
       />
+
+      {marquee.rect ? (
+        <div
+          data-lf-files-marquee={paneId}
+          aria-hidden="true"
+          className="pointer-events-none absolute z-20 rounded-sm border border-primary/60 bg-primary/10"
+          style={{
+            left: marquee.rect.left,
+            top: marquee.rect.top,
+            width: marquee.rect.width,
+            height: marquee.rect.height,
+          }}
+        />
+      ) : null}
 
       {/* Row 2+: 统一集合视图（筛选 / 分类 / 星级 / 分组 / 排序 / 四视图） */}
       <CollectionBrowser<FileGroup, FileEntry>

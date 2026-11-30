@@ -15,6 +15,7 @@ import {
   Loader2,
   Monitor,
   Music,
+  Network,
   Pin,
   PinOff,
   Plus,
@@ -30,9 +31,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   SidebarContent,
-  SidebarGroup,
-  SidebarGroupAction,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -52,6 +50,7 @@ import {
 } from '../context.js'
 import { formatBytes } from '../format.js'
 import type { DriveInfo, QuickFolder } from '../types.js'
+import { SidebarSection, SidebarSectionAction } from './SidebarSection.js'
 
 function quickFolderIcon(kind: QuickFolder['kind']): React.ReactElement {
   const props = { size: 15, strokeWidth: 1.75 }
@@ -78,6 +77,7 @@ function quickFolderIcon(kind: QuickFolder['kind']): React.ReactElement {
 function driveIcon(kind: DriveInfo['kind']): React.ReactElement {
   const props = { size: 15, strokeWidth: 1.75 }
   if (kind === 'removable') return <Usb {...props} />
+  if (kind === 'network') return <Network {...props} />
   return <HardDrive {...props} />
 }
 
@@ -205,6 +205,8 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
     isFavoritePath,
     setFavoritesManagerOpen,
     setTagManagerOpen,
+    setQuickFoldersManagerOpen,
+    setHideNetworkDrives,
   } = useFilesActions()
 
   const activePathLower = activeLocation.mode === 'directory' ? activeLocation.path.toLowerCase() : ''
@@ -224,43 +226,46 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
     return items
   }, [roots])
 
+  const hideNetworkDrives = Boolean(roots?.hideNetworkDrives)
+  const hiddenNetworkDriveCount = roots?.hiddenNetworkDriveCount ?? 0
+
   return (
     <SidebarContent data-lf-files-sidebar="">
       {/* 1. 收藏夹 */}
-      <SidebarGroup data-lf-files-favorites="">
-        <SidebarGroupLabel>收藏夹</SidebarGroupLabel>
-        <div className="absolute top-3.5 right-3 flex items-center gap-0.5 group-data-[collapsible=icon]:hidden">
-          {canFavCurrent ? (
-            <button
-              type="button"
-              data-lf-fav-add-current=""
-              aria-label={currentIsFav ? '取消收藏当前目录' : '将当前目录添加到收藏夹'}
-              title={currentIsFav ? '取消收藏当前目录' : '将当前目录添加到收藏夹'}
-              onClick={() =>
-                void (currentIsFav
-                  ? removeFavorite({ path: activeLocation.path })
-                  : addFavorite(activeLocation.path))
-              }
-              className="flex size-5 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      <SidebarSection
+        sectionId="favorites"
+        title="收藏夹"
+        marker="favorites"
+        defaultOpen
+        actions={
+          <>
+            {canFavCurrent ? (
+              <SidebarSectionAction
+                label={currentIsFav ? '取消收藏当前目录' : '将当前目录添加到收藏夹'}
+                active={currentIsFav}
+                onClick={() =>
+                  void (currentIsFav
+                    ? removeFavorite({ path: activeLocation.path })
+                    : addFavorite(activeLocation.path))
+                }
+                dataAttr={{ 'data-lf-fav-add-current': '' }}
+              >
+                <Star
+                  size={13}
+                  className={cn(currentIsFav && 'fill-amber-400 text-amber-500')}
+                />
+              </SidebarSectionAction>
+            ) : null}
+            <SidebarSectionAction
+              label="管理收藏夹"
+              onClick={() => setFavoritesManagerOpen(true)}
+              dataAttr={{ 'data-lf-fav-manage': '' }}
             >
-              <Star
-                size={13}
-                className={cn(currentIsFav && 'fill-amber-400 text-amber-500')}
-              />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            data-lf-fav-manage=""
-            aria-label="管理收藏夹"
-            title="管理收藏夹"
-            onClick={() => setFavoritesManagerOpen(true)}
-            className="flex size-5 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <SlidersHorizontal size={13} />
-          </button>
-        </div>
-
+              <SlidersHorizontal size={13} />
+            </SidebarSectionAction>
+          </>
+        }
+      >
         <SidebarMenu>
           {favorites.items.length === 0 ? (
             <div className="px-2 py-1 group-data-[collapsible=icon]:hidden">
@@ -347,19 +352,24 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
             })
           )}
         </SidebarMenu>
-      </SidebarGroup>
+      </SidebarSection>
 
       {/* 2. 标签 */}
-      <SidebarGroup data-lf-files-tags="">
-        <SidebarGroupLabel>标签</SidebarGroupLabel>
-        <SidebarGroupAction
-          data-lf-tags-manage=""
-          title="打开标签管理器"
-          aria-label="打开标签管理器"
-          onClick={() => setTagManagerOpen(true)}
-        >
-          <SlidersHorizontal size={13} />
-        </SidebarGroupAction>
+      <SidebarSection
+        sectionId="tags"
+        title="标签"
+        marker="tags"
+        defaultOpen
+        actions={
+          <SidebarSectionAction
+            label="打开标签管理器"
+            onClick={() => setTagManagerOpen(true)}
+            dataAttr={{ 'data-lf-tags-manage': '' }}
+          >
+            <SlidersHorizontal size={13} />
+          </SidebarSectionAction>
+        }
+      >
         <SidebarMenu>
           {tags.length === 0 ? (
             <div className="px-2 py-1 group-data-[collapsible=icon]:hidden">
@@ -402,26 +412,45 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
             })
           )}
         </SidebarMenu>
-      </SidebarGroup>
+      </SidebarSection>
 
       {/* 3. 快捷文件夹 */}
-      <SidebarGroup>
-        <SidebarGroupLabel>快捷文件夹</SidebarGroupLabel>
-        {canFavCurrent ? (
-          <SidebarGroupAction
-            title="将当前目录固定到快捷文件夹"
-            aria-label="将当前目录固定到快捷文件夹"
-            onClick={() => void pinFolder(activeLocation.path)}
-          >
-            <Plus size={14} />
-          </SidebarGroupAction>
-        ) : null}
+      <SidebarSection
+        sectionId="quick-folders"
+        title="快捷文件夹"
+        marker="quick-folders"
+        defaultOpen
+        actions={
+          <>
+            {canFavCurrent ? (
+              <SidebarSectionAction
+                label="将当前目录固定到快捷文件夹"
+                onClick={() => void pinFolder(activeLocation.path)}
+                dataAttr={{ 'data-lf-quick-pin-current': '' }}
+              >
+                <Plus size={14} />
+              </SidebarSectionAction>
+            ) : null}
+            <SidebarSectionAction
+              label="管理快捷文件夹"
+              onClick={() => setQuickFoldersManagerOpen(true)}
+              dataAttr={{ 'data-lf-quick-manage': '' }}
+            >
+              <SlidersHorizontal size={13} />
+            </SidebarSectionAction>
+          </>
+        }
+      >
         <SidebarMenu>
           {rootsLoading && !roots ? (
             <div className="space-y-1.5 px-2 py-1">
               <Skeleton className="h-7 w-full" />
               <Skeleton className="h-7 w-full" />
               <Skeleton className="h-7 w-4/5" />
+            </div>
+          ) : (roots?.quickFolders ?? []).length === 0 ? (
+            <div className="px-2 py-1 text-[11px] text-muted-foreground group-data-[collapsible=icon]:hidden">
+              暂无快捷文件夹
             </div>
           ) : (
             (roots?.quickFolders ?? []).map(folder => {
@@ -430,7 +459,7 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
                 <SidebarMenuItem key={folder.id}>
                   <SidebarMenuButton
                     isActive={active}
-                    tooltip={folder.name}
+                    tooltip={folder.path}
                     data-lf-quick-folder={folder.path}
                     onClick={() => void navigateActivePane(folder.path)}
                   >
@@ -455,11 +484,25 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
             })
           )}
         </SidebarMenu>
-      </SidebarGroup>
+      </SidebarSection>
 
       {/* 4. 驱动器 */}
-      <SidebarGroup>
-        <SidebarGroupLabel>驱动器</SidebarGroupLabel>
+      <SidebarSection
+        sectionId="drives"
+        title="驱动器"
+        marker="drives"
+        defaultOpen
+        actions={
+          <SidebarSectionAction
+            label={hideNetworkDrives ? '显示网络驱动器' : '隐藏网络驱动器'}
+            active={hideNetworkDrives}
+            onClick={() => void setHideNetworkDrives(!hideNetworkDrives)}
+            dataAttr={{ 'data-lf-drive-network-toggle': '' }}
+          >
+            <Network size={13} />
+          </SidebarSectionAction>
+        }
+      >
         <SidebarMenu>
           {(roots?.drives ?? []).map(drive => {
             const active = activePathLower === drive.path.toLowerCase()
@@ -514,21 +557,37 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
             )
           })}
         </SidebarMenu>
-      </SidebarGroup>
+        {hideNetworkDrives && hiddenNetworkDriveCount > 0 ? (
+          <div className="px-2 pb-1 group-data-[collapsible=icon]:hidden">
+            <button
+              type="button"
+              onClick={() => void setHideNetworkDrives(false)}
+              className="w-full rounded-md px-1 py-1 text-left text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+              已隐藏 {hiddenNetworkDriveCount} 个网络驱动器 · 显示
+            </button>
+          </div>
+        ) : null}
+      </SidebarSection>
 
       {/* 5. 文件树 */}
-      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel>文件树</SidebarGroupLabel>
-        {canFavCurrent ? (
-          <SidebarGroupAction
-            title="在文件树中定位当前目录"
-            aria-label="在文件树中定位当前目录"
-            data-lf-tree-locate=""
-            onClick={() => void locateInTree(activeLocation.path)}
-          >
-            <Crosshair size={14} />
-          </SidebarGroupAction>
-        ) : null}
+      <SidebarSection
+        sectionId="tree"
+        title="文件树"
+        defaultOpen
+        className="group-data-[collapsible=icon]:hidden"
+        actions={
+          canFavCurrent ? (
+            <SidebarSectionAction
+              label="在文件树中定位当前目录"
+              onClick={() => void locateInTree(activeLocation.path)}
+              dataAttr={{ 'data-lf-tree-locate': '' }}
+            >
+              <Crosshair size={14} />
+            </SidebarSectionAction>
+          ) : null
+        }
+      >
         <div data-lf-files-tree="" className="flex flex-col gap-0.5 px-1">
           {treeRoots.map(node => (
             <TreeBranch
@@ -540,7 +599,8 @@ export const FilesSidebar = React.memo(function FilesSidebar(_props: FrameViewPr
             />
           ))}
         </div>
-      </SidebarGroup>
+      </SidebarSection>
     </SidebarContent>
   )
 })
+

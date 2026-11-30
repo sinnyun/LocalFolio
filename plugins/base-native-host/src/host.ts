@@ -11,6 +11,7 @@ import {
   createWindowsNativeMediaPool,
   type NativeMediaPool,
 } from './win-media-pool.js'
+import { showWindowsShellContextMenu } from './win-context-menu.js'
 import {
   openLocalPath,
   pickNativeFiles,
@@ -58,6 +59,7 @@ export function createFolioNativeService(
     previewPath: targetPath => previewer.preview(targetPath),
     setHiddenAttribute: (targetPath, hidden) => setWindowsHiddenAttribute(targetPath, hidden),
     recyclePaths: paths => recycleLocalPaths(paths),
+    showShellContextMenu: options => showWindowsShellContextMenu(options),
     dispose(): void {
       if (ownsPool) pool.dispose()
     },
@@ -105,3 +107,7 @@ export {
   openLocalPath,
   setWindowsHiddenAttribute,
 } from './win-shell.js'
+export {
+  buildWindowsShellMenuScript,
+  showWindowsShellContextMenu,
+} from './win-context-menu.js'

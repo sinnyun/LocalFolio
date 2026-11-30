@@ -13,6 +13,8 @@ import {
   type FolioThumbsService,
 } from '@folio/base-contract'
 import { createFileOpsActionDisposers } from './actions-file-ops.js'
+import { createPrefsActionDisposers } from './actions-prefs.js'
+import { createShellActionDisposers } from './actions-shell.js'
 import { createTransferActionDisposers } from './actions-transfer.js'
 import { normalizeBrowsePath } from './classify.js'
 import { listDrives, listQuickFolders } from './drives.js'
@@ -54,6 +56,10 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
   const pluginStorage = storage.forPlugin('workspace-files-host')
   const prefsStore = pluginStorage.jsonStore('preferences.json', FilesPrefsSchema, () => ({
     pinnedFolders: [],
+    quickFolderOverrides: {},
+    hiddenQuickFolders: [],
+    customQuickFolders: [],
+    hideNetworkDrives: false,
   }))
   const favoritesStore = pluginStorage.jsonStore(
     'favorites.json',
@@ -111,16 +117,26 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
         input: z.object({}).default({}),
         run: async () => {
           const prefs = await prefsStore.read()
-          const [quickFolders, drives] = await Promise.all([
-            listQuickFolders(prefs.pinnedFolders, fsService),
+          const [quickFolders, allDrives] = await Promise.all([
+            listQuickFolders(prefs.pinnedFolders, fsService, {
+              overrides: prefs.quickFolderOverrides,
+              hidden: prefs.hiddenQuickFolders,
+              custom: prefs.customQuickFolders,
+            }),
             listDrives(fsService),
           ])
+          const networkDriveCount = allDrives.filter(drive => drive.kind === 'network').length
+          const drives = prefs.hideNetworkDrives
+            ? allDrives.filter(drive => drive.kind !== 'network')
+            : allDrives
           return {
             homePath: normalizeBrowsePath(os.homedir()),
             platform: process.platform,
             quickFolders,
             drives,
             pinnedFolders: prefs.pinnedFolders,
+            hideNetworkDrives: prefs.hideNetworkDrives,
+            hiddenNetworkDriveCount: prefs.hideNetworkDrives ? networkDriveCount : 0,
           }
         },
       }),
@@ -336,6 +352,8 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
       }),
     ),
 
+    ...createPrefsActionDisposers({ runtime, prefsStore, fs: fsService }),
+    ...createShellActionDisposers({ runtime, native, resolveProjectTarget }),
     // Favorites actions
     runtime.registerAction(
       defineAction({
@@ -636,6 +654,8 @@ export type { ShellThumbProvider } from './win-thumb.js'
 export * from './types.js'
 export * from './classify.js'
 export * from './actions-file-ops.js'
+export * from './actions-prefs.js'
+export * from './actions-shell.js'
 export * from './actions-transfer.js'
 export * from './file-ops.js'
 export * from './transfer.js'

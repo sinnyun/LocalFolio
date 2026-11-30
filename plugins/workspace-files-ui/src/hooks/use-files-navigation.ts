@@ -61,6 +61,8 @@ export interface FilesNavigation {
     orderedPaths?: readonly string[],
   ) => void
   selectAll: (paneId: PaneId, entries: readonly FileEntry[]) => void
+  /** 用一组路径直接替换 / 追加选中集合（框选、批量操作使用）。 */
+  selectPaths: (paneId: PaneId, paths: readonly string[], mode?: 'replace' | 'add') => void
   clearSelection: (paneId: PaneId) => void
   toggleTreeNode: (dirPath: string) => Promise<void>
   locateInTree: (dirPath: string) => Promise<void>
@@ -681,6 +683,38 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
     }))
   }, [])
 
+  const selectPaths = React.useCallback(
+    (paneId: PaneId, paths: readonly string[], mode: 'replace' | 'add' = 'replace') => {
+      setActivePaneId(paneId)
+      setSelectedPaneId(paneId)
+      const pane = panesRef.current[paneId]
+      const nextPaths: string[] = []
+      const seen = new Set<string>()
+      const push = (path: string): void => {
+        if (!path || seen.has(path)) return
+        seen.add(path)
+        nextPaths.push(path)
+      }
+      if (mode === 'add') {
+        for (const path of pane.selectedPaths) push(path)
+      }
+      for (const path of paths) push(path)
+
+      const primaryPath = nextPaths[nextPaths.length - 1] ?? null
+      setSelectedEntry(findPaneEntry(pane, primaryPath))
+      setPanes(prev => ({
+        ...prev,
+        [paneId]: {
+          ...prev[paneId],
+          selectedPath: primaryPath,
+          selectedPaths: nextPaths,
+          selectionAnchor: primaryPath,
+        },
+      }))
+    },
+    [],
+  )
+
   const clearSelection = React.useCallback((paneId: PaneId) => {
     setSelectedEntry(null)
     setPanes(prev => ({
@@ -767,6 +801,7 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       closeSecondaryPane,
       selectEntry,
       selectAll,
+      selectPaths,
       clearSelection,
       toggleTreeNode,
       locateInTree,
@@ -793,6 +828,7 @@ export function useFilesNavigation(state: FilesState): FilesNavigation {
       closeSecondaryPane,
       selectEntry,
       selectAll,
+      selectPaths,
       clearSelection,
       toggleTreeNode,
       locateInTree,

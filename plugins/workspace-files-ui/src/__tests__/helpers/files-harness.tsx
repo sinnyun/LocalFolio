@@ -29,6 +29,14 @@ export const writeTextMock = vi.fn().mockResolvedValue(undefined)
 let favoritesState: FavoritesState
 let tagsState: TagDef[]
 let filesMetaState: Record<string, FileMetaRecord>
+let quickFoldersState: Array<{
+  id: string
+  name: string
+  path: string
+  kind: string
+  pinned: boolean
+}>
+let hideNetworkDrivesState: boolean
 
 /** 造一条完整的 `FileEntry`，只写用例关心的字段，其余按目录/文件默认值补齐。 */
 export function makeEntry(overrides: Partial<FileEntry> & { name: string }): FileEntry {
@@ -82,6 +90,11 @@ export function installFilesHarness(options: { readonly archiveEntry?: boolean }
     { id: 'tag_existing', name: '设计稿', color: '#8b5cf6', description: '', createdAt: NOW },
   ]
   filesMetaState = {}
+  hideNetworkDrivesState = false
+  quickFoldersState = [
+    { id: 'home', name: '主目录', path: 'C:\\Data', kind: 'home', pinned: false },
+    { id: 'desktop', name: '桌面', path: 'C:\\Data\\Desktop', kind: 'desktop', pinned: false },
+  ]
 
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -171,27 +184,89 @@ export function installFilesHarness(options: { readonly archiveEntry?: boolean }
         })
 
       if (actionId === 'files.roots') {
+        const allDrives = [
+          {
+            id: 'C:',
+            name: '本地磁盘 (C:)',
+            path: 'C:\\',
+            label: '',
+            kind: 'fixed',
+            totalBytes: 100 * 1024 ** 3,
+            freeBytes: 40 * 1024 ** 3,
+            usedBytes: 60 * 1024 ** 3,
+          },
+          {
+            id: 'W:',
+            name: '网络盘 (W:)',
+            path: 'W:\\',
+            label: '网络盘',
+            kind: 'network',
+            totalBytes: 0,
+            freeBytes: 0,
+            usedBytes: 0,
+          },
+        ]
         return okJson({
           homePath: 'C:\\Data',
           platform: 'win32',
-          quickFolders: [
-            { id: 'home', name: '主目录', path: 'C:\\Data', kind: 'home', pinned: false },
-            { id: 'desktop', name: '桌面', path: 'C:\\Data\\Desktop', kind: 'desktop', pinned: false },
-          ],
-          drives: [
-            {
-              id: 'C:',
-              name: '本地磁盘 (C:)',
-              path: 'C:\\',
-              label: '',
-              kind: 'fixed',
-              totalBytes: 100 * 1024 ** 3,
-              freeBytes: 40 * 1024 ** 3,
-              usedBytes: 60 * 1024 ** 3,
-            },
-          ],
+          quickFolders: quickFoldersState,
+          drives: hideNetworkDrivesState
+            ? allDrives.filter(drive => drive.kind !== 'network')
+            : allDrives,
           pinnedFolders: [],
+          hideNetworkDrives: hideNetworkDrivesState,
+          hiddenNetworkDriveCount: hideNetworkDrivesState ? 1 : 0,
         })
+      }
+
+      if (actionId === 'files.prefs.quick.add') {
+        const targetPath = String(body.path)
+        const name = String(body.name || targetPath.split('\\').pop() || targetPath)
+        if (
+          quickFoldersState.some(
+            folder => folder.path.toLowerCase() === targetPath.toLowerCase(),
+          )
+        ) {
+          return new Response(JSON.stringify({ ok: false, error: '该文件夹已在快捷文件夹中' }), {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        const id = `custom:${quickFoldersState.length + 1}`
+        quickFoldersState = [
+          ...quickFoldersState,
+          { id, name, path: targetPath, kind: 'pinned', pinned: true },
+        ]
+        return okJson({ id, prefs: {} })
+      }
+
+      if (actionId === 'files.prefs.quick.update') {
+        const id = String(body.id)
+        quickFoldersState = quickFoldersState.map(folder =>
+          folder.id === id
+            ? {
+                ...folder,
+                name: body.name !== undefined ? String(body.name) : folder.name,
+                path: body.path !== undefined ? String(body.path) : folder.path,
+              }
+            : folder,
+        )
+        return okJson({})
+      }
+
+      if (actionId === 'files.prefs.quick.remove') {
+        const id = String(body.id)
+        quickFoldersState = quickFoldersState.filter(folder => folder.id !== id)
+        return okJson({})
+      }
+
+      if (actionId === 'files.prefs.networkDrives') {
+        hideNetworkDrivesState = Boolean(body.hidden)
+        return okJson({ hideNetworkDrives: hideNetworkDrivesState })
+      }
+
+      if (actionId === 'files.shell.contextMenu') {
+        return okJson({ supported: true, shown: true })
       }
 
       if (actionId === 'files.list') {

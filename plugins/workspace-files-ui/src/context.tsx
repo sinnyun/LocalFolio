@@ -26,6 +26,7 @@ export interface FilesActionsValue {
   readonly interactions: FolioInteractionsService | undefined
   setFavoritesManagerOpen: (open: boolean) => void
   setTagManagerOpen: (open: boolean) => void
+  setQuickFoldersManagerOpen: (open: boolean) => void
   setActivePane: (paneId: PaneId) => void
   toggleDualPane: () => void
   closeSecondaryPane: () => void
@@ -48,11 +49,29 @@ export interface FilesActionsValue {
     orderedPaths?: readonly string[],
   ) => void
   selectAll: (paneId: PaneId, entries: readonly FileEntry[]) => void
+  selectPaths: (paneId: PaneId, paths: readonly string[], mode?: 'replace' | 'add') => void
   clearSelection: (paneId: PaneId) => void
   toggleTreeNode: (dirPath: string) => Promise<void>
   locateInTree: (dirPath: string) => Promise<void>
   pinFolder: (dirPath: string) => Promise<void>
   unpinFolder: (dirPath: string) => Promise<void>
+  addQuickFolder: (input: { name?: string; path: string }) => Promise<boolean>
+  updateQuickFolder: (input: {
+    id: string
+    name?: string
+    path?: string
+  }) => Promise<boolean>
+  removeQuickFolder: (id: string) => Promise<void>
+  setHideNetworkDrives: (hidden: boolean) => Promise<void>
+  pickFolder: (options?: { title?: string; initialDir?: string }) => Promise<string | null>
+  /** 弹出 Windows 原生 Shell 右键菜单（`x/y` 是物理屏幕坐标，`paths` 为多选目标）。 */
+  showShellContextMenu: (input: {
+    path: string
+    paths?: readonly string[]
+    x?: number
+    y?: number
+    background?: boolean
+  }) => Promise<void>
   revealInExplorer: (targetPath: string) => Promise<void>
   /** 用系统 Quick Look 预览文件（图片与文档统一走这一条）。 */
   previewEntry: (entry: FileEntry) => Promise<void>
@@ -127,6 +146,7 @@ export interface FilesSelectionValue {
 export interface FilesDialogsValue {
   readonly favoritesManagerOpen: boolean
   readonly tagManagerOpen: boolean
+  readonly quickFoldersManagerOpen: boolean
 }
 
 const FilesActionsContext = React.createContext<FilesActionsValue | null>(null)
@@ -294,12 +314,14 @@ export function FilesProvider({
     treeLoading,
     favoritesManagerOpen,
     tagManagerOpen,
+    quickFoldersManagerOpen,
     metaFilesStore,
     fileMetaStore,
     fileThumbRevStore,
     fileEntryRevStore,
     setFavoritesManagerOpen,
     setTagManagerOpen,
+    setQuickFoldersManagerOpen,
     setActivePaneId,
   } = state
 
@@ -320,6 +342,7 @@ export function FilesProvider({
     setShowHidden,
     selectEntry,
     selectAll,
+    selectPaths,
     clearSelection,
     toggleTreeNode,
     locateInTree,
@@ -328,6 +351,12 @@ export function FilesProvider({
   const {
     pinFolder,
     unpinFolder,
+    addQuickFolder,
+    updateQuickFolder,
+    removeQuickFolder,
+    setHideNetworkDrives,
+    pickFolder,
+    showShellContextMenu,
     revealInExplorer,
     previewEntry,
     isFavoritePath,
@@ -350,6 +379,7 @@ export function FilesProvider({
       interactions,
       setFavoritesManagerOpen,
       setTagManagerOpen,
+      setQuickFoldersManagerOpen,
       setActivePane: setActivePaneId,
       toggleDualPane,
       closeSecondaryPane,
@@ -367,11 +397,18 @@ export function FilesProvider({
       setShowHidden,
       selectEntry,
       selectAll,
+      selectPaths,
       clearSelection,
       toggleTreeNode,
       locateInTree,
       pinFolder,
       unpinFolder,
+      addQuickFolder,
+      updateQuickFolder,
+      removeQuickFolder,
+      setHideNetworkDrives,
+      pickFolder,
+      showShellContextMenu,
       revealInExplorer,
       previewEntry,
       isFavoritePath,
@@ -406,11 +443,18 @@ export function FilesProvider({
       setShowHidden,
       selectEntry,
       selectAll,
+      selectPaths,
       clearSelection,
       toggleTreeNode,
       locateInTree,
       pinFolder,
       unpinFolder,
+      addQuickFolder,
+      updateQuickFolder,
+      removeQuickFolder,
+      setHideNetworkDrives,
+      pickFolder,
+      showShellContextMenu,
       revealInExplorer,
       previewEntry,
       isFavoritePath,
@@ -470,8 +514,8 @@ export function FilesProvider({
   )
 
   const dialogsValue = React.useMemo<FilesDialogsValue>(
-    () => ({ favoritesManagerOpen, tagManagerOpen }),
-    [favoritesManagerOpen, tagManagerOpen],
+    () => ({ favoritesManagerOpen, tagManagerOpen, quickFoldersManagerOpen }),
+    [favoritesManagerOpen, tagManagerOpen, quickFoldersManagerOpen],
   )
 
   return (

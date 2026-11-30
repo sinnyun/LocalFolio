@@ -115,8 +115,28 @@ export interface FileInspectResult {
   readonly thumbUrl: string | null
 }
 
+export const QuickFolderPrefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  path: z.string().min(1),
+})
+export type QuickFolderPref = z.infer<typeof QuickFolderPrefSchema>
+
+export const QuickFolderOverrideSchema = z.object({
+  name: z.string().optional(),
+  path: z.string().optional(),
+})
+
 export const FilesPrefsSchema = z.object({
   pinnedFolders: z.array(z.string()).default([]),
+  /** 系统快捷文件夹（主目录 / 桌面…）的改名与换路径覆盖，键是快捷文件夹 id。 */
+  quickFolderOverrides: z.record(z.string(), QuickFolderOverrideSchema).default({}),
+  /** 用户移除的系统项 id，重新加回来时从该列表删除。 */
+  hiddenQuickFolders: z.array(z.string()).default([]),
+  /** 用户新增的快捷文件夹。 */
+  customQuickFolders: z.array(QuickFolderPrefSchema).default([]),
+  /** 驱动器区域是否隐藏网络驱动器。 */
+  hideNetworkDrives: z.boolean().default(false),
 })
 export type FilesPrefs = z.infer<typeof FilesPrefsSchema>
 

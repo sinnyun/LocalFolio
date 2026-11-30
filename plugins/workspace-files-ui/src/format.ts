@@ -19,6 +19,26 @@ import type {
 
 export { TAG_COLOR_PALETTE, categoryLabel, formatBytes, formatDateTime }
 
+/**
+ * 把窗口内的点击位置换算成 Windows 物理屏幕坐标（原生右键菜单定位用）。
+ *
+ * `window.screenX/Y` 是窗口左上角（无边框的桌面外壳里就是视口原点），
+ * 乘以当前显示器的 `devicePixelRatio` 后与 Win32 的物理像素一致。
+ */
+export function toNativeScreenPoint(event: {
+  readonly clientX: number
+  readonly clientY: number
+}): { readonly screenX?: number; readonly screenY?: number } {
+  if (typeof window === 'undefined') return {}
+  const dpr = window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
+  const originX = Number.isFinite(window.screenX) ? window.screenX : 0
+  const originY = Number.isFinite(window.screenY) ? window.screenY : 0
+  return {
+    screenX: Math.round((originX + event.clientX) * dpr),
+    screenY: Math.round((originY + event.clientY) * dpr),
+  }
+}
+
 export function toPathKey(filePath: string): string {
   const trimmed = filePath.trim()
   if (!trimmed) return ''

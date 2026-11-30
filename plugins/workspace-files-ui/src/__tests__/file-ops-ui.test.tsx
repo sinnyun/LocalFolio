@@ -221,6 +221,17 @@ describe('@folio/workspace-files-ui file operations', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-lf-fallback-menuitem="files.pane.new-folder"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.pane.paste"]')).not.toBeNull()
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.pane.shell-menu"]')).not.toBeNull()
+    })
+    fireEvent.click(document.querySelector('[data-lf-fallback-menuitem="files.pane.shell-menu"]')!)
+    await waitFor(() => {
+      const shellCall = rpcCalls.find(call => call.actionId === 'files.shell.contextMenu')
+      expect(shellCall?.input).toMatchObject({ path: 'C:\\Data', background: true })
+    })
+
+    fireEvent.contextMenu(paneSection(), { clientX: 20, clientY: 20 })
+    await waitFor(() => {
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.pane.paste"]')).not.toBeNull()
     })
     fireEvent.click(document.querySelector('[data-lf-fallback-menuitem="files.pane.paste"]')!)
     await waitFor(() => {

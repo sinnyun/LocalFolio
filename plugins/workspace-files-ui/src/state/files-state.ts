@@ -173,6 +173,7 @@ export interface FilesState {
   readonly treeLoading: Set<string>
   readonly favoritesManagerOpen: boolean
   readonly tagManagerOpen: boolean
+  readonly quickFoldersManagerOpen: boolean
 
   // ---- setters ----
   readonly setRoots: React.Dispatch<React.SetStateAction<RootsResult | null>>
@@ -191,6 +192,7 @@ export interface FilesState {
   readonly setTreeLoading: React.Dispatch<React.SetStateAction<Set<string>>>
   readonly setFavoritesManagerOpen: React.Dispatch<React.SetStateAction<boolean>>
   readonly setTagManagerOpen: React.Dispatch<React.SetStateAction<boolean>>
+  readonly setQuickFoldersManagerOpen: React.Dispatch<React.SetStateAction<boolean>>
 
   // ---- refs ----
   readonly favoritesRef: React.MutableRefObject<FavoritesState>
@@ -235,6 +237,7 @@ export function useFilesState(): FilesState {
 
   const [favoritesManagerOpen, setFavoritesManagerOpen] = React.useState(false)
   const [tagManagerOpen, setTagManagerOpen] = React.useState(false)
+  const [quickFoldersManagerOpen, setQuickFoldersManagerOpen] = React.useState(false)
 
   const [dualPane, setDualPane] = React.useState<boolean>(Boolean(initialPrefs.dualPane))
   const dualPaneRef = React.useRef(dualPane)
@@ -455,6 +458,7 @@ export function useFilesState(): FilesState {
       treeLoading,
       favoritesManagerOpen,
       tagManagerOpen,
+      quickFoldersManagerOpen,
       setRoots,
       setRootsLoading,
       setFavorites,
@@ -469,6 +473,7 @@ export function useFilesState(): FilesState {
       setTreeLoading,
       setFavoritesManagerOpen,
       setTagManagerOpen,
+      setQuickFoldersManagerOpen,
       favoritesRef,
       metadataRef,
       dualPaneRef,
@@ -503,6 +508,7 @@ export function useFilesState(): FilesState {
       treeLoading,
       favoritesManagerOpen,
       tagManagerOpen,
+      quickFoldersManagerOpen,
       metaFilesStore,
       fileMetaStore,
       fileThumbRevStore,

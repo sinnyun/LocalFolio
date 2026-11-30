@@ -4,6 +4,7 @@ import { useFilesLayout } from '../context.js'
 import { FavoritesManagerDialog } from './FavoritesManagerDialog.js'
 import { FileOpsDialogs } from './FileOpsDialogs.js'
 import { FilePane } from './FilePane.js'
+import { QuickFoldersManagerDialog } from './QuickFoldersManagerDialog.js'
 import { TagManagerDialog } from './TagManagerDialog.js'
 
 export const FilesMain = React.memo(function FilesMain(_props: FrameViewProps): React.ReactElement {
@@ -21,6 +22,7 @@ export const FilesMain = React.memo(function FilesMain(_props: FrameViewProps): 
 
       <FavoritesManagerDialog />
       <TagManagerDialog />
+      <QuickFoldersManagerDialog />
       <FileOpsDialogs />
     </div>
   )

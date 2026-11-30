@@ -91,6 +91,10 @@ export interface RootsResult {
   readonly quickFolders: readonly QuickFolder[]
   readonly drives: readonly DriveInfo[]
   readonly pinnedFolders: readonly string[]
+  /** 驱动器区域是否隐藏了网络驱动器。旧 Host 可能不返回。 */
+  readonly hideNetworkDrives?: boolean
+  /** 当前被隐藏的网络驱动器数量；隐藏开关关闭时为 0。 */
+  readonly hiddenNetworkDriveCount?: number
 }
 
 export interface TreeNodeInfo {

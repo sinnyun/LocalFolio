@@ -390,6 +390,11 @@ describe('@folio/workspace-files-ui integration', () => {
       expect(document.querySelector('[data-lf-fallback-menuitem="files.save-as"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.copy-path"]')).not.toBeNull()
       expect(document.querySelector('[data-lf-fallback-menuitem="files.reveal"]')).not.toBeNull()
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.shell-menu"]')).not.toBeNull()
+      expect(
+        (document.querySelector('[data-lf-fallback-menuitem="files.shell-menu"]') as HTMLButtonElement)
+          .disabled,
+      ).toBe(false)
     })
 
     fireEvent.click(document.querySelector('[data-lf-fallback-menuitem="files.copy-image"]')!)
@@ -399,6 +404,18 @@ describe('@folio/workspace-files-ui integration', () => {
         name: 'hero.png',
         mediaType: 'image/png',
       })
+    })
+
+    // Native Windows shell context menu opens through the host action.
+    fireEvent.contextMenu(heroItem, { clientX: 120, clientY: 96 })
+    await waitFor(() => {
+      expect(document.querySelector('[data-lf-fallback-menuitem="files.shell-menu"]')).not.toBeNull()
+    })
+    fireEvent.click(document.querySelector('[data-lf-fallback-menuitem="files.shell-menu"]')!)
+    await waitFor(() => {
+      const shellCall = rpcCalls.find(call => call.actionId === 'files.shell.contextMenu')
+      expect(shellCall).toBeTruthy()
+      expect(shellCall?.input).toMatchObject({ path: 'C:\\Data\\hero.png' })
     })
 
     // Rating submenu action triggers meta update
@@ -489,6 +506,7 @@ describe('@folio/workspace-files-ui integration', () => {
     expect(menuItem('files.rename').disabled).toBe(true)
     expect(menuItem('files.cut').disabled).toBe(true)
     expect(menuItem('files.move-to').disabled).toBe(true)
+    expect(menuItem('files.shell-menu').disabled).toBe(true)
     expect(menuItem('files.copy').disabled).toBe(false)
     expect(menuItem('files.copy-to').disabled).toBe(false)
 

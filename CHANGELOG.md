@@ -6,6 +6,32 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## 未发布
+
+文件浏览器这轮把左侧栏与文件视图补成更接近资源管理器的操作习惯：侧栏分区可折叠、快捷文件夹可增删改、驱动器可隐藏网络盘、空白处双击回上一级、空白处拖框多选，并在右键菜单里接入 Windows 原生 Shell 菜单。
+
+### 左侧栏
+
+- **分区折叠**：收藏夹 / 标签 / 快捷文件夹 / 驱动器 / 文件树各自有标题行与独立的展开状态，整行点击折叠，右侧操作按钮保留；状态写入 `localStorage['folio.files.sidebar.sections.v1']`，刷新后沿用。收藏夹内的分组折叠保持不变。
+- **快捷文件夹管理**：新增管理器弹层，可新增（名称 + 路径 + 系统选目录）、给系统项 / 固定项改名换路径、移除任意项（系统项只记隐藏，不删磁盘目录）。Host 新增 `files.prefs.quick.add|update|remove`，`preferences.json` 增加 `quickFolderOverrides` / `hiddenQuickFolders` / `customQuickFolders`；合并顺序是系统项 → 固定项 → 自定义项，路径去重。
+- **隐藏网络驱动器**：驱动器分区标题右侧的 `Network` 按钮切换 `files.prefs.networkDrives`；`files.roots` 过滤 `kind: 'network'` 并回传 `hideNetworkDrives` / `hiddenNetworkDriveCount`，隐藏时在列表底部显示「已隐藏 N 个网络驱动器 · 显示」，文件树同步使用过滤后的根列表。
+
+### 文件视图
+
+- **双击空白回上一级**：双击滚动区的空白位置（排除条目、分组头、按钮、输入框与滚动条）等价于「上一级」，与工具栏的上箭头一致。框选只在指针移动超过阈值后才捕获指针，普通单击 / 双击不会再被改写成「清空选择」。
+- **框选多选**：在空白处按住左键拖出选框，按条目矩形命中选择；`Ctrl/Cmd+拖动` 追加，单击空白清空。原有 `Ctrl/Cmd+单击`、`Shift+单击`、`Ctrl+A` 与键盘导航不变。
+- **Windows 原生右键菜单**：条目菜单与空白处菜单新增「打开系统右键菜单」。界面把点击位置换算成物理屏幕坐标传给 Host，Host 经 `ctx.folioNative.showShellContextMenu()` 弹出资源管理器同款 `IContextMenu`（打开方式 / 发送到 / 属性等命令由 Shell 自己执行）；目录空白处打开的是目录背景菜单，归档条目禁用。非 Windows 或缺原生服务时保留原有桥接菜单并提示不可用。
+- **多选与原生菜单**：多选时把整组选中路径交给 Shell 的多选 `GetUIObjectOf`，菜单标题带「N 项」；同一父文件夹内可选多个文件 / 文件夹，跨目录多选返回「只支持同一文件夹内的多选」提示。
+- **原生实现**（`@folio/base-native-host`，`win-context-menu.ts`）：C# 5 辅助类型 + PowerShell STA 现场编译，`SHParseDisplayName` / `SHBindToParent` / `GetUIObjectOf` 取菜单，`TrackPopupMenuEx` 弹出，`IContextMenu2/3` 转发自绘菜单消息；多选目标的完整 PIDL 保留到菜单关闭才释放。脚本落临时 `.ps1` 绕开 Windows 32K 命令行上限，打印 `READY` 后 Node 立即返回，菜单关闭后恢复前台窗口。契约新增 `NativeShellContextMenuOptions/Result` 与可选的 `showShellContextMenu()`。
+
+### 测试
+
+- `workspace-files-host` 新增 2 个用例：快捷文件夹增删改（含系统项改名 / 隐藏）、网络驱动器隐藏 / 恢复、文件与目录背景的系统菜单转发、同目录多选与跨目录拒绝。
+- `workspace-files-ui` 新增 `files-browse-ux.test.tsx` 6 个用例：五个分区折叠与本地记忆、快捷文件夹管理器增删改、网络驱动器隐藏 / 恢复、双击空白回上级、空白拖框多选、多选后把整组路径交给原生菜单；现有右键菜单用例补上条目与空白处的系统菜单断言。
+- `base-native-host` 新增 3 个脚本构建用例（路径按行 Base64、多选路径、坐标缺省与菜单 C# 入口）。
+
+---
+
 ## 0.3.0-alpha.18
 
 本版两块变化：集合视图工具栏从文字下拉改成图标菜单；文件浏览器浏览到项目库项目时自动切换成「归档感知」浏览，归档包里的文件也能看缩略图、双击打开、拖出与复制。

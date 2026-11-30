@@ -31,9 +31,63 @@ async function isAccessibleDir(dirPath: string): Promise<boolean> {
   }
 }
 
+export interface QuickFolderPreferences {
+  /** 以快捷文件夹 id 为键的名称 / 路径覆盖（系统项也可以改名换路径）。 */
+  readonly overrides?: Readonly<Record<string, { readonly name?: string; readonly path?: string }>>
+  /** 用户从侧栏移除的系统项 / 固定项 id，不再出现在快捷文件夹里。 */
+  readonly hidden?: readonly string[]
+  /** 用户新增的快捷文件夹，追加在系统项之后。 */
+  readonly custom?: ReadonlyArray<{ readonly id: string; readonly name: string; readonly path: string }>
+}
+
+/** 应用用户覆盖、删除隐藏项，再追加自定义项；同名路径只保留第一次出现。 */
+export function applyQuickFolderPreferences(
+  folders: readonly QuickFolder[],
+  preferences: QuickFolderPreferences,
+): QuickFolder[] {
+  const hidden = new Set(preferences.hidden ?? [])
+  const overrides = preferences.overrides ?? {}
+  const result: QuickFolder[] = []
+  const seen = new Set<string>()
+
+  const push = (folder: QuickFolder): void => {
+    if (hidden.has(folder.id)) return
+    const key = folder.path.toLowerCase()
+    if (!key || seen.has(key)) return
+    seen.add(key)
+    result.push(folder)
+  }
+
+  for (const folder of folders) {
+    const override = overrides[folder.id] ?? null
+    const name = override?.name?.trim()
+    const overridePath = override?.path?.trim()
+    push({
+      ...folder,
+      name: name || folder.name,
+      path: overridePath ? normalizeBrowsePath(overridePath) : folder.path,
+    })
+  }
+
+  for (const custom of preferences.custom ?? []) {
+    const normalized = normalizeBrowsePath(custom.path)
+    if (!normalized) continue
+    push({
+      id: custom.id,
+      name: custom.name.trim() || path.basename(normalized) || normalized,
+      path: normalized,
+      kind: 'pinned',
+      pinned: true,
+    })
+  }
+
+  return result
+}
+
 export async function listQuickFolders(
   pinnedPaths: readonly string[],
   fsService?: FolioFsService,
+  preferences: QuickFolderPreferences = {},
 ): Promise<QuickFolder[]> {
   const home = normalizeBrowsePath(os.homedir())
   const baseFolders = fsService ? await fsService.listQuickFolders() : []
@@ -111,5 +165,5 @@ export async function listQuickFolders(
     })
   }
 
-  return result
+  return applyQuickFolderPreferences(result, preferences)
 }

@@ -418,11 +418,14 @@ function integerLiteral(value: number | undefined): string {
 export function buildWindowsShellMenuScript(
   options: NativeShellContextMenuOptions,
 ): string {
+  // 这里只做编码：调用方（`showWindowsShellContextMenu`）已在 Windows 侧完成
+  // 路径规范化。不能在生成脚本时调用平台相关的 `path.resolve`——Linux 上跑测试
+  // 会把 `C:\...` 解析成 `/workspace/C:\...`，生成的脚本就与真实路径不一致。
   const targets = Array.from(
     new Set(
-      [options.path, ...(options.paths ?? [])]
-        .map(candidate => normalizeLocalPath(candidate))
-        .filter(Boolean),
+      [options.path, ...(options.paths ?? [])].filter(
+        candidate => typeof candidate === 'string' && candidate.trim().length > 0,
+      ),
     ),
   )
   // Windows 路径不能包含换行，用换行分隔多选目标，PowerShell 侧直接 -split。

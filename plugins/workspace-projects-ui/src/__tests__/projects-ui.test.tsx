@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { dispatchFolioInvalidate, dispatchFolioTopic } from '@folio/base-contract/rpc'
+import {
+  createFallbackMenuStore,
+  createFolioInteractionsService,
+} from '../../../bridge-dsh-interactions-ui/src/client.js'
 import { buildProjectFileGroups, sortProjectFiles } from '../format.js'
 import type {
   ProjectDetailResult,
@@ -281,6 +285,61 @@ describe('@folio/workspace-projects-ui', () => {
       expect(container.querySelector('[data-lf-projects-overview-sidebar]')).toBeTruthy()
     })
     expect(screen.queryByText('hero.jpg')).toBeNull()
+  })
+
+  it('drags the project original file, not the thumbnail, out of a file card', async () => {
+    const startMock = vi.fn(() => false)
+    const prepareMock = vi.fn(async () => ({ start: startMock, release: vi.fn() }))
+    const interactions = createFolioInteractionsService({
+      resolveContextMenus: () => undefined,
+      resolveFileDrag: () => ({
+        actions: { prepare: prepareMock, reportFailure: vi.fn() },
+        read: () => undefined,
+      }),
+      resolveFileActions: () => undefined,
+      fallbackMenu: createFallbackMenuStore(),
+    })
+
+    const { container } = renderProjects({
+      left: false,
+      inspector: false,
+      status: false,
+      getInteractions: () => interactions,
+    })
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-lf-project-card="prj_1"]')).toBeTruthy()
+    })
+    fireEvent.click(container.querySelector('[data-lf-project-card="prj_1"]') as HTMLButtonElement)
+
+    const card = await waitFor(() => {
+      const el = container.querySelector('[data-lf-project-card="renders/hero.jpg"]')
+      expect(el).not.toBeNull()
+      return el as HTMLButtonElement
+    })
+    expect(card.getAttribute('draggable')).toBe('true')
+
+    fireEvent.pointerDown(card)
+    await waitFor(() => {
+      expect(prepareMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'url',
+          // 原始文件走任意类型都能下载的 /lf/files/download，而不是缩略图路由。
+          url: '/lf/files/download?path=D%3A%5CArchives%5C2026%5CBrand+Campaign%5Crenders%5Chero.jpg&v=1700000000000',
+          name: 'hero.jpg',
+          mediaType: 'image/jpeg',
+        }),
+        expect.any(AbortSignal),
+      )
+    })
+
+    // 归档内条目靠 files.project.materialize 补磁盘路径，补不上也不影响拖出原件。
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('files.project.materialize'),
+        expect.anything(),
+      )
+    })
   })
 
   it('edits the AI system prompt and extra requirements from the inspector entry', async () => {

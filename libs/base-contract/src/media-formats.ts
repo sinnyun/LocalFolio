@@ -298,8 +298,12 @@ const FALLBACK_MIME = 'application/octet-stream'
 /**
  * 消费者能力表。与上面的格式表同处一个文件：拆成两个文件才是知识分裂。
  * 这些是「某个入口确实能对这类内容做事」的清单，顺序无关。
+ *
+ * `windowsThumb` 曾经也在这里，但它描述的是「这台机器上有没有处理器」而不是
+ * 「这个格式是什么」——那是运行时事实，改由 `ctx.folioNative.probeThumbProvider`
+ * 向系统询问并按扩展名缓存结论。这里只保留由文件内容/格式本身决定的能力。
  */
-export type FormatCapability = 'textPreview' | 'imageProbe' | 'windowsThumb'
+export type FormatCapability = 'textPreview' | 'imageProbe'
 
 const CAPABILITY_EXTENSIONS: Readonly<Record<FormatCapability, readonly string[]>> = {
   /** 能按文本预览（含 `.svg`：矢量源码本身是文本）。 */
@@ -316,14 +320,6 @@ const CAPABILITY_EXTENSIONS: Readonly<Record<FormatCapability, readonly string[]
   imageProbe: [
     '.png', '.jpg', '.jpeg', '.jfif', '.webp', '.gif', '.bmp', '.ico', '.avif',
     '.svg', '.tif', '.tiff', '.heic', '.heif', '.psd',
-  ],
-  /** Windows Shell / WIC 能出缩略图的扩展名，文件浏览器据此显示缩略图而不是通用图标。 */
-  windowsThumb: [
-    '.png', '.jpg', '.jpeg', '.jfif', '.webp', '.gif', '.bmp', '.ico', '.avif', '.svg',
-    '.tif', '.tiff', '.heic', '.heif', '.psd',
-    '.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi', '.wmv',
-    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
-    '.exe', '.lnk',
   ],
 }
 
@@ -351,10 +347,6 @@ export function isTextPreviewableExtension(input: string | null | undefined): bo
 
 export function isImageProbeExtension(input: string | null | undefined): boolean {
   return hasFormatCapability(input, 'imageProbe')
-}
-
-export function isWindowsThumbExtension(input: string | null | undefined): boolean {
-  return hasFormatCapability(input, 'windowsThumb')
 }
 
 /** 某个能力覆盖的扩展名（供文档与一致性测试使用）。 */
@@ -403,6 +395,18 @@ export function isThumbEligibleExtension(input: string | null | undefined): bool
   return format ? format.thumbEligible : true
 }
 
+/**
+ * 该格式是否声明了任意缩略图生成器（专项或 Shell 兜底）。
+ *
+ * 这是「值不值得发起一次缩略图请求」的唯一判据：声明了就交给运行时去试，
+ * 没声明（音频、代码、压缩包、表外扩展名）连请求都不发。
+ * 能不能真出图是运行时事实，由 `probeThumbProvider` 与生成结果决定，
+ * 不在编译期用第二份清单替系统下结论。
+ */
+export function hasThumbGenerator(input: string | null | undefined): boolean {
+  return (resolveMediaFormat(input)?.thumb.length ?? 0) > 0
+}
+
 export function isStreamableMediaExtension(input: string | null | undefined): boolean {
   return resolveMediaFormat(input)?.streamable === true
 }
@@ -440,7 +444,8 @@ export interface MediaFormatSupportRow {
   readonly heavy: boolean
   readonly textPreview: boolean
   readonly imageProbe: boolean
-  readonly windowsThumb: boolean
+  /** 注册表是否声明了缩略图生成器；具体能否出图由运行时探测决定。 */
+  readonly hasThumbGenerator: boolean
   /** 仍需逐个验收的消费者；本表只声明能力，不代表已经验收。 */
   readonly pendingConsumers: readonly FormatConsumer[]
 }
@@ -462,7 +467,7 @@ export function mediaFormatSupportMatrix(): readonly MediaFormatSupportRow[] {
     heavy: format.heavy === true,
     textPreview: isTextPreviewableExtension(format.ext),
     imageProbe: isImageProbeExtension(format.ext),
-    windowsThumb: isWindowsThumbExtension(format.ext),
+    hasThumbGenerator: hasThumbGenerator(format.ext),
     pendingConsumers: FORMAT_ACCEPTANCE_CONSUMERS,
   }))
 }

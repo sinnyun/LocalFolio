@@ -75,6 +75,7 @@ export interface ProjectsContextValue {
   readonly overviewSortMode: SortMode
   readonly selectedProjectId: string | null
   readonly selectedProject: ProjectSummary | null
+  readonly interactions: FolioInteractionsService | undefined
   readonly thumbnailRevision: string | undefined
   readonly detailLoading: boolean
   readonly projectManifest: ProjectManifest | null
@@ -465,6 +466,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       overviewSortMode,
       selectedProjectId,
       selectedProject,
+      interactions,
       thumbnailRevision: undefined,
       detailLoading,
       projectManifest,
@@ -560,6 +562,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
       overviewSortMode,
       selectedProjectId,
       selectedProject,
+      interactions,
       detailLoading,
       projectManifest,
       searchQuery,

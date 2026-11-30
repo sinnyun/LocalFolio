@@ -38,8 +38,11 @@ import {
   EmptyMedia,
   EmptyTitle,
   cn,
+  useFolioFileDrag,
+  type FolioFileDragController,
 } from '@folio/base-ui-kit/client'
 import { useProjectFileThumbRevision, useProjects, useProjectsSelection } from '../context.js'
+import { projectFileDragTarget } from '../drag.js'
 import {
   buildProjectFileGroups,
   buildProjectThumbUrl,
@@ -53,6 +56,7 @@ import type {
   FileSortKey,
   ProjectFileEntry,
   ProjectFolderGroup,
+  ProjectSummary,
 } from '../types.js'
 import { LazyThumbImage } from './LazyThumbImage.js'
 import { ProjectsOverview } from './ProjectsOverview.js'
@@ -77,9 +81,10 @@ const SORT_OPTIONS = [
 ] as const
 
 interface ProjectFileCardProps {
-  readonly projectId: string
+  readonly project: ProjectSummary | null
   readonly file: ProjectFileEntry
   readonly layout: CollectionItemRenderLayout
+  readonly drag: FolioFileDragController
   readonly isSelected: boolean
   readonly onSelect: (file: ProjectFileEntry) => void
   readonly onDoubleClick: (file: ProjectFileEntry) => void
@@ -87,23 +92,50 @@ interface ProjectFileCardProps {
 }
 
 const ProjectFileCard = React.memo(function ProjectFileCard({
-  projectId,
+  project,
   file,
   layout,
+  drag,
   isSelected,
   onSelect,
   onDoubleClick,
   onContextMenu,
 }: ProjectFileCardProps): React.ReactElement {
+  const projectId = project?.id ?? ''
   const thumbRevision = useProjectFileThumbRevision(projectId, file.relPath)
   const thumbSrc = file.thumbSupported
     ? buildProjectThumbUrl(projectId, file.relPath, file.thumbKey, thumbRevision)
     : null
+  // 缩略图只是卡片视觉，拖出去的是项目里（归档内）的原始文件。
+  const dragTarget = React.useMemo(
+    () => (project ? projectFileDragTarget(project, file) : null),
+    [project, file],
+  )
   const interactionProps = {
     type: 'button' as const,
+    draggable: Boolean(dragTarget) && drag.enabled,
     'data-lf-project-card': file.relPath,
     onClick: () => onSelect(file),
     onDoubleClick: () => onDoubleClick(file),
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (dragTarget) drag.onPointerDown(dragTarget, event)
+    },
+    onPointerEnter: () => {
+      if (dragTarget) drag.onPointerEnter(dragTarget)
+    },
+    onPointerLeave: () => {
+      if (dragTarget) drag.onPointerLeave(dragTarget)
+    },
+    onDragStart: (event: React.DragEvent<HTMLButtonElement>) => {
+      if (!dragTarget) {
+        event.preventDefault()
+        return
+      }
+      drag.onDragStart(dragTarget, event)
+    },
+    onDragEnd: () => {
+      if (dragTarget) drag.onDragEnd(dragTarget)
+    },
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => {
       event.preventDefault()
       onSelect(file)
@@ -189,6 +221,7 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
   const {
     libraries,
     selectedProject,
+    interactions,
     detailLoading,
     projectManifest,
     fileSearchQuery,
@@ -220,6 +253,7 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
     openFileContextMenu,
   } = useProjects()
   const { selectedFile, selectFile } = useProjectsSelection()
+  const fileDrag = useFolioFileDrag(interactions)
 
   const filteredGroups = React.useMemo(
     () =>
@@ -269,21 +303,22 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
   )
 
   const selectedRelPath = selectedFile?.relPath ?? null
-  const activeProjectId = selectedProject?.id ?? ''
+  const activeProject = selectedProject
 
   const renderFile = React.useCallback(
     (file: ProjectFileEntry, layout: CollectionItemRenderLayout): React.ReactElement => (
       <ProjectFileCard
-        projectId={activeProjectId}
+        project={activeProject}
         file={file}
         layout={layout}
+        drag={fileDrag}
         isSelected={selectedRelPath === file.relPath}
         onSelect={selectFile}
         onDoubleClick={handleCardDoubleClick}
         onContextMenu={openFileContextMenu}
       />
     ),
-    [activeProjectId, selectedRelPath, selectFile, handleCardDoubleClick, openFileContextMenu],
+    [activeProject, fileDrag, selectedRelPath, selectFile, handleCardDoubleClick, openFileContextMenu],
   )
 
   if (libraries.length === 0) {

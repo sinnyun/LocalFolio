@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFolioNativeService } from '../host.js'
 import { createNoopNativeMediaPool } from '../win-media-pool.js'
+import { createWindowsThumbProviderProbe } from '../win-thumb-probe.js'
 import { normalizeLocalPath } from '../win-shell.js'
 
 const tempDirs: string[] = []
@@ -73,6 +74,74 @@ describe('@folio/base-native-host', () => {
     if (process.platform === 'win32') {
       expect(ok).toBe(true)
     }
+    service.dispose()
+  })
+
+  it('batches, normalizes and caches thumbnail-provider probes per extension', async () => {
+    const batches: string[][] = []
+    const probe = createWindowsThumbProviderProbe({
+      batchWindowMs: 0,
+      runner: async exts => {
+        batches.push([...exts])
+        return Object.fromEntries(
+          exts.map(ext => [
+            ext,
+            ext === '.cdr'
+              ? { status: 'registered' as const, source: 'extension' as const }
+              : { status: 'absent' as const },
+          ]),
+        )
+      },
+    })
+
+    const [cdr, blend] = await Promise.all([probe.probe('.cdr'), probe.probe('.BLEND')])
+    expect(cdr).toMatchObject({ status: 'registered', source: 'extension' })
+    expect(blend).toMatchObject({ status: 'absent' })
+    // 同一 tick 的两个扩展名合并成一次探测，且已归一化为小写。
+    expect(batches).toHaveLength(1)
+    expect([...batches[0]!].sort()).toEqual(['.blend', '.cdr'])
+
+    // 命中缓存：不再调 runner。
+    expect(await probe.probe('.cdr')).toMatchObject({ status: 'registered' })
+    expect(batches).toHaveLength(1)
+
+    // 装/卸软件后失效，下一次重新探测。
+    probe.invalidate()
+    await probe.probe('.cdr')
+    expect(batches).toHaveLength(2)
+    probe.dispose()
+  })
+
+  it('reports unknown without caching when the probe itself fails', async () => {
+    let calls = 0
+    const probe = createWindowsThumbProviderProbe({
+      batchWindowMs: 0,
+      runner: async () => {
+        calls += 1
+        throw new Error('powershell unavailable')
+      },
+    })
+
+    expect((await probe.probe('.cdr')).status).toBe('unknown')
+    expect((await probe.probe('.cdr')).status).toBe('unknown')
+    expect(calls).toBe(2)
+    probe.dispose()
+  })
+
+  it('exposes the probe through the native service and never invents a verdict', async () => {
+    const service = createFolioNativeService({
+      mediaPool: createNoopNativeMediaPool(),
+      thumbProbe: {
+        probe: async ext => ({ ext, status: 'absent' }),
+        invalidate: () => {},
+        dispose: () => {},
+      },
+    })
+    expect(await service.probeThumbProvider?.('.cdr')).toMatchObject({
+      ext: '.cdr',
+      status: 'absent',
+    })
+    expect(() => service.invalidateThumbProviderProbes?.()).not.toThrow()
     service.dispose()
   })
 })

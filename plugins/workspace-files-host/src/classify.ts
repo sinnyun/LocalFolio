@@ -3,9 +3,9 @@ import path from 'node:path'
 import type { BreadcrumbItem, FileCategory, ImageDimensions } from './types.js'
 import {
   MEDIA_FORMATS,
+  hasThumbGenerator,
   isStreamableMediaExtension,
   isTextPreviewableExtension,
-  isWindowsThumbExtension,
   normalizeMediaExtension,
   type MediaCategory,
 } from '@folio/base-contract'
@@ -56,7 +56,9 @@ export function classifyFile(
     ext,
     category: known?.category ?? 'other',
     mime: known?.mime ?? 'application/octet-stream',
-    thumbSupported: isWindowsThumbExtension(ext),
+    // 「值不值得发一次请求」只看注册表有没有给这个格式声明生成器（含 Shell 兜底）。
+    // 能不能真出图由路由层向系统探测后决定：探测说没有就不发，说不知道就照常试。
+    thumbSupported: hasThumbGenerator(ext),
   }
 }
 

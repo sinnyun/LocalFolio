@@ -65,7 +65,7 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 - **状态提示**：状态栏在目录属于项目时显示「项目内」，归档项目显示「归档项目」，只存在于清单里的目录显示「归档目录 · 只读」。
 - **缩略图**：归档条目（`archiveOnly`）的缩略图直接请求 `/lf/projects/thumb?projectId&relPath&tk`，复用项目库已持久化的 360px 缓存；磁盘上的条目仍走 `/lf/files/thumb`。卡片与列表视图在条目旁显示「归档」小徽标。
 - **双击 / 打开**：照常调 `files.preview` / `files.ops.open`，Host 在文件不存在时按项目解析器提取；返回 `extractedFromArchive: true` 时界面提示「已从归档提取并预览」，说明读到的是归档里的原文件。
-- **拖出**：`pointerdown` 就先调 `files.project.materialize`，拿到实体路径后建立原生拖拽会话；首次拖出若提取还没完成，会先用下载 URL 兜底并提示再拖一次，之后同一路径直接命中缓存。
+- **拖出**：拖拽源就是把原文件交给宿主（`/lf/files/download`，归档条目由 Host 按项目解析器提取），所以归档条目的首次拖出不再依赖「先提取完再拖」。`files.project.materialize` 只在后台补跨工作区互拖用的磁盘路径（`setFallbackPayload`）。载荷没准备好时本次手势会被取消并提示「文件正在准备，请稍候再拖一次」，不会再退化成只有文件名的文本。
 - **复制**：`复制` / `复制到…` 先用 `materialize` 把归档条目换成实体路径再进剪贴板 / 传输任务，粘贴与任务面板看到的都是普通文件。`剪切`、`移动`、`重命名`、`删除`、`创建副本`、`隐藏属性`、`属性` 对归档条目禁用（菜单项置灰，函数入口也会给出说明），因为源文件只在归档包里；要改请先在项目库还原。
 - **只读目录**：进入 `archiveOnly` 目录时禁用新建与粘贴，避免在不存在的位置写盘。
 
@@ -115,7 +115,7 @@ defaultLayout: { leftWidth: 264, rightWidth: 320, leftCollapsed: false, rightCol
 
 空白处右键是独立的 `folio.files.pane` 菜单：新建文件夹 / 新建文件、粘贴、全选、取消选择、刷新、在此文件夹搜索、在终端中打开、显示 / 隐藏点文件、打开系统右键菜单（目录背景菜单）。标签聚合视图里写操作类菜单项禁用，避免在聚合结果上误建文件。
 
-- **拖出**：非目录条目在 `pointerdown` 预建拖拽会话（`url` = `/lf/files/download?…`、`paths` = 原路径、`sourceWorkspace: 'files'`），桌面端原生拖拽接管时取消浏览器拖拽；拖拽结束释放会话。
+- **拖出**：非目录条目在 `pointerdown`（或悬停 80ms，≤32MB 才预热）预建拖拽会话（`url` = `/lf/files/download?…`、`paths` = 原路径、`sourceWorkspace: 'files'`），统一由 `useFolioFileDrag`（`@folio/base-ui-kit/client`）管理预热与释放；载荷就绪前起拖会被取消，拖完保留句柄给连拖，离开 5s / 拖完 3s 后释放。
 - **Quick Look 预览**：`previewEntry` → `files.preview` → `ctx.folioNative.previewPath()`，预览窗口归 Quick Look 自己管理（方向键在同目录继续切换）；未安装 Quick Look 时 Host 返回 `not-installed`，界面用 toast 提示安装而不是悄悄退回旧查看器。
 - **双栏**：只有两栏，没有同步滚动；活动栏用内描边高亮，`FilesStatus` 显示「左栏 / 右栏」标记。
 - **侧栏折叠**：收藏夹 / 标签 / 快捷文件夹 / 驱动器 / 文件树各有独立标题行，整行点击折叠或展开，右侧保留该分区的操作按钮；状态写入 `localStorage['folio.files.sidebar.sections.v1']`，按分区 id 记住。收藏夹分组仍可单独折叠。

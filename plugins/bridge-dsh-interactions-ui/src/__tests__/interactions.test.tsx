@@ -172,18 +172,36 @@ describe('@folio/bridge-dsh-interactions-ui', () => {
 
     const dataMap = new Map<string, string>()
     const transfer = {
+      items: {
+        clear: () => {
+          dataMap.clear()
+        },
+      },
       setData: (k: string, v: string) => dataMap.set(k, v),
       getData: (k: string) => dataMap.get(k) ?? '',
     } as unknown as DataTransfer
 
     const el = document.createElement('div')
-    const continueBrowserDrag = session.start(transfer, el)
+
+    // 原生接管：start() 返回 false，调用方 preventDefault；此时不写任何浏览器载荷。
+    let continueBrowserDrag = session.start(transfer, el)
     expect(continueBrowserDrag).toBe(false)
     expect(startSpy).toHaveBeenCalledWith(transfer, el)
-    expect(dataMap.get(FOLIO_DRAG_MIME)).toContain('C:\\\\a.png')
+    expect(dataMap.has('text/plain')).toBe(false)
+
+    // 浏览器接管（返回 true）时 DSH 会先清空 transfer，跨工作区载荷要在它之后补回。
+    startSpy.mockReturnValue(true)
+    session.setFallbackPayload({ paths: ['C:\\b.png'], sourceWorkspace: 'files' })
+    continueBrowserDrag = session.start(transfer, el)
+    expect(continueBrowserDrag).toBe(true)
+    expect(dataMap.get(FOLIO_DRAG_MIME)).toContain('C:\\\\b.png')
+    expect(dataMap.has('text/plain')).toBe(false)
+
+    expect(session.ready).toBe(true)
 
     session.release()
     expect(releaseSpy).toHaveBeenCalledTimes(1)
+    expect(session.ready).toBe(false)
 
     await service.copyImage({ url: '/lf/files/media?path=a.png', name: 'a.png' })
     expect(copySpy).toHaveBeenCalledTimes(1)
@@ -195,6 +213,53 @@ describe('@folio/bridge-dsh-interactions-ui', () => {
 
     service.readDroppedFile(transfer)
     expect(readSpy).toHaveBeenCalledWith(transfer)
+
+    service.dispose()
+  })
+
+  it('cancels the drag instead of handing a bare filename to the system while preparing', async () => {
+    let resolvePrepare:
+      | ((handle: { start: () => boolean; release: () => void }) => void)
+      | undefined
+    const prepare = vi.fn(
+      () =>
+        new Promise<{ start: () => boolean; release: () => void }>(resolve => {
+          resolvePrepare = resolve
+        }),
+    )
+    const service = createFolioInteractionsService({
+      resolveContextMenus: () => undefined,
+      resolveFileDrag: () => ({
+        actions: { prepare, reportFailure: vi.fn() },
+        read: () => undefined,
+      }),
+      resolveFileActions: () => undefined,
+      fallbackMenu: createFallbackMenuStore(),
+    })
+
+    const session = service.createFileDragSession({
+      kind: 'url',
+      url: '/lf/files/download?path=C%3A%5Ca.png',
+      name: 'a.png',
+      mediaType: 'image/png',
+    })
+    session.prepare()
+    expect(session.ready).toBe(false)
+
+    const dataMap = new Map<string, string>()
+    const transfer = {
+      setData: (k: string, v: string) => dataMap.set(k, v),
+      getData: (k: string) => dataMap.get(k) ?? '',
+    } as unknown as DataTransfer
+
+    // 准备还没完成：返回 false 让调用方 preventDefault，绝不把文件名当文本拖出去。
+    expect(session.start(transfer, document.createElement('div'))).toBe(false)
+    expect(dataMap.size).toBe(0)
+
+    resolvePrepare?.({ start: () => true, release: vi.fn() })
+    await waitFor(() => {
+      expect(session.ready).toBe(true)
+    })
 
     service.dispose()
   })

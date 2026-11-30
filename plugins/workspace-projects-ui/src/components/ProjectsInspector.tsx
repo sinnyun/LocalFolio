@@ -18,8 +18,10 @@ import {
   Button,
   Input,
   Separator,
+  useFolioFileDrag,
 } from '@folio/base-ui-kit/client'
 import { useProjectFileThumbRevision, useProjects, useProjectsSelection } from '../context.js'
+import { projectFileDragTarget } from '../drag.js'
 import {
   buildProjectThumbUrl,
   categoryLabel,
@@ -59,9 +61,18 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
     updateProjectMeta,
     openFile,
     revealPath,
+    interactions,
   } = useProjects()
   const { selectedFile } = useProjectsSelection()
   const selectedFileThumbRev = useProjectFileThumbRevision(selectedProject?.id, selectedFile?.relPath)
+  const fileDrag = useFolioFileDrag(interactions)
+  const selectedFileDragTarget = React.useMemo(
+    () =>
+      selectedProject && selectedFile
+        ? projectFileDragTarget(selectedProject, selectedFile)
+        : null,
+    [selectedProject, selectedFile],
+  )
 
   const [projectType, setProjectType] = React.useState('')
   const [summary, setSummary] = React.useState('')
@@ -470,7 +481,30 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
           <Separator />
           <section data-lf-projects-selected-file="" className="flex flex-col gap-2">
             <span className="font-medium">选中文件</span>
-            <div className="flex items-center gap-2.5 rounded-md border border-border p-2">
+            <div
+              data-lf-projects-selected-file-card=""
+              draggable={Boolean(selectedFileDragTarget) && fileDrag.enabled}
+              onPointerDown={event => {
+                if (selectedFileDragTarget) fileDrag.onPointerDown(selectedFileDragTarget, event)
+              }}
+              onPointerEnter={() => {
+                if (selectedFileDragTarget) fileDrag.onPointerEnter(selectedFileDragTarget)
+              }}
+              onPointerLeave={() => {
+                if (selectedFileDragTarget) fileDrag.onPointerLeave(selectedFileDragTarget)
+              }}
+              onDragStart={event => {
+                if (!selectedFileDragTarget) {
+                  event.preventDefault()
+                  return
+                }
+                fileDrag.onDragStart(selectedFileDragTarget, event)
+              }}
+              onDragEnd={() => {
+                if (selectedFileDragTarget) fileDrag.onDragEnd(selectedFileDragTarget)
+              }}
+              className="flex items-center gap-2.5 rounded-md border border-border p-2"
+            >
               <LazyThumbImage
                 src={
                   selectedFile.thumbSupported

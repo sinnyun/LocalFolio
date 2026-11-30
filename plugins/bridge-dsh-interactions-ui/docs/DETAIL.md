@@ -84,21 +84,22 @@ session.prepare()   // pointerdown 时预热，异步、可取消、幂等
 
 生命周期：
 
-| 方法 | 行为 |
+| 成员 | 行为 |
 |---|---|
-| `prepare()` | 调 `fileDrag.actions.prepare(source, signal)` 预热原生拖拽句柄。重复调用被忽略（`preparing` / `prepared` 守卫）；结果到达时会话已 `dispose` 或已 `abort`，句柄立刻 `release()` |
+| `prepare()` | 调 `fileDrag.actions.prepare(source, signal)` 预热原生 / 浏览器拖拽句柄。重复调用被忽略（`preparing` / `prepared` 守卫）；结果到达时会话已 `dispose` 或已 `abort`，句柄立刻 `release()` |
+| `ready` | 文件载荷是否就绪。`false` 时起拖会被取消，不会带出文件名文本 |
+| `setFallbackPayload(payload)` | 替换下一次 `start()` 写的跨工作区载荷。归档内条目是异步提取出实体路径的，靠它在不重建会话的前提下补上路径 |
 | `start(transfer, element)` | 返回 `boolean`，见下 |
 | `release()` | `abort` 预热、释放原生句柄；可以再次 `prepare()` |
 | `dispose()` | 标记会话作废并 `release()`；之后 `start()` 恒返回 `false` |
 
-`start()` 的四条分支：
+`start()` 的三条分支：
 
-1. 先写跨工作区载荷：`fallbackPayload.paths` 非空时 `transfer.setData(FOLIO_DRAG_MIME, encodeFolioDragPayload(fallbackPayload))`（`FOLIO_DRAG_MIME = 'application/x-localfolio-items'`，写入受限于 `DataTransfer` 时静默忽略）。
-2. 原生句柄已就绪 → 返回它自己的 `start(transfer, element)`。
-3. 预热失败（`prepFailed`）→ 先 `fileDrag.actions.reportFailure()`，返回 `false`。
-4. 否则走浏览器拖拽：`effectAllowed = 'copy'`、`setData('text/plain', source.name)`，返回 `true`。
+1. **句柄已就绪** → 返回句柄自己的 `start(transfer, element)`。浏览器分支下 DSH 会先 `transfer.items.clear()` 再写 `DownloadURL` 与 `application/x-dsh-file`，所以跨工作区载荷（`FOLIO_DRAG_MIME = 'application/x-localfolio-items'`）必须等它**之后**再补写，否则会被清掉。
+2. **有 `fileDrag` 服务但还没就绪** → 发起/续跑预热，弹一次「文件正在准备，请稍候再拖一次」，返回 `false`。**不再写 `text/plain`**：只有文件名的拖拽会被接收方当成文字粘贴，正是「拖出去只认出名字」的来源。预热失败时先 `fileDrag.actions.reportFailure()`。
+3. **完全没有 `fileDrag` 服务**（非 DSH 宿主）→ 只能退化成浏览器文本拖拽：`effectAllowed = 'copy'`、`setData('text/plain', source.name)`，返回 `true`。
 
-调用方契约：**返回 `false` 表示桌面原生拖拽已接管，必须 `event.preventDefault()` 取消浏览器拖拽**，否则两条拖拽会打架。
+调用方契约：**返回 `false` 表示这次浏览器拖拽必须被取消（原生拖拽接管，或文件载荷还没准备好），调用方必须 `event.preventDefault()`**。
 
 ```tsx
 onDragStart={event => {
@@ -107,6 +108,8 @@ onDragStart={event => {
   if (!continueBrowserDrag) event.preventDefault()
 }}
 ```
+
+**不要在 `dragend` 里立刻 `release()`**：`prepare()` 是异步的，首次拖拽往往在句柄就绪前就被取消/结束，提前 abort 会让下一次拖动也等不到载荷 —— 这是「永远只能拖出文件名」的真实成因。界面层（`useFolioFileDrag`）会把句柄保留一小段时间再释放。
 
 拖入侧 `readDroppedFile(transfer)` 只转给 `fileDrag.read()`；没有 DSH 服务时返回 `undefined`，调用方要么自己读 `transfer.files`，要么把这种情况当「不支持」。工作区之间互拖时用契约里的解码器：
 
@@ -150,7 +153,9 @@ await ctx.folioInteractions.saveFile({ url, name }, mode)
 ## 7. 限制与边界
 
 - `readDroppedFile` 没有浏览器兜底：无 DSH 时返回 `undefined`，不要假设它总能拿到 `File`。
-- 浏览器降级拖拽只承诺 `text/plain`（文件名）与 `FOLIO_DRAG_MIME` 载荷；把文件真的拖到桌面（成为文件）需要 DSH 的原生接管。
+- 有 DSH `fileDrag` 服务时（Web 端也有），浏览器分支会写 `DownloadURL`，Chrome / Edge 能据此把文件拖到资源管理器；是否被接收方接受取决于对方应用。
+- 拖拽载荷要经过浏览器把整份文件读进内存再交给 DSH，大文件（PSD / 视频）首次拖动需要等准备完成；没就绪的那次手势会被取消并提示再拖一次，不会退化成文件名文本。
+- 完全没有 DSH `fileDrag` 服务的宿主里只承诺 `text/plain`（文件名）与 `FOLIO_DRAG_MIME` 载荷，这种环境无法把文件真的拖成文件。
 - 降级菜单的层级是固定 `95`，低于悬浮面板的 `rect.zIndex`（从 `101` 起），面板打开时菜单可能被面板盖住。
 - 原生路径下菜单内容由 DSH 渲染，`failureLabel` / `danger` 等字段的呈现取决于 DSH 自己的菜单实现。
 - 服务的 `dispose()` 会清空所有贡献并关掉内置菜单，插件被卸载后旧会话不可再用。
@@ -163,4 +168,4 @@ pnpm run build
 pnpm run verify
 ```
 
-`src/__tests__/interactions.test.tsx` 覆盖：原生路径的注册/打开/退订与 `resolve` 透传、降级路径的子菜单展开与点击关闭、`fileDrag` 预热 + `start()` 返回 `false` 的桌面接管契约、`FOLIO_DRAG_MIME` 载荷写入、`copyImage` / `saveFile('saveAs')` / `readDroppedFile` 的委派。
+`src/__tests__/interactions.test.tsx` 覆盖：原生路径的注册/打开/退订与 `resolve` 透传、降级路径的子菜单展开与点击关闭、`fileDrag` 预热 + `start()` 返回 `false` 的接管契约、浏览器分支里 `FOLIO_DRAG_MIME` 在 `DownloadURL` 之后补写、载荷未就绪时取消拖拽且不写 `text/plain`、`copyImage` / `saveFile('saveAs')` / `readDroppedFile` 的委派。

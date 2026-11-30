@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { dispatchFolioTopic } from '@folio/base-contract/rpc'
 import {
   FallbackContextMenuHost,
@@ -460,6 +460,9 @@ describe('@folio/workspace-files-ui integration', () => {
     expect(dragStart.defaultPrevented).toBe(true)
 
     fireEvent.dragEnd(heroItem)
+    // 句柄先留着给「连续拖第二次」，不是拖完立刻释放；卸载时才回收。
+    expect(releaseMock).not.toHaveBeenCalled()
+    cleanup()
     expect(releaseMock).toHaveBeenCalledTimes(1)
   })
 

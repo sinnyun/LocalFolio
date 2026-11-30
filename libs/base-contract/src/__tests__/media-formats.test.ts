@@ -6,6 +6,7 @@ import {
   extensionsForCategory,
   extensionsForThumbGenerator,
   extensionsWithCapability,
+  hasThumbGenerator,
   isAlphaMediaExtension,
   isHeavyDesignExtension,
   isImageProbeExtension,
@@ -13,7 +14,6 @@ import {
   isStreamableMediaExtension,
   isTextPreviewableExtension,
   isThumbEligibleExtension,
-  isWindowsThumbExtension,
   mediaCategoryOf,
   mediaFormatSupportMatrix,
   mediaMimeOf,
@@ -150,7 +150,7 @@ describe('媒体格式注册表 · 与既有行为对齐', () => {
 
 describe('媒体格式注册表 · 消费者能力', () => {
   it('能力里的扩展名必须都在格式表里', () => {
-    for (const capability of ['textPreview', 'imageProbe', 'windowsThumb'] as const) {
+    for (const capability of ['textPreview', 'imageProbe'] as const) {
       for (const ext of extensionsWithCapability(capability)) {
         expect(resolveMediaFormat(ext), `${capability} 引用了未登记的 ${ext}`).toBeDefined()
       }
@@ -175,16 +175,24 @@ describe('媒体格式注册表 · 消费者能力', () => {
     expect(isImageProbeExtension('a.mp4')).toBe(false)
   })
 
-  it('Windows 缩略图清单与旧实现逐项一致', () => {
-    expect(extensionsWithCapability('windowsThumb')).toEqual([
-      '.png', '.jpg', '.jpeg', '.jfif', '.webp', '.gif', '.bmp', '.ico', '.avif', '.svg',
-      '.tif', '.tiff', '.heic', '.heif', '.psd',
-      '.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi', '.wmv',
-      '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
-      '.exe', '.lnk',
-    ])
-    expect(isWindowsThumbExtension('a.exe')).toBe(true)
-    expect(isWindowsThumbExtension('a.xyz')).toBe(false)
+  it('缩略图可尝试性由注册表声明推导，不再维护手写扩展名清单', () => {
+    // 装了 CorelDRAW 的机器上系统确实能出图；能不能出是运行时事实，
+    // 这里只断言「注册表声明了这个格式有生成器」，所以请求值得发出去。
+    for (const ext of ['.cdr', '.ai', '.eps', '.blend', '.c4d', '.max', '.indd']) {
+      expect(hasThumbGenerator(ext), `${ext} 应声明 Shell 生成器`).toBe(true)
+      expect(
+        resolveMediaFormat(ext)?.thumb.includes('shell'),
+        `${ext} 的生成器应为 shell`,
+      ).toBe(true)
+    }
+    expect(hasThumbGenerator('.png')).toBe(true)
+    expect(hasThumbGenerator('a.psd')).toBe(true)
+    // 没有生成器的格式连请求都不发：音频、可执行文件、代码、压缩包与表外扩展名。
+    expect(hasThumbGenerator('.mp3')).toBe(false)
+    expect(hasThumbGenerator('.exe')).toBe(false)
+    expect(hasThumbGenerator('.md')).toBe(false)
+    expect(hasThumbGenerator('.zip')).toBe(false)
+    expect(hasThumbGenerator('a.xyz')).toBe(false)
   })
 })
 

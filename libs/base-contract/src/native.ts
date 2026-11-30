@@ -15,6 +15,24 @@ export interface NativeImageProxyResult {
   readonly mime: 'image/jpeg' | 'image/png'
 }
 
+/**
+ * 系统是否为某个扩展名注册了缩略图处理器。
+ *
+ * - `registered`：注册表里找到 `IThumbnailProvider`，值得发起一次 Shell 取图；
+ * - `absent`：三处注册位置都没有，试了也只会空跑一次 COM 调用；
+ * - `unknown`：探测不可用（非 Windows / 探测失败），调用方应按「照常尝试」处理。
+ */
+export type NativeThumbProviderStatus = 'registered' | 'absent' | 'unknown'
+
+/** 命中来源，仅用于诊断：直接扩展名键 / ProgID 间接注册 / 文件关联兜底。 */
+export type NativeThumbProviderSource = 'extension' | 'progid' | 'system-file-associations'
+
+export interface NativeThumbProviderProbe {
+  readonly ext: string
+  readonly status: NativeThumbProviderStatus
+  readonly source?: NativeThumbProviderSource
+}
+
 export interface NativePickFolderOptions {
   readonly title?: string
   readonly initialDir?: string
@@ -120,6 +138,16 @@ export interface FolioNativeService {
     maxDim: number,
     options?: NativeImageProxyOptions,
   ): Promise<NativeImageProxyResult | null>
+  /**
+   * 向系统询问某扩展名是否注册了缩略图处理器（Windows 下查 `IThumbnailProvider`，
+   * 覆盖 `.ext`、默认 ProgID 与 `SystemFileAssociations` 三处注册位置）。
+   * 结论按扩展名缓存，安装/卸载软件后用 `invalidateThumbProviderProbes()` 失效。
+   *
+   * 缺省实现（测试替身或旧 service）视为 `unknown`，调用方应继续尝试生成。
+   */
+  probeThumbProvider?(ext: string): Promise<NativeThumbProviderProbe>
+  /** 清空探测结论缓存（安装 CorelDRAW / 更新 Office 之后调用）。 */
+  invalidateThumbProviderProbes?(): void
   pickFolder(options?: NativePickFolderOptions): Promise<NativePickFolderResult>
   pickFiles(options?: NativePickFilesOptions): Promise<NativePickFilesResult>
   pickSaveFile?(options?: NativePickSaveFileOptions): Promise<NativePickSaveFileResult>

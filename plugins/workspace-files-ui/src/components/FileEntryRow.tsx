@@ -1,9 +1,8 @@
 import * as React from 'react'
 import { Archive, Star, StickyNote } from 'lucide-react'
-import { cn, toast } from '@folio/base-ui-kit/client'
+import { cn, useFolioFileDrag, type FolioFileDragTarget } from '@folio/base-ui-kit/client'
 import { rpcCall } from '@folio/base-contract/rpc'
 import type { CollectionItemRenderLayout } from '@folio/base-collection-ui/client'
-import type { FolioFileDragSession } from '@folio/base-contract'
 import {
   useFileMetaRecord,
   useFileThumbRevision,
@@ -32,9 +31,13 @@ export interface FileEntryCardProps {
   readonly onSelect: (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>) => void
   readonly onOpen: (entry: FileEntry) => void
   readonly onPointerDown: (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>) => void
+  readonly onPointerEnter: (entry: FileEntry) => void
+  readonly onPointerLeave: (entry: FileEntry) => void
   readonly onDragStart: (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>) => void
   readonly onDragEnd: (entry: FileEntry) => void
   readonly onContextMenu: (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>) => void
+  /** 宿主是否提供文件拖拽能力；没有时不要显示成可拖。 */
+  readonly draggable: boolean
 }
 
 export const FileEntryCard = React.memo(function FileEntryCard({
@@ -47,9 +50,12 @@ export const FileEntryCard = React.memo(function FileEntryCard({
   onSelect,
   onOpen,
   onPointerDown,
+  onPointerEnter,
+  onPointerLeave,
   onDragStart,
   onDragEnd,
   onContextMenu,
+  draggable,
 }: FileEntryCardProps): React.ReactElement {
   const meta = useFileMetaRecord(entry.path)
   const thumbRevision = useFileThumbRevision(entry.path)
@@ -114,7 +120,7 @@ export const FileEntryCard = React.memo(function FileEntryCard({
 
   const interactionProps = {
     type: 'button' as const,
-    draggable: !entry.isDir,
+    draggable: draggable && !entry.isDir,
     'data-lf-file-item': entry.path,
     'data-selected': selected ? 'true' : undefined,
     'data-cut': cut ? 'true' : undefined,
@@ -122,6 +128,8 @@ export const FileEntryCard = React.memo(function FileEntryCard({
     onClick: (event: React.MouseEvent<HTMLButtonElement>) => onSelect(entry, event),
     onDoubleClick: () => onOpen(entry),
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPointerDown(entry, event),
+    onPointerEnter: () => onPointerEnter(entry),
+    onPointerLeave: () => onPointerLeave(entry),
     onDragStart: (event: React.DragEvent<HTMLButtonElement>) => onDragStart(entry, event),
     onDragEnd: () => onDragEnd(entry),
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => onContextMenu(entry, event),
@@ -228,6 +236,8 @@ export interface FileEntryInteractions {
     entry: FileEntry,
     event: React.PointerEvent<HTMLButtonElement>,
   ) => void
+  handleEntryPointerEnter: (entry: FileEntry) => void
+  handleEntryPointerLeave: (entry: FileEntry) => void
   handleEntryDragStart: (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>) => void
   handleEntryDragEnd: (entry: FileEntry) => void
   handleEntryContextMenu: (
@@ -283,21 +293,11 @@ export function useFileEntryInteractions({
     [orderedEntries, paneId, selectEntry],
   )
 
-  const dragSessionsRef = React.useRef<Map<string, FolioFileDragSession>>(new Map())
+  const fileDrag = useFolioFileDrag(interactions)
   const materializedRef = React.useRef<Map<string, string>>(new Map())
   const materializingRef = React.useRef<Map<string, Promise<string | null>>>(new Map())
-  const archiveDragHintRef = React.useRef<Set<string>>(new Set())
 
-  React.useEffect(() => {
-    return () => {
-      for (const session of dragSessionsRef.current.values()) {
-        session.dispose()
-      }
-      dragSessionsRef.current.clear()
-    }
-  }, [])
-
-  /** 归档内条目要先提取成实体文件，拖到资源管理器才会真的带出文件。 */
+  /** 归档内条目要先提取成实体文件，才能补上跨工作区拖拽用的磁盘路径。 */
   const materializeEntry = React.useCallback((entry: FileEntry): Promise<string | null> => {
     if (!isArchiveEntry(entry)) return Promise.resolve(entry.path)
     const cached = materializedRef.current.get(entry.path)
@@ -320,90 +320,64 @@ export function useFileEntryInteractions({
     return promise
   }, [])
 
-  const createDragSession = React.useCallback(
-    (entry: FileEntry, localPath: string | null): FolioFileDragSession | null => {
-      if (!interactions) return null
-      return interactions.createFileDragSession(
-        {
-          kind: 'url',
-          url: buildDownloadUrl(entry),
-          name: entry.name,
-          mediaType: entry.mime,
-        },
-        { paths: localPath ? [localPath] : [], sourceWorkspace: 'files' },
-      )
-    },
-    [interactions],
+  const dragTargetFor = React.useCallback(
+    (entry: FileEntry): FolioFileDragTarget => ({
+      key: entry.path,
+      source: {
+        kind: 'url',
+        url: buildDownloadUrl(entry),
+        name: entry.name,
+        mediaType: entry.mime,
+      },
+      fallbackPaths: isArchiveEntry(entry) ? undefined : [entry.path],
+      sourceWorkspace: 'files',
+      size: entry.size,
+      resolveFallbackPaths: isArchiveEntry(entry)
+        ? () => materializeEntry(entry).then(localPath => (localPath ? [localPath] : null))
+        : undefined,
+    }),
+    [materializeEntry],
   )
 
   const handleEntryPointerDown = React.useCallback(
     (entry: FileEntry, event: React.PointerEvent<HTMLButtonElement>): void => {
-      if (event.button !== 0 || entry.isDir || !interactions) return
-      const prev = dragSessionsRef.current.get(entry.path)
-      if (prev) {
-        prev.dispose()
-        dragSessionsRef.current.delete(entry.path)
-      }
-
-      if (isArchiveEntry(entry)) {
-        // 按下就先提取：等用户真的拖动时多半已经拿到实体路径，原生拖出即可工作。
-        void materializeEntry(entry).then(localPath => {
-          if (!localPath) return
-          const existing = dragSessionsRef.current.get(entry.path)
-          existing?.dispose()
-          const session = createDragSession(entry, localPath)
-          if (!session) return
-          dragSessionsRef.current.set(entry.path, session)
-          session.prepare()
-        })
-        return
-      }
-
-      const session = createDragSession(entry, entry.path)
-      if (!session) return
-      dragSessionsRef.current.set(entry.path, session)
-      session.prepare()
+      if (entry.isDir) return
+      fileDrag.onPointerDown(dragTargetFor(entry), event)
     },
-    [createDragSession, interactions, materializeEntry],
+    [dragTargetFor, fileDrag],
+  )
+
+  const handleEntryPointerEnter = React.useCallback(
+    (entry: FileEntry): void => {
+      if (entry.isDir) return
+      fileDrag.onPointerEnter(dragTargetFor(entry))
+    },
+    [dragTargetFor, fileDrag],
+  )
+
+  const handleEntryPointerLeave = React.useCallback(
+    (entry: FileEntry): void => {
+      if (entry.isDir) return
+      fileDrag.onPointerLeave(dragTargetFor(entry))
+    },
+    [dragTargetFor, fileDrag],
   )
 
   const handleEntryDragStart = React.useCallback(
     (entry: FileEntry, event: React.DragEvent<HTMLButtonElement>): void => {
-      if (entry.isDir || !interactions || !event.dataTransfer) return
-      let session = dragSessionsRef.current.get(entry.path)
-      if (!session) {
-        if (isArchiveEntry(entry)) {
-          // 首次拖出时提取可能还没完成，先继续提取并用 URL 兜底，下次拖动就是原生文件。
-          void materializeEntry(entry)
-          if (!archiveDragHintRef.current.has(entry.path)) {
-            archiveDragHintRef.current.add(entry.path)
-            toast({
-              title: '归档文件正在提取',
-              description: '首次拖出需要先从归档解出文件，稍候再拖一次即可直接拖到资源管理器。',
-              tone: 'neutral',
-            })
-          }
-        }
-        session = createDragSession(entry, isArchiveEntry(entry) ? null : entry.path) ?? undefined
-        if (session) dragSessionsRef.current.set(entry.path, session)
-      }
-      if (!session) return
-      const continueBrowserDrag = session.start(event.dataTransfer, event.currentTarget)
-      if (!continueBrowserDrag) {
-        // Electron Desktop native drag took over; cancel browser drag so OS drag proceeds.
-        event.preventDefault()
-      }
+      if (entry.isDir) return
+      fileDrag.onDragStart(dragTargetFor(entry), event)
     },
-    [createDragSession, interactions, materializeEntry],
+    [dragTargetFor, fileDrag],
   )
 
-  const handleEntryDragEnd = React.useCallback((entry: FileEntry): void => {
-    const session = dragSessionsRef.current.get(entry.path)
-    if (session) {
-      session.release()
-      dragSessionsRef.current.delete(entry.path)
-    }
-  }, [])
+  const handleEntryDragEnd = React.useCallback(
+    (entry: FileEntry): void => {
+      if (entry.isDir) return
+      fileDrag.onDragEnd(dragTargetFor(entry))
+    },
+    [dragTargetFor, fileDrag],
+  )
 
   const handleEntryContextMenu = React.useCallback(
     (entry: FileEntry, event: React.MouseEvent<HTMLButtonElement>): void => {
@@ -553,6 +527,8 @@ export function useFileEntryInteractions({
     handleEntryOpen,
     handleEntrySelect,
     handleEntryPointerDown,
+    handleEntryPointerEnter,
+    handleEntryPointerLeave,
     handleEntryDragStart,
     handleEntryDragEnd,
     handleEntryContextMenu,

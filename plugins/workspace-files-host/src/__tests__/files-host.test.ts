@@ -2,12 +2,13 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { FolioNativeService } from '@folio/base-contract'
+import type { FolioNativeService, FolioThumbsService } from '@folio/base-contract'
 import { createFolioFsService } from '../../../base-fs-host/src/host.js'
 import { createFolioRuntimeService, type ManagedFolioRuntime } from '../../../base-runtime-host/src/host.js'
 import { createFolioStorageService } from '../../../base-storage-host/src/host.js'
 import { buildBreadcrumbs, classifyFile, getParentPath, parseImageDimensionsFromBuffer } from '../classify.js'
 import { registerWorkspaceFilesHost, type ShellThumbProvider } from '../host.js'
+import { createThumbRouteHandler } from '../media-route.js'
 import type {
   FavoritesState,
   FileInspectResult,
@@ -359,6 +360,80 @@ describe('@folio/workspace-files-host', () => {
     expect(rangeMedia.headers.get('content-range')).toBe(`bytes 0-7/${TINY_PNG.length}`)
     const bytes = Buffer.from(await rangeMedia.arrayBuffer())
     expect(bytes.equals(TINY_PNG.subarray(0, 8))).toBe(true)
+  })
+
+  it('requests thumbnails for shell-declared design formats and lets the system verdict decide', async () => {
+    const cdrPath = path.join(sampleRoot, 'design.cdr')
+    await fsp.writeFile(cdrPath, 'CDR-BINARY')
+
+    // `.cdr` 由注册表声明了 Shell 生成器，所以前端应当发起请求（而不是被手写清单挡掉）。
+    expect(classifyFile('design.cdr', false).thumbSupported).toBe(true)
+    const listed = await runtime.executeAction<ListDirectoryResult>('files.list', {
+      path: sampleRoot,
+      showHidden: false,
+      includeSubdirChildren: false,
+    })
+    const cdrEntry = listed.entries.find(entry => entry.name === 'design.cdr')
+    expect(cdrEntry?.thumbSupported).toBe(true)
+    const cdrInspect = await runtime.executeAction<FileInspectResult>('files.inspect', {
+      path: cdrPath,
+    })
+    expect(cdrInspect.thumbUrl).toContain('/lf/files/thumb?')
+
+    const makeThumbs = (
+      supported: readonly string[],
+    ): { readonly service: FolioThumbsService; readonly generateCalls: () => number } => {
+      let calls = 0
+      const service = {
+        async generate() {
+          calls += 1
+          return { buffer: TINY_PNG, mime: 'image/png', providerId: 'win-shell-media' }
+        },
+        listSupportedExtensions: () => [...supported],
+      }
+      return { service: service as unknown as FolioThumbsService, generateCalls: () => calls }
+    }
+    const thumbUrl = `http://127.0.0.1/lf/files/thumb?path=${encodeURIComponent(cdrPath)}&size=256`
+
+    // 系统明确没有处理器，且注册表没给 `.cdr` 声明专项生成器：直接 204，不启动 COM、不生成。
+    const absent = makeThumbs([])
+    const absentHandler = createThumbRouteHandler({
+      thumbs: absent.service,
+      native: {
+        async probeThumbProvider() {
+          return { ext: '.cdr', status: 'absent' as const }
+        },
+      } as unknown as FolioNativeService,
+    })
+    const absentRes = await absentHandler(new Request(thumbUrl))
+    expect(absentRes.status).toBe(204)
+    expect(absent.generateCalls()).toBe(0)
+
+    // 系统报告有处理器（装了 CorelDRAW 的机器）：走正常生成链路。
+    const registered = makeThumbs([])
+    const registeredHandler = createThumbRouteHandler({
+      thumbs: registered.service,
+      native: {
+        async probeThumbProvider() {
+          return { ext: '.cdr', status: 'registered' as const, source: 'extension' as const }
+        },
+      } as unknown as FolioNativeService,
+    })
+    const registeredRes = await registeredHandler(new Request(thumbUrl))
+    expect(registeredRes.status).toBe(200)
+    expect(registeredRes.headers.get('content-type')).toBe('image/png')
+
+    // 探测说没有、但注册表声明了专项生成器（如 SVG / PSD / WIC）：探测不参与裁决。
+    const dedicated = makeThumbs(['.cdr'])
+    const dedicatedHandler = createThumbRouteHandler({
+      thumbs: dedicated.service,
+      native: {
+        async probeThumbProvider() {
+          return { ext: '.cdr', status: 'absent' as const }
+        },
+      } as unknown as FolioNativeService,
+    })
+    expect((await dedicatedHandler(new Request(thumbUrl))).status).toBe(200)
   })
 
   it('manages grouped folder favorites and protects the default group', async () => {

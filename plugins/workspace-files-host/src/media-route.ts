@@ -1,4 +1,5 @@
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import {
   FolioError,
   type FolioFsService,
@@ -63,6 +64,25 @@ export function createThumbRouteHandler(
           'cache-control': 'private, max-age=300',
         },
       })
+    }
+
+    const thumbs = deps.thumbs
+    if (thumbs && st.isFile() && !allowIconFallback) {
+      // 「这台机器有没有这个扩展名的缩略图处理器」问系统，不查手写清单。
+      // 只有判定为 absent、且注册表也没给该格式声明专项生成器时才提前 204：
+      // 省掉一次必然失败的 COM 调用，也不往索引里写无意义的 MISSING 记录。
+      const ext = path.extname(filePath).toLowerCase()
+      const probe = deps.native?.probeThumbProvider
+        ? await deps.native.probeThumbProvider(ext).catch(() => null)
+        : null
+      const hasDedicatedGenerator = thumbs.listSupportedExtensions().includes(ext)
+      if (probe?.status === 'absent' && !hasDedicatedGenerator) {
+        return new Response(null, {
+          status: 204,
+          // 处理器是否存在是机器事实而不是文件内容，缓存久一点；装/卸软件后由 invalidation 处理。
+          headers: { 'cache-control': 'private, max-age=600' },
+        })
+      }
     }
 
     let payload: { readonly buffer: Buffer; readonly mime: string } | null = null

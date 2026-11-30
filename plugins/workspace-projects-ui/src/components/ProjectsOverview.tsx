@@ -29,8 +29,11 @@ import {
   Input,
   Skeleton,
   cn,
+  useFolioFileDrag,
+  type FolioFileDragController,
 } from '@folio/base-ui-kit/client'
 import { useProjects } from '../context.js'
+import { projectCoverDragTarget } from '../drag.js'
 import { buildProjectCoverUrl, formatBytes } from '../format.js'
 import type { CardZoom, ProjectSummary, SortMode } from '../types.js'
 import { LazyThumbImage } from './LazyThumbImage.js'
@@ -68,6 +71,7 @@ const noHeader = (): boolean => false
 
 interface ProjectOverviewCardProps {
   readonly project: ProjectSummary
+  readonly drag: FolioFileDragController
   readonly isChecked: boolean
   readonly batchMode: boolean
   readonly showLibraryLabel: boolean
@@ -81,6 +85,7 @@ interface ProjectOverviewCardProps {
 
 const ProjectOverviewCard = React.memo(function ProjectOverviewCard({
   project,
+  drag,
   isChecked,
   batchMode,
   showLibraryLabel,
@@ -94,11 +99,33 @@ const ProjectOverviewCard = React.memo(function ProjectOverviewCard({
   const coverSrc = project.coverRelPath
     ? buildProjectCoverUrl(project.id, project.coverThumbKey)
     : null
+  // 封面预览是缩略图，拖出去的是封面源文件。
+  const dragTarget = React.useMemo(() => projectCoverDragTarget(project), [project])
   return (
     <button
       type="button"
       data-lf-project-card={project.id}
       title={project.path}
+      draggable={Boolean(dragTarget) && drag.enabled}
+      onPointerDown={event => {
+        if (dragTarget) drag.onPointerDown(dragTarget, event)
+      }}
+      onPointerEnter={() => {
+        if (dragTarget) drag.onPointerEnter(dragTarget)
+      }}
+      onPointerLeave={() => {
+        if (dragTarget) drag.onPointerLeave(dragTarget)
+      }}
+      onDragStart={event => {
+        if (!dragTarget) {
+          event.preventDefault()
+          return
+        }
+        drag.onDragStart(dragTarget, event)
+      }}
+      onDragEnd={() => {
+        if (dragTarget) drag.onDragEnd(dragTarget)
+      }}
       onClick={() => onCardClick(project)}
       onContextMenu={e => {
         e.preventDefault()
@@ -233,6 +260,7 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
     selectedProjectIds,
     aiStatus,
     extensions,
+    interactions,
     setOverviewSearchQuery,
     setOverviewTagFilter,
     setOverviewOnlyChanged,
@@ -249,6 +277,7 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
     extractBatchWithAi,
   } = useProjects()
 
+  const coverDrag = useFolioFileDrag(interactions)
   const zoomCfg = CARD_DIMENSIONS[overviewCardZoom]
   const groups = React.useMemo<readonly OverviewGroup[]>(
     () =>
@@ -531,6 +560,7 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
                     <ProjectOverviewCard
                       key={project.id}
                       project={project}
+                      drag={coverDrag}
                       isChecked={selectedProjectIds.has(project.id)}
                       batchMode={batchMode}
                       showLibraryLabel={overviewShowAll}

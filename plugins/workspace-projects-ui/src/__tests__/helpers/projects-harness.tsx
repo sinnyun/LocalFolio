@@ -7,7 +7,7 @@
  */
 import { vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import type { FrameController } from '@folio/base-contract'
+import type { FrameController, FolioInteractionsService } from '@folio/base-contract'
 import { ProjectsInspector } from '../../components/ProjectsInspector.js'
 import { ProjectsLeft } from '../../components/ProjectsLeft.js'
 import { ProjectsMain } from '../../components/ProjectsMain.js'
@@ -403,13 +403,15 @@ export interface RenderProjectsOptions {
   inspector?: boolean
   /** 是否挂底部状态栏（任务进度）。 */
   status?: boolean
+  /** 桥接层替身；不传时界面认为宿主没有原生交互能力。 */
+  getInteractions?: () => FolioInteractionsService | undefined
 }
 
 /** 按需挂载四区组件，返回 testing-library 的 `container` 供 `data-lf-*` 查询。 */
 export function renderProjects(options: RenderProjectsOptions = {}) {
-  const { left = true, inspector = true, status = true } = options
+  const { left = true, inspector = true, status = true, getInteractions } = options
   const { container } = render(
-    <ProjectsProvider appId="projects.library" frame={mockFrame}>
+    <ProjectsProvider appId="projects.library" frame={mockFrame} getInteractions={getInteractions}>
       <div className="flex h-[720px] w-[1200px]">
         {left ? <ProjectsLeft appId="projects.library" frame={mockFrame} /> : null}
         <ProjectsMain appId="projects.library" frame={mockFrame} />

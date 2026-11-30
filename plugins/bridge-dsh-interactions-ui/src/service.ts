@@ -5,6 +5,7 @@ import {
   type FolioContextMenuContribution,
   type FolioContextMenuPoint,
   type FolioContextMenuTarget,
+  type FolioFileDragPayload,
   type FolioFileDragSession,
   type FolioFileDragSource,
   type FolioFileTransferSource,
@@ -182,16 +183,15 @@ export function createFolioInteractionsService(
 
     createFileDragSession(
       source: FolioFileDragSource,
-      fallbackPayload?: {
-        readonly paths: readonly string[]
-        readonly sourceWorkspace?: string
-      },
+      fallbackPayload?: FolioFileDragPayload,
     ): FolioFileDragSession {
       let sessionDisposed = false
       let abortController: AbortController | null = null
       let prepared: DshPreparedFileDragLike | null = null
       let preparing = false
       let prepFailed = false
+      let payload = fallbackPayload
+      let hintShown = false
 
       const release = (): void => {
         abortController?.abort()
@@ -203,67 +203,100 @@ export function createFolioInteractionsService(
         }
       }
 
-      return {
-        prepare(): void {
-          if (sessionDisposed || preparing || prepared) return
-          const fd = options.resolveFileDrag()
-          if (!fd) return
-          prepFailed = false
-          preparing = true
-          const ac = new AbortController()
-          abortController = ac
-          void fd.actions
-            .prepare(source, ac.signal)
-            .then(
-              handle => {
-                if (sessionDisposed || ac.signal.aborted) {
-                  handle.release()
-                  return
-                }
-                prepared = handle
-              },
-              () => {
-                if (!ac.signal.aborted && !sessionDisposed) {
-                  prepFailed = true
-                }
-              },
-            )
-            .finally(() => {
-              if (abortController === ac) {
-                preparing = false
+      const writePayload = (transfer: DataTransfer): void => {
+        if (!payload || payload.paths.length === 0) return
+        try {
+          transfer.setData(FOLIO_DRAG_MIME, encodeFolioDragPayload(payload))
+        } catch {
+          // ignore restricted DataTransfer
+        }
+      }
+
+      const beginPrepare = (): void => {
+        if (sessionDisposed || preparing || prepared) return
+        const fd = options.resolveFileDrag()
+        if (!fd) return
+        prepFailed = false
+        preparing = true
+        const ac = new AbortController()
+        abortController = ac
+        void fd.actions
+          .prepare(source, ac.signal)
+          .then(
+            handle => {
+              if (sessionDisposed || ac.signal.aborted) {
+                handle.release()
+                return
               }
-            })
+              prepared = handle
+            },
+            () => {
+              if (!ac.signal.aborted && !sessionDisposed) {
+                prepFailed = true
+              }
+            },
+          )
+          .finally(() => {
+            if (abortController === ac) {
+              preparing = false
+            }
+          })
+      }
+
+      return {
+        get ready(): boolean {
+          return prepared !== null
+        },
+
+        prepare(): void {
+          beginPrepare()
+        },
+
+        setFallbackPayload(next?: FolioFileDragPayload): void {
+          payload = next
         },
 
         start(transfer: DataTransfer, sourceEl: HTMLElement): boolean {
           if (sessionDisposed) return false
-          if (fallbackPayload && fallbackPayload.paths.length > 0) {
-            try {
-              transfer.setData(FOLIO_DRAG_MIME, encodeFolioDragPayload(fallbackPayload))
-            } catch {
-              // ignore restricted DataTransfer
-            }
-          }
 
           const fd = options.resolveFileDrag()
           if (prepared) {
-            return prepared.start(transfer, sourceEl)
+            const continueBrowserDrag = prepared.start(transfer, sourceEl)
+            // DSH 的浏览器分支会先清空 transfer 再写 DownloadURL，跨工作区载荷只能在它之后补回。
+            if (continueBrowserDrag) writePayload(transfer)
+            return continueBrowserDrag
           }
-          if (fd && prepFailed) {
-            fd.actions.reportFailure()
+
+          if (fd) {
+            // 有 DSH fileDrag 服务时不把纯文本交给系统：只带文件名的拖拽会被接收方当成文字，
+            // 用户看到的就是「拖出去只有名字」。取消本次手势，等预热完成后再拖。
+            if (prepFailed) {
+              fd.actions.reportFailure()
+              prepFailed = false
+            }
+            beginPrepare()
+            if (!hintShown) {
+              hintShown = true
+              toast({ title: '文件正在准备，请稍候再拖一次', tone: 'neutral' })
+            }
             return false
           }
 
+          // 完全没有 fileDrag 服务（非 DSH 宿主）：只能退化成文件名文本。
           try {
             transfer.effectAllowed = 'copy'
             transfer.setData('text/plain', source.name)
           } catch {
             // ignore
           }
+          writePayload(transfer)
           return true
         },
 
-        release,
+        release(): void {
+          hintShown = false
+          release()
+        },
 
         dispose(): void {
           sessionDisposed = true

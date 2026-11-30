@@ -118,6 +118,7 @@ export function apply(ctx: Context): void {
 - 通用原语：`src/ui-exports.generated.ts` 自动汇总 `components/ui/*` 与 `hooks/*`——`avatar`、`badge`、`breadcrumb`、`button`、`card`、`collapsible`、`dialog`、`dropdown-menu`、`empty`、`input`、`select`、`separator`、`sheet`、`sidebar`、`skeleton`、`table`、`tabs`、`tooltip`，以及 `use-controllable-state`、`use-mobile`。
 - 图标：`icons.tsx` 用 `wrapLucide` 统一包装（默认 `size: 14`、`strokeWidth: 1.75`、`aria-hidden`、`focusable="false"`），导出 `FolioIconLayers`、`FolioIconPlugin`、`FolioIconSearch` 等 22 个。
 - 工具：`cn(...inputs)`（`clsx` + `tailwind-merge`），可直接用于覆盖原语类名。
+- 拖出文件：`useFolioFileDrag(interactions)`（`src/hooks/use-folio-file-drag.ts`）把「拖成真实文件」的样板逻辑收成一处——`onPointerDown` / `onPointerEnter` 预热、`onDragStart` 交给 `ctx.folioInteractions` 并处理取消、`onDragEnd` 保留句柄给连拖（3s 后释放；未就绪则 15s，绝不 abort 未完成的预热）。目标只描述 `key`、`source`、可选的 `fallbackPaths` 与异步 `resolveFallbackPaths`；没有 `folioInteractions` 时全部是空操作。文件浏览器与项目库共用它。
 
 ## 维护流程
 

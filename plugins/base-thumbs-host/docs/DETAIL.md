@@ -43,7 +43,9 @@ Standalone base capability plugin providing `ctx.folioThumbs` (`FolioThumbsServi
 
 `base-fs-host`（文件系统分类）、`workspace-files-host`（文件浏览器）与 `workspace-projects-host`（项目库）已全部改为消费同一份注册表；三个入口的一致性由 `workspace-files-host/src/__tests__/classify-consistency.test.ts` 钉住。
 
-消费者能力（`textPreview` / `imageProbe` / `windowsThumb`）与格式表同处一个文件，通过 `isTextPreviewableExtension` 这类谓词暴露，不导出裸数组以免被二次复制。
+消费者能力（`textPreview` / `imageProbe`）与格式表同处一个文件，通过 `isTextPreviewableExtension` 这类谓词暴露，不导出裸数组以免被二次复制。
+
+`windowsThumb` 能力表已移除：那描述的是「这台机器装了哪个软件的缩略图处理器」，是运行时事实而不是格式知识，改由 `ctx.folioNative.probeThumbProvider(ext)` 查注册表并按扩展名缓存结论。注册表这里只回答「值不值得试」——`hasThumbGenerator(ext)` 为真（`thumb` 非空）才发起请求。
 
 ## 格式支持判定表
 

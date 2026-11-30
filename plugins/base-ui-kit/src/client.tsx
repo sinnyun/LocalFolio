@@ -184,6 +184,11 @@ export * from './icons.js'
 export { cn } from './lib/utils.js'
 export { formatBytes, formatDateTime, categoryLabel } from './format.js'
 export {
+  useFolioFileDrag,
+  type FolioFileDragController,
+  type FolioFileDragTarget,
+} from './hooks/use-folio-file-drag.js'
+export {
   FileCategoryIcon,
   LazyThumbImage,
   type FileCategoryIconProps,

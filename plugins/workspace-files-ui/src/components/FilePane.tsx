@@ -206,6 +206,8 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     handleEntryOpen,
     handleEntrySelect,
     handleEntryPointerDown,
+    handleEntryPointerEnter,
+    handleEntryPointerLeave,
     handleEntryDragStart,
     handleEntryDragEnd,
     handleEntryContextMenu,
@@ -254,9 +256,12 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
         onSelect={handleEntrySelect}
         onOpen={handleEntryOpen}
         onPointerDown={handleEntryPointerDown}
+        onPointerEnter={handleEntryPointerEnter}
+        onPointerLeave={handleEntryPointerLeave}
         onDragStart={handleEntryDragStart}
         onDragEnd={handleEntryDragEnd}
         onContextMenu={handleEntryContextMenu}
+        draggable={Boolean(interactions)}
       />
     ),
     [
@@ -267,9 +272,12 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       handleEntrySelect,
       handleEntryOpen,
       handleEntryPointerDown,
+      handleEntryPointerEnter,
+      handleEntryPointerLeave,
       handleEntryDragStart,
       handleEntryDragEnd,
       handleEntryContextMenu,
+      interactions,
     ],
   )
 

@@ -145,7 +145,7 @@ export function apply(ctx: Context): void {
 分类与能力判定全部来自 `@folio/base-contract` 的媒体格式注册表（`MEDIA_FORMATS` + 能力表），本插件不再维护自己的扩展名清单：
 
 - `EXT_MAP` 由注册表派生。文件浏览器不承认 `design` 这一档，派生时按历史行为降级：`.psd` → `image`，其余设计工程 → `other`。
-- `thumbSupported` = `isWindowsThumbExtension(ext)`（`windowsThumb` 能力表）。
+- `thumbSupported` = `hasThumbGenerator(ext)`：注册表有没有给这个格式声明生成器（专项或 Shell 兜底）。这是「值不值得发一次请求」，不是「这台机器能不能出图」。
 - `isTextPreviewable` = `isTextPreviewableExtension(ext)`；`isStreamableMediaExt` = `isStreamableMediaExtension(ext)`。
 - 目录恒为 `folder` + `inode/directory`；表外扩展名为 `other` + `application/octet-stream`。
 
@@ -160,7 +160,9 @@ export function apply(ctx: Context): void {
 | `code` | `.ts .tsx .js .jsx .mjs .cjs .json .jsonc .yaml .yml .toml .xml .html .htm .css .scss .py .rs .go .java .c .cpp .h .cs .sh .ps1 .sql .ini .env` |
 | `archive` | `.zip .rar .7z .tar .gz .bz2 .xz .zpaq` |
 
-`windowsThumb` 比 `image` 多：全部图片扩展名 + 视频容器（`.mp4 .m4v .webm .mov .mkv .avi .wmv`，不含 `.flv`）+ `.pdf` 与 Office 文档 + `.exe` / `.lnk`（后两者仍归 `other`）。音频、代码与压缩包即使有系统图标也返回 `false`。
+`thumbSupported` 与 `image` 不再相等：注册表里声明了任意生成器的格式都算（含 `.cdr .ai .eps .blend .c4d .max .indd` 等设计/DCC 工程与 3D 模型），`.mp3` 这类没有生成器的音频、代码与压缩包仍返回 `false`。
+
+**能不能真出图不在这里裁决。** `/lf/files/thumb` 在生成之前会问一次 `ctx.folioNative.probeThumbProvider(ext)`：Windows 注册表里 `.ext\ShellEx\{8895b1c6-…}`、默认 ProgID、`SystemFileAssociations\.ext` 三处都没有 `IThumbnailProvider` 时直接返回 204（`private, max-age=600`），既省掉一次必然失败的 COM 调用，也不往缩略图索引里写无意义的 `MISSING`；判为 `registered` 或 `unknown` 时才真正生成。探测结论按扩展名缓存 10 分钟，装/卸软件后由 `invalidateThumbProviderProbes()` 失效。注册表已声明专项生成器的格式（SVG / PSD / WIC 图片）不受探测影响。
 
 三处消费者（文件系统 `base-fs-host`、文件浏览器本插件、项目库 `workspace-projects-host`）与注册表的一致性由 `src/__tests__/classify-consistency.test.ts` 钉住：同一扩展名在三个入口的分类、MIME 与能力判定必须相同。
 
@@ -179,21 +181,23 @@ Windows 下并发探测 A–Z 全部盘符，用 `fsp.statfs` 的 `bsize × bloc
 - `quickFolderOverrides[id]` 给系统项 / 固定项覆盖 `name` 与 `path`；`hiddenQuickFolders` 隐藏系统项（只影响侧栏，不删目录）；`customQuickFolders` 追加用户新增项（`id: custom:<uuid>`，`kind: 'pinned'`）。
 - 合并顺序是系统项 → 固定项 → 自定义项，路径按小写去重；`files.prefs.quick.*` 负责增删改，`files.prefs.networkDrives` 只控制 `files.roots` 是否返回 `kind: 'network'` 的驱动器，同时回传被隐藏数量。
 
-## 7. Windows 系统缩略图（`win-thumb.ts`）
+## 7. Windows 系统缩略图（`win-thumb.ts` + `@folio/base-native-host`）
 
-长驻 PowerShell 工作进程池：`powershell.exe -NoProfile -NonInteractive -STA -EncodedCommand <base64(UTF-16LE 脚本)>`，脚本内 `Add-Type` 现场编译 C#，通过 COM 接口 `IShellItemImageFactory`（`{bcc18b79-ba16-442f-80c4-8a59c30c463b}`）的 `GetImage(SIZE, flags, out HBITMAP)` 拿系统缩略图：
+`win-thumb.ts` 只是薄封装：真正的长驻 PowerShell 工作进程池在 `@folio/base-native-host`（`win-media-pool.ts`），`powershell.exe -NoProfile -NonInteractive -STA -EncodedCommand <base64(UTF-16LE 脚本)>`，脚本内 `Add-Type` 现场编译 C#，通过 COM 接口 `IShellItemImageFactory`（`{bcc18b79-ba16-442f-80c4-8a59c30c463b}`）的 `GetImage(SIZE, flags, out HBITMAP)` 拿系统缩略图：
 
 ```
 请求行(JSON) → stdin → GetImage → GDI GetDIBits → System.Drawing.Bitmap → PNG → base64 → stdout
 ```
 
 - flags：`SIIGBF_BIGGERSIZEOK (0x1)`，默认再并上 `SIIGBF_THUMBNAILONLY (0x8)`；只有请求带 `fallback=icon` 时才放开图标回退。
-- 池容量 `MAX_WORKERS = 2`，单请求超时 `REQUEST_TIMEOUT_MS = 6000`（超时即销毁该 worker），空闲 `IDLE_SHUTDOWN_MS = 60000` 自动回收。
+- 池容量 `MAX_WORKERS = 4`，单请求超时 `REQUEST_TIMEOUT_MS = 10000`（超时即销毁该 worker），空闲 `IDLE_SHUTDOWN_MS = 60000` 自动回收。
 - 尺寸在 provider 内夹到 `32–512`；路由再吸附到 `96 / 160 / 256 / 512` 四档桶，保证缓存命中。
 - 非 Windows 平台换成 no-op provider，`getThumbnail` 恒返回 `null`。
 - 没有任何磁盘缓存：命中与失效都交给 Windows 的缩略图 / 图标缓存。
 
-路由语义：`ETag` 为 `W/"thumb-<size>-<mtime>-<bucket>-<0|1>"`，带 `If-None-Match` 命中返回 `304`；Shell 不给图（如 `.md`）返回 `204 No Content`（`cache-control: private, max-age=60`）；成功返回 `image/png` + `private, max-age=300`。
+**处理器存在性探测**：`@folio/base-native-host` 的 `win-thumb-probe.ts` 用一次 PowerShell 调用（扩展名经环境变量批量传入）查 `.ext\ShellEx\{8895b1c6-…}`、默认 ProgID 的 `ShellEx`、`SystemFileAssociations\.ext\ShellEx` 三处，全部走 .NET `Registry.ClassesRoot`（含每用户注册），不解析 `reg.exe` 的本地化输出。结论按扩展名缓存 10 分钟、同一 tick 的多个扩展名合并成一次进程调用。路由据此在「系统明确没有处理器」时提前 204，而不是先跑一次必然失败的 COM。
+
+路由语义：`ETag` 为 `W/"thumb-<size>-<mtime>-<bucket>-<0|1>"`，带 `If-None-Match` 命中返回 `304`；系统不给图（如 `.md`，或探测判定 `absent` 的设计工程格式）返回 `204 No Content`（前者 `private, max-age=60`，后者 `private, max-age=600`）；成功返回 `image/png` + `private, max-age=300`。
 
 ## 8. 媒体流与下载（`media-route.ts`）
 

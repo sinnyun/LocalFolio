@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  hasThumbGenerator,
   isImageProbeExtension,
   isStreamableMediaExtension,
   isTextPreviewableExtension,
-  isWindowsThumbExtension,
   mediaCategoryOf,
   mediaMimeOf,
 } from '@folio/base-contract'
@@ -97,8 +97,8 @@ describe('扩展名知识单一来源 · 三个消费者与注册表一致', () 
       expect(classifyFsFile(name, false).isImage, `${ext} 的像素探测能力`).toBe(
         isImageProbeExtension(ext),
       )
-      expect(classifyBrowseFile(name, false).thumbSupported, `${ext} 的 Windows 缩略图能力`).toBe(
-        isWindowsThumbExtension(ext),
+      expect(classifyBrowseFile(name, false).thumbSupported, `${ext} 的缩略图可尝试性`).toBe(
+        hasThumbGenerator(ext),
       )
     }
   })

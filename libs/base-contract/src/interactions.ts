@@ -43,11 +43,26 @@ export type FolioFileDragSource =
       readonly mediaType?: string
     }
 
+export interface FolioFileDragPayload {
+  readonly paths: readonly string[]
+  readonly sourceWorkspace?: string
+}
+
 export interface FolioFileDragSession {
+  /** 文件载荷是否已就绪；为 true 时起拖带出去的是真实文件。 */
+  readonly ready: boolean
   prepare(): void
   /**
-   * Start dragging. Returns `true` for browser drag, or `false` when Desktop
-   * native drag took over (caller should call `event.preventDefault()`).
+   * Replaces the cross-workspace payload written on the next `start()`.
+   *
+   * Archive-only entries learn their extracted path after preparation begins, so
+   * the payload has to be updated without re-creating the session.
+   */
+  setFallbackPayload(payload?: FolioFileDragPayload): void
+  /**
+   * Start dragging. Returns `true` for browser drag, or `false` when the drag
+   * was taken over (Desktop native drag) or had to be cancelled because no file
+   * payload was ready yet (caller must call `event.preventDefault()`).
    */
   start(transfer: DataTransfer, source: HTMLElement): boolean
   release(): void
@@ -74,10 +89,7 @@ export interface FolioInteractionsService {
   notify(text: string, success?: boolean): void
   createFileDragSession(
     source: FolioFileDragSource,
-    fallbackPayload?: {
-      readonly paths: readonly string[]
-      readonly sourceWorkspace?: string
-    },
+    fallbackPayload?: FolioFileDragPayload,
   ): FolioFileDragSession
   readDroppedFile(transfer: DataTransfer): File | undefined
   copyImage(source: FolioFileTransferSource): Promise<void>

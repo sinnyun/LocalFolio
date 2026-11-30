@@ -6,6 +6,46 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## 0.3.0-alpha.23
+
+这版修的是「拖出去不是文件」：文件浏览器把文件拖到资源管理器 / 微信 / Photoshop 时，接收方只拿到一段文件名文本；项目库的缩略图则完全拖不出去。根因不是缺原生能力，而是拖拽预热（`prepare()`）是异步的，而 `dragstart` 是同步事件——没就绪的那次拖拽被桥接层降级成 `text/plain`；更糟的是 `dragend` 会 `abort` 还没完成的预热，于是下一次拖动也永远等不到文件载荷。
+
+### 拖出成文件
+
+- **不再降级成文件名文本**：有 DSH `fileDrag` 服务时，载荷没就绪就取消本次手势并提示「文件正在准备，请稍候再拖一次」，绝不写 `text/plain`；只有宿主完全没有 `fileDrag` 时才保留文本降级。浏览器端的 `DownloadURL`（Chrome / Edge 支持拖出成文件）现在能真正生效。会话新增 `ready` 与 `setFallbackPayload()`，跨工作区载荷在 DSH 的 `DragEvent` 初始化之后再补写，避免被 `transfer.items.clear()` 清掉。
+- **预热时序**：新增 `useFolioFileDrag`（`@folio/base-ui-kit/client`）统一管理拖拽生命周期——`pointerdown` 立即预热，悬停 80ms 预热（≤32MB，避免扫过大文件就整份读取）；`dragend` 保留句柄给连拖（3s 后释放；未就绪 15s，期间绝不 abort），离开条目 5s 后释放。
+- **归档条目首次拖出即成立**：拖拽源直接用 `/lf/files/download` 交给 Host 按项目解析器提取，不再要求「先提取完再拖一次」；`files.project.materialize` 只在后台补跨工作区互拖用的实体路径。
+- **项目库支持拖出**：文件卡片（网格 / 瀑布 / 等高 / 列表）与右区选中文件卡片可拖出，载荷是 `/lf/files/download?path=<项目根>/<relPath>` 指向的**原始文件**（归档内条目按需提取），不是缩略图；项目总览卡片拖出的是封面源文件（`coverRelPath`），没有封面时不可拖。项目库特意不走 `/lf/projects/media`：那条路由只服务可预览的媒体类型，拖 `.txt` / `.zip` / `.cdr` 会 500。
+
+### 测试与文档
+
+- `base-ui-kit` 新增 `use-folio-file-drag.test.tsx`（4 例）：按下预热、无载荷取消、拖完保留句柄到卸载才释放、无 `folioInteractions` 时空操作。
+- `bridge-dsh-interactions-ui` 覆盖：`ready` 状态、浏览器分支在 `DownloadURL` 之后补写 `FOLIO_DRAG_MIME`、载荷未就绪时取消且不写 `text/plain`。
+- `workspace-projects-ui` 新增 1 例：文件卡片 `draggable`、拖拽源是原始文件下载 URL、归档条目触发 `files.project.materialize`。
+- `bridge-dsh-interactions-ui` / `workspace-files-ui` / `workspace-projects-ui` / `base-ui-kit` 的 `docs/DETAIL.md` 与根 `README.md` 同步更新拖拽契约。
+
+---
+
+## 0.3.0-alpha.22
+
+文件浏览器不再用一张硬编码的扩展名清单决定「这个文件要不要显示缩略图」，改成**注册表声明 + 运行时向系统探测**。典型症状是 `.cdr` 在装了 CorelDRAW 的机器上也不出图：系统明明有 `IThumbnailProvider`，但请求在编译期就被 `windowsThumb` 清单挡掉了，连一次 Shell 调用都没发生。
+
+### 缩略图判定
+
+- **`thumbSupported` = 注册表声明**（`hasThumbGenerator(ext)`）：注册表给该格式声明了任意生成器（专项或 Shell 兜底）就值得发一次请求。`.cdr .ai .eps .blend .c4d .max .indd` 等设计 / DCC 工程与 3D 模型因此恢复；没有生成器的音频、可执行文件、代码与压缩包仍不请求。
+- **能不能出图 = 系统说了算**：`/lf/files/thumb` 生成前调用 `ctx.folioNative.probeThumbProvider(ext)`，查 `.ext\ShellEx\{8895b1c6-…}`、默认 ProgID、`SystemFileAssociations\.ext` 三处（`Registry.ClassesRoot`，含每用户注册）。判为 `absent` 且注册表没声明专项生成器时直接 `204`（`private, max-age=600`），省掉一次必然失败的 COM 调用，也不往缩略图索引写无意义的 `MISSING`；`registered` / `unknown` 才真正生成。
+- **探测实现**（`@folio/base-native-host`，`win-thumb-probe.ts`）：一次 PowerShell 调用批量查多个扩展名（经环境变量传入，不拼命令行），结论按扩展名缓存 10 分钟，同一 tick 的请求合并；`unknown` 只短暂缓存，避免探测进程坏掉时每个请求都重启它。装 / 卸软件后调用 `invalidateThumbProviderProbes()` 失效。
+- **契约收敛**：移除 `windowsThumb` 能力表与 `isWindowsThumbExtension`，新增 `hasThumbGenerator()`；`mediaFormatSupportMatrix()` 的 `windowsThumb` 列改名 `hasThumbGenerator`（含义变成「注册表是否声明了生成器」）；`FolioNativeService` 新增可选 `probeThumbProvider()` / `invalidateThumbProviderProbes()`，缺省实现视为 `unknown`，测试替身与旧 service 不需要改。
+
+### 测试与文档
+
+- `base-contract` 把「Windows 缩略图清单与旧实现逐项一致」换成「可尝试性由注册表推导」，钉住 `.cdr` 等声明了 Shell 生成器、`.mp3/.exe/.zip` 没有。
+- `base-native-host` 新增 3 个用例：批量合并与缓存、`invalidate` 后重新探测、探测失败按 `unknown` 处理且不缓存。
+- `workspace-files-host` 新增 1 个用例：`.cdr` 进目录列表时 `thumbSupported` 为真；探测 `absent` 时 204 且不调用生成、`registered` 时正常出图、注册表声明的专项生成器不受探测否定。
+- `workspace-files-host/docs/DETAIL.md` 更新 §5 判定规则与 §7 缩略图章节（顺带纠正池容量 / 超时的过时数字），`base-thumbs-host/docs/DETAIL.md` 记录 `windowsThumb` 的退场。
+
+---
+
 ## 0.3.0-alpha.21
 
 文件浏览器这轮把左侧栏与文件视图补成更接近资源管理器的操作习惯：侧栏分区可折叠、快捷文件夹可增删改、驱动器可隐藏网络盘、空白处双击回上一级、空白处拖框多选，并在右键菜单里接入 Windows 原生 Shell 菜单。

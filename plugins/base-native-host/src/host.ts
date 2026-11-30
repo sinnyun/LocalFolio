@@ -11,6 +11,10 @@ import {
   createWindowsNativeMediaPool,
   type NativeMediaPool,
 } from './win-media-pool.js'
+import {
+  createWindowsThumbProviderProbe,
+  type WindowsThumbProviderProbe,
+} from './win-thumb-probe.js'
 import { showWindowsShellContextMenu } from './win-context-menu.js'
 import {
   openLocalPath,
@@ -25,6 +29,7 @@ import {
 export interface CreateFolioNativeServiceOptions {
   readonly mediaPool?: NativeMediaPool
   readonly previewer?: NativePreviewer
+  readonly thumbProbe?: WindowsThumbProviderProbe
 }
 
 export interface ManagedFolioNativeService extends FolioNativeService {
@@ -47,10 +52,14 @@ export function createFolioNativeService(
       ? createWindowsNativeMediaPool()
       : createNoopNativeMediaPool())
   const previewer = options.previewer ?? createDefaultPreviewer()
+  const ownsProbe = !options.thumbProbe
+  const thumbProbe = options.thumbProbe ?? createWindowsThumbProviderProbe()
 
   return {
     getThumbnail: (filePath, size, opts) => pool.getThumbnail(filePath, size, opts),
     renderImageProxy: (filePath, maxDim, opts) => pool.renderImageProxy(filePath, maxDim, opts),
+    probeThumbProvider: ext => thumbProbe.probe(ext),
+    invalidateThumbProviderProbes: () => thumbProbe.invalidate(),
     pickFolder: opts => pickNativeFolder(opts),
     pickFiles: opts => pickNativeFiles(opts),
     pickSaveFile: opts => pickNativeSaveFile(opts),
@@ -62,6 +71,7 @@ export function createFolioNativeService(
     showShellContextMenu: options => showWindowsShellContextMenu(options),
     dispose(): void {
       if (ownsPool) pool.dispose()
+      if (ownsProbe) thumbProbe.dispose()
     },
   }
 }
@@ -84,6 +94,12 @@ export default { name, inject, apply }
 
 export { createWindowsNativeMediaPool, createNoopNativeMediaPool } from './win-media-pool.js'
 export type { NativeMediaPool } from './win-media-pool.js'
+export {
+  createWindowsThumbProviderProbe,
+  type ThumbProbeFact,
+  type ThumbProbeRunner,
+  type WindowsThumbProviderProbe,
+} from './win-thumb-probe.js'
 export {
   buildQuickLookMessage,
   createDarwinQuickLookPreviewer,

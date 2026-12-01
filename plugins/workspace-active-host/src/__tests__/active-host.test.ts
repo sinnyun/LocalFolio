@@ -132,6 +132,18 @@ describe('@folio/workspace-active-host', () => {
   })
 })
 
+describe('normalizeProjectPath', () => {
+  // 存储键按平台规则归一：Windows 上小写（文件系统不区分大小写），POSIX 上原样保留
+  // （`/tmp/x` 若被改写成 `\tmp\x`，这台机器上就打不开了）。
+  it.runIf(process.platform === 'win32')('lowercases and unifies separators on Windows', () => {
+    expect(normalizeProjectPath('D:/Work/客户A/')).toBe('d:\\work\\客户a')
+  })
+
+  it.runIf(process.platform !== 'win32')('keeps the path usable on disk outside Windows', () => {
+    expect(normalizeProjectPath('/tmp/folio/2024-客户A')).toBe('/tmp/folio/2024-客户A')
+  })
+})
+
 describe('probeDirectories', () => {
   it('returns a timed-out entry instead of hanging on a stat that never settles', async () => {
     vi.useFakeTimers()

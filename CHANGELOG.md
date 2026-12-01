@@ -18,7 +18,7 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 - **新增基础能力**（`@folio/base-files-ui`）：`createFilesFrameApp({ workspaceId, left, features })` 装配四区；`left` 决定左栏（两个工作区唯一的界面分叉），`features` 决定启用哪几块能力（`cards` / `inspector` / `ops` / `search` / `menus` / `drag` / `status`）；九个 `src/entries/*` 模块声明能力边界。[ADR-0012](docs/adr/0012-file-browsing-surface-is-a-base-capability.md)
 - **新增扩展点**（`ctx.folioFiles.registerExtension`）：只对某个工作区有意义的界面补充运行期注册，不参与打包，也不会出现在另一个工作区里。第一个真实用例是进行中项目往中区工具条追加的「在资源管理器中打开当前目录」与「刷新」。[ADR-0013](docs/adr/0013-slots-belong-to-content-owners.md)
 - **术语**：新增 Active Project（进行中项目）、Archived Project（归档项目）、Files Extension（文件浏览扩展）。
-- **测试**：`base-files-ui` 保留原有 18 个界面用例（一行未改，作为「行为不变」的硬证据）并新增四区装配 3 例、扩展注册表 4 例；`workspace-active-host` 7 例（含失效探测与超时预算）；`workspace-active-ui` 6 例；`workspace-files-ui` 薄壳 2 例。全量 `pnpm test` 61 个文件 / 396 用例通过。
+- **测试**：`base-files-ui` 保留原有 18 个界面用例（一行未改，作为「行为不变」的硬证据）并新增四区装配 3 例、扩展注册表 4 例；`workspace-active-host` 9 例（含路径归一、失效探测与超时预算）；`workspace-active-ui` 6 例；`workspace-files-ui` 薄壳 2 例。全量 `pnpm test` 62 个文件 / 403 个用例通过（Windows 上 402 通过、1 个 POSIX 用例按平台条件跳过）。路径归一按平台处理：Windows 上小写（文件系统不区分大小写），POSIX 上原样保留，不再把 `/tmp/...` 改写成 `\tmp\...`，Linux CI 与 Windows 开发机跑的是同一份逻辑。
 
 ---
 

@@ -135,7 +135,7 @@ LocalFolio/
     ├── build.mjs                   自动扫描构建全部 plugins/*（--watch 模式下界面变更自动联动刷新 base-ui-kit 共享样式）
     ├── sync-ui-kit.mjs             自动同步 base-ui-kit 导出表、清理 shadcn 全局 CSS 与 cn 裸导入
     ├── add-ui.mjs                  一键向 base-ui-kit 安装 shadcn 通用原语并自动 sync（pnpm run ui:add）
-    ├── check-artifacts.mjs         对所有构建产物执行 node --check
+    ├── check-artifacts.mjs         对所有构建产物执行 node --check，并校验各插件 package.json 的 files 清单都能在磁盘上解析
     ├── lfdev.ps1                   隔离 profile（lfdev，端口 3081）安装/重启/校验脚本
     └── shot.mjs                    零依赖 CDP 截图脚本
 ```

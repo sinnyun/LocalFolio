@@ -209,7 +209,7 @@ README §2 给的 `$env:DSH_BIN` 指向同包内的 `dsh-desktop-host/lib/cli.js
 pnpm install --offline --frozen-lockfile --trust-lockfile   # 依赖链
 pnpm run typecheck                                          # 源码/模块解析
 pnpm run build                                              # 产物
-pnpm run check:artifacts                                    # 产物语法
+pnpm run check:artifacts                                    # 产物语法 + 打包清单路径
 pnpm run test                                               # 行为
 ```
 

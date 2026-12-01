@@ -1,13 +1,14 @@
-import crypto from 'node:crypto'
 import { MaterialFieldsSchema, formatMaterialSpec } from '@folio/base-contract/material-forms'
 import type { MaterialFields } from '@folio/base-contract/materials'
 
-export function buildMaterialFrameScript(input: MaterialFields, number = '01', options?: {readonly groupName:string; readonly replaceExisting?:boolean}): string {
+export const MATERIAL_FRAME_GROUP_NAME = 'LF_MATERIAL_FRAME'
+
+export function buildMaterialFrameScript(input: MaterialFields, number = '01', options?: {readonly groupName?: string; readonly replaceExisting?: boolean}): string {
   const fields = MaterialFieldsSchema.parse(input)
   const title = fields.title.trim() || '物料'
   const spec = formatMaterialSpec(fields) || '待填写物料信息'
   const project = fields.showProjectName ? fields.projectNameOverride.trim() : ''
-  const name = options?.groupName ?? `LF_MATERIAL_FRAME_${crypto.randomUUID()}`
+  const name = options?.groupName ?? MATERIAL_FRAME_GROUP_NAME
   return `if (!ActiveDocument) throw new Error('请先在 TraceDraw 中打开图稿');
 if (!ActiveLayer) throw new Error('没有可写的活动图层');
 const items = [];

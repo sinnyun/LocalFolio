@@ -1,24 +1,21 @@
 # @folio/workspace-tracedraw-host
 
-通过 DSH `mcpManager` 管理独立 `tracedraw.exe --mcp` 进程，经 `tools.execute` 执行官方工具。没有独立 CLI 绘图分支，不接管前台图稿。
+通过 DSH `mcpManager` 启动 `tracedraw.exe --mcp-window`，经 `tools.execute` 与运行中的 TraceDraw 桌面窗口通信，并提供「`$` 变量驱动的 100% 无损 `.tdraw` 样式库引擎」。
 
-## 文件流程
+## `.tdraw` 样式库与无损克隆（`style-library.ts`）
 
-`tracedraw.materials.generate({rootDir,name,fields,number})` 在已存在的保存位置内创建带随机后缀的物料文件夹，通过 `new_document`、`run_script`、`save` 写入 A3 横向图稿 `material.tdraw` 和版本化 `material.json`。
-
-`tracedraw.projects.import({directory})` 验证并打开该文件夹。`tracedraw.materials.update({id,fields,number})` 在原文件夹内备份图稿与 JSON，重新打开原图稿，替换本物料 ID 对应的分组，保留其他对象，保存临时图稿后发布。原文件或 JSON 在执行期间被其他程序修改时拒绝覆盖，临时结果保留。JSON 写入失败会尝试恢复原图稿备份。
-
-备份采用 `material.backup-<timestamp>-<id>.tdraw/.json`，失败现场和临时图稿保留，不自动清理。程序中断或磁盘故障时可由备份恢复；没有跨进程文件锁或断电事务保证。
+- **自动分类与变量扫描**：
+  - 顶层编组名按 `TPL_<分类>_<样式名>` 归类（`TPL_MATERIAL_*` 归入物料模板、`TPL_TEXT_*` 供右键添加文本使用，其余如 `TPL_工作证_访客横版` 自动暴露为新分类）。
+  - 组内以 `$` 开头的文本图层（如 `$标题`、`$材质`、`$姓名`）自动提取为可编辑变量，同时向下兼容 `LF_*` 命名；命中 `标题`/`材质`/`工艺`/`尺寸`/`数量`/`备注` 时自动关联全局物料词库。
+  - 其余不带 `$` 的矩形、椭圆、图片 `blobs`、曲线、渐变、特效与固定文本一律作为静态设计元素 100% 无损保留。
+- **双路径无损写入**：
+  - **100% 无损克隆（`buildLosslessTemplateDocument`）**：首次写入、切换样式、变更变量显隐或当前页为受保护项目文件时，直接深拷贝样式组及文档 `blobs`/`defaults`/`metadata`，仅替换/移除目标变量文本节点，写入插件缓存 `staging-*.tdraw` 并经 `--mcp-window` `open` 打开新标签页，完整保留右对齐、垂直居中、图片与所有自定义元素。
+  - **原地无损更新（`buildInPlaceTextUpdateScript`）**：同样式同结构在安全草稿页多次改字时，直接通过 `shape.Text = ...` 原地替换，不改变任何对齐或静态图层，支持 `Ctrl+Z` 撤销。
 
 ## 动作与依赖
 
-- `tracedraw.status`、`connect`、`detect`、`pickExecutable`：程序路径与引擎状态。检测只读取已运行 TraceDraw 的程序路径。
-- `tracedraw.projects.list/select/import/reveal/openDrawing`：最近物料文件夹、选择、导入、在系统中打开。`openDrawing` 通过 `folioNative.openPath(path, { executable })` 使用已保存的 TraceDraw 程序路径，避免依赖系统文件关联。
-- `tracedraw.catalog.*`：使用 `folioMaterialCatalog.forWorkspace('tracedraw')`；全局目录共用，项目以物料 ID 隔离。
-- `tracedraw.pickFolder`：复用本机文件夹选择器。
-
-依赖 `folioRuntime`、`folioStorage`、`folioMaterialCatalog`、`folioFs`、`folioNative`、`folioTasks`、`mcpManager`、`tools`。连接、生成、保存接入任务监控；文档操作串行。这些操作为不可暂停的原子任务，不提供自动重试，失败后可手动重试。
-
-图形脚本生成 420 × 297 mm 外框、顶部标题栏、序号、可选项目名和规格信息；文本以 JSON 编码传入，生成对象组成带物料 ID 的分组。
-
-插件内部只保存程序设置和文件夹指针（`folioStorage` 命名空间）。图稿、JSON、备份与临时图稿全部在物料文件夹内。窗口已打开的图稿需要重新打开才能显示保存后的修改。
+- `tracedraw.template.write`：通用无损模板写入与原地更新入口。
+- `tracedraw.materials.write` / `tracedraw.text.insert`：兼容物料模板与右键添加文本写入。
+- `tracedraw.styles.{list,setPath,pickLibrary,openLibrary,resetDefault}`：样式库列表、路径切换与优先在前台窗口内打开编辑。
+- `tracedraw.window.{status,newBlank}`：窗口活动页保护校验与新建空白页。
+- 依赖 `folioRuntime`、`folioStorage`、`folioMaterialCatalog`、`folioNative`、`folioTasks`、`mcpManager`、`tools`。

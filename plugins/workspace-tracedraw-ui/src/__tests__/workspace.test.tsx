@@ -2,68 +2,279 @@
 import * as React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { MaterialFieldsSchema } from '@folio/base-contract/material-forms'
+import { SidebarProvider } from '@folio/base-ui-kit/client'
 import { createMaterialFormsService } from '../../../base-material-forms-ui/src/client.js'
-import { MaterialInsertView } from '../components/MaterialInsertView.js'
+import { TraceDrawMain } from '../components/TraceDrawMain.js'
+import { TraceDrawRightPanel } from '../components/TraceDrawRightPanel.js'
+import { TraceDrawSidebar } from '../components/TraceDrawSidebar.js'
+import { TraceDrawStatusBar } from '../components/TraceDrawStatusBar.js'
+import { TraceDrawProvider } from '../context.js'
 
-const {rpc}=vi.hoisted(()=>({rpc:vi.fn()}))
-vi.mock('@folio/base-contract/rpc',()=>({rpcCall:rpc}))
-afterEach(()=>{cleanup();vi.resetAllMocks()})
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock('@folio/base-contract/rpc', () => ({ rpcCall: rpc }))
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
 
-function fixture() {
-  let projects:{activeId:string|null;items:Record<string,unknown>[]}={activeId:null,items:[]}
-  rpc.mockImplementation(async(action:string,input:Record<string,unknown>)=>{
-    if(action==='tracedraw.status')return {executable:'C:/TraceDraw/tracedraw.exe',connection:{state:'connected'}}
-    if(action==='tracedraw.projects.list')return projects
-    if(action==='tracedraw.catalog.get')return {defaultOptions:[],defaultTemplates:[],projectOptions:[],projectTemplates:[]}
-    if(action==='tracedraw.materials.generate'||action==='tracedraw.materials.update') {
-      projects={activeId:'material-1',items:[{id:'material-1',name:'测试物料',directory:'C:/output/测试物料',filePath:'C:/output/测试物料/material.tdraw',fileError:null,fields:input.fields,number:input.number,updatedAt:action.endsWith('generate')?1:2}]}
-      return {projects,directory:'C:/output/测试物料',filePath:'C:/output/测试物料/material.tdraw'}
-    }
-    if(action==='tracedraw.projects.select'){projects={...projects,activeId:typeof input.id==='string'?input.id:null};return projects}
-    if(action==='tracedraw.projects.openDrawing')return {openedPath:'C:/output/测试物料/material.tdraw'}
-    throw new Error(`Unexpected action: ${action}`)
-  })
-  return render(<MaterialInsertView forms={createMaterialFormsService()}/> )
+const dummyFrame = {
+  appId: 'tracedraw.workbench',
+  layout: {
+    leftCollapsed: false,
+    leftWidth: 248,
+    rightCollapsed: false,
+    rightWidth: 300,
+  },
+  listApps: () => [],
+  activateApp: () => {},
+  setLeftCollapsed: () => {},
+  setRightCollapsed: () => {},
+  toggleLeft: () => {},
+  toggleRight: () => {},
+  setLeftWidth: () => {},
+  setRightWidth: () => {},
+  resetLayout: () => {},
 }
 
-describe('TraceDraw workspace file flow',()=>{
-  it('generates a new file then saves changes using its project ID',async()=>{
-    const view=fixture()
-    await waitFor(()=>expect(view.getByLabelText('TraceDraw 程序路径')).toHaveProperty('value','C:/TraceDraw/tracedraw.exe'))
-    fireEvent.change(view.getByLabelText('物料保存位置'),{target:{value:'C:/output'}})
-    fireEvent.change(view.getByLabelText('物料标题'),{target:{value:'测试物料'}})
-    fireEvent.click(view.getByRole('button',{name:'生成新物料文件'}))
-    await waitFor(()=>expect(view.getByRole('button',{name:'保存物料修改'})).toBeTruthy())
-    expect(rpc).toHaveBeenCalledWith('tracedraw.materials.generate',expect.objectContaining({rootDir:'C:/output',name:'测试物料',fields:expect.objectContaining({title:'测试物料'})}),expect.anything())
-    await waitFor(()=>expect(rpc).toHaveBeenCalledWith('tracedraw.projects.openDrawing',{id:'material-1'}))
-    fireEvent.change(view.getByLabelText('材质'),{target:{value:'修改材质'}})
-    fireEvent.click(view.getByRole('button',{name:'保存物料修改'}))
-    await waitFor(()=>expect(rpc).toHaveBeenCalledWith('tracedraw.materials.update',expect.objectContaining({id:'material-1',fields:expect.objectContaining({material:'修改材质'})}),expect.anything()))
-    expect(rpc.mock.calls.some(([action])=>action==='tracedraw.materials.insert')).toBe(false)
-    expect(rpc.mock.calls.filter(([action])=>action==='tracedraw.projects.openDrawing')).toHaveLength(1)
+function fixture(initialConnected = false) {
+  let connState = initialConnected ? 'connected' : 'disconnected'
+  let doc: {
+    file: string | null
+    title: string
+    isUnsaved: boolean
+    totalObjects: number
+    hasMaterialFrame: boolean
+    hasAnyFolioGroup: boolean
+    groupNames: string[]
+    isSafeScratch: boolean
+    pageSizeMm: { width: number; height: number }
+  } | null = null
+  let lastStyleId: string | null = null
+  let lastHiddenKeys: string[] = []
+  let lastValues: Record<string, string> = {}
+  let updatedAt: number | null = null
+
+  const stylesResponse = {
+    libraryPath: 'C:/LocalFolio/plugins/workspace-tracedraw-host/data/style-library.tdraw',
+    isCustomPath: false,
+    groups: [
+      {
+        id: 'TPL_MATERIAL_经典蓝',
+        category: 'material',
+        categoryId: 'material',
+        categoryLabel: '物料',
+        label: '经典蓝',
+        pageName: '物料模板样式',
+        pageSizeMm: { width: 420, height: 297 },
+        childCount: 6,
+        placeholders: ['$序号', '$标题', '$规格'],
+        variables: [
+          { key: '$序号', label: '序号', defaultValue: '01', catalogCategory: null, align: 'left', verticalAlign: 'top', fontFamily: 'Microsoft YaHei', sizePt: 12, colorHex: '#1e40af' },
+          { key: '$标题', label: '标题', defaultValue: '物料标题', catalogCategory: 'title', align: 'left', verticalAlign: 'top', fontFamily: 'Microsoft YaHei', sizePt: 16, colorHex: '#0f172a' },
+          { key: '$规格', label: '规格', defaultValue: '材质 | 工艺', catalogCategory: null, align: 'left', verticalAlign: 'top', fontFamily: 'Microsoft YaHei', sizePt: 11, colorHex: '#0f172a' },
+        ],
+        staticSummary: { rects: 2, ellipses: 0, images: 0, curves: 0, texts: 0, others: 0 },
+        previewColors: ['#eef4fd', '#1e40af'],
+        sampleText: '物料标题',
+      },
+      {
+        id: 'TPL_MATERIAL_醒目红',
+        category: 'material',
+        categoryId: 'material',
+        categoryLabel: '物料',
+        label: '醒目红',
+        pageName: '物料模板样式',
+        pageSizeMm: { width: 420, height: 297 },
+        childCount: 5,
+        placeholders: ['$标题', '$材质'],
+        variables: [
+          { key: '$标题', label: '标题', defaultValue: '红标标题', catalogCategory: 'title', align: 'right', verticalAlign: 'center', fontFamily: 'Microsoft YaHei', sizePt: 16, colorHex: '#dc2626' },
+          { key: '$材质', label: '材质', defaultValue: '安迪板', catalogCategory: 'material', align: 'right', verticalAlign: 'center', fontFamily: 'Microsoft YaHei', sizePt: 11, colorHex: '#7f1d1d' },
+        ],
+        staticSummary: { rects: 2, ellipses: 1, images: 1, curves: 0, texts: 0, others: 0 },
+        previewColors: ['#fef2f2', '#dc2626'],
+        sampleText: '红标标题',
+      },
+      {
+        id: 'TPL_工作证_访客横版',
+        category: 'other',
+        categoryId: '工作证',
+        categoryLabel: '工作证',
+        label: '访客横版',
+        pageName: '工作证样式',
+        pageSizeMm: { width: 90, height: 54 },
+        childCount: 4,
+        placeholders: ['$姓名', '$部门'],
+        variables: [
+          { key: '$姓名', label: '姓名', defaultValue: '张三', catalogCategory: null, align: 'center', verticalAlign: 'center', fontFamily: 'Microsoft YaHei', sizePt: 18, colorHex: '#0f172a' },
+          { key: '$部门', label: '部门', defaultValue: '会务组', catalogCategory: null, align: 'center', verticalAlign: 'center', fontFamily: 'Microsoft YaHei', sizePt: 12, colorHex: '#475569' },
+        ],
+        staticSummary: { rects: 1, ellipses: 0, images: 1, curves: 0, texts: 1, others: 0 },
+        previewColors: ['#0f172a'],
+        sampleText: '张三',
+      },
+      {
+        id: 'TPL_TEXT_标注蓝字',
+        category: 'text',
+        categoryId: 'text',
+        categoryLabel: '文本',
+        label: '标注蓝字',
+        pageName: '文本标注样式',
+        pageSizeMm: { width: 420, height: 297 },
+        childCount: 1,
+        placeholders: ['$文本'],
+        variables: [
+          { key: '$文本', label: '文本', defaultValue: '工艺标注蓝字', catalogCategory: null, align: 'left', verticalAlign: 'top', fontFamily: 'Microsoft YaHei', sizePt: 11, colorHex: '#2563eb' },
+        ],
+        staticSummary: { rects: 0, ellipses: 0, images: 0, curves: 0, texts: 0, others: 0 },
+        previewColors: ['#2563eb'],
+        sampleText: '工艺标注蓝字',
+      },
+    ],
+  }
+
+  const getWindowStatus = () => ({
+    connected: connState === 'connected',
+    doc,
+    lastFields: MaterialFieldsSchema.parse({}),
+    lastNumber: '01',
+    lastStyleId,
+    lastHiddenKeys,
+    lastValues,
+    updatedAt,
   })
 
-  it('keeps form data and shows a failed generation without a success message',async()=>{
-    const view=fixture()
-    const fallback=rpc.getMockImplementation()!
-    rpc.mockImplementation(async(action,...args)=>{if(action==='tracedraw.materials.generate')throw new Error('磁盘不可写');return fallback(action,...args)})
-    await waitFor(()=>expect(view.getByLabelText('TraceDraw 程序路径')).toHaveProperty('value','C:/TraceDraw/tracedraw.exe'))
-    fireEvent.change(view.getByLabelText('物料保存位置'),{target:{value:'C:/output'}})
-    fireEvent.change(view.getByLabelText('物料标题'),{target:{value:'保留草稿'}})
-    fireEvent.click(view.getByRole('button',{name:'生成新物料文件'}))
-    await waitFor(()=>expect(view.getByRole('alert').textContent).toBe('磁盘不可写'))
-    expect(view.getByLabelText('物料标题')).toHaveProperty('value','保留草稿')
-    expect(view.queryByRole('status')).toBeNull()
+  rpc.mockImplementation(async (action: string, input: Record<string, unknown>) => {
+    if (action === 'tracedraw.status') {
+      return { executable: 'C:/TraceDraw/tracedraw.exe', connection: { state: connState } }
+    }
+    if (action === 'tracedraw.window.status') return getWindowStatus()
+    if (action === 'tracedraw.styles.list') return stylesResponse
+    if (action === 'tracedraw.catalog.get') {
+      return {
+        defaultOptions: [
+          { id: 'opt-1', category: 'material', label: '10mm 安迪板', value: '10mm 安迪板', description: '', sortOrder: 1, createdAt: 1, updatedAt: 1 },
+        ],
+        defaultTemplates: [],
+        projectOptions: [],
+        projectTemplates: [],
+      }
+    }
+    if (action === 'tracedraw.template.write') {
+      connState = 'connected'
+      const mode = input.mode as 'new' | 'update'
+      const styleId = String(input.styleId)
+      const values = input.values as Record<string, string | null>
+      const isInPlace = mode === 'update' && Boolean(doc?.isSafeScratch) && lastStyleId === styleId
+      doc = {
+        file: 'C:/LocalFolio/cache/staging-1.tdraw',
+        title: 'LocalFolio 模板草稿',
+        isUnsaved: false,
+        totalObjects: 1,
+        hasMaterialFrame: true,
+        hasAnyFolioGroup: true,
+        groupNames: ['LF_MATERIAL_FRAME'],
+        isSafeScratch: true,
+        pageSizeMm: { width: 420, height: 297 },
+      }
+      lastStyleId = styleId
+      lastHiddenKeys = Object.entries(values).filter(([, v]) => v === null).map(([k]) => k)
+      lastValues = Object.fromEntries(Object.entries(values).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      updatedAt = Date.now()
+      return {
+        createdNewTab: !isInPlace,
+        method: isInPlace ? 'in-place' : 'lossless-clone',
+        status: getWindowStatus(),
+      }
+    }
+    if (action === 'tracedraw.text.insert') {
+      connState = 'connected'
+      doc = {
+        file: 'C:/LocalFolio/cache/staging-2.tdraw',
+        title: 'LocalFolio 模板草稿',
+        isUnsaved: false,
+        totalObjects: 1,
+        hasMaterialFrame: false,
+        hasAnyFolioGroup: true,
+        groupNames: ['LF_QUICK_TEXT_1'],
+        isSafeScratch: true,
+        pageSizeMm: { width: 420, height: 297 },
+      }
+      return { createdNewTab: true, method: 'lossless-clone', status: getWindowStatus() }
+    }
+    throw new Error(`Unexpected action: ${action}`)
   })
-  it('keeps the generated project when opening its window fails',async()=>{
-    const view=fixture()
-    const fallback=rpc.getMockImplementation()!
-    rpc.mockImplementation(async(action,...args)=>{if(action==='tracedraw.projects.openDrawing')throw new Error('窗口启动失败');return fallback(action,...args)})
-    await waitFor(()=>expect(view.getByLabelText('TraceDraw 程序路径')).toHaveProperty('value','C:/TraceDraw/tracedraw.exe'))
-    fireEvent.change(view.getByLabelText('物料保存位置'),{target:{value:'C:/output'}})
-    fireEvent.click(view.getByRole('button',{name:'生成新物料文件'}))
-    await waitFor(()=>expect(view.getByRole('status').textContent).toContain('窗口启动失败'))
-    expect(view.getByRole('button',{name:'保存物料修改'})).toBeTruthy()
-    expect(view.queryByRole('alert')).toBeNull()
+
+  return render(
+    <SidebarProvider>
+      <TraceDrawProvider forms={createMaterialFormsService()}>
+        <div className="flex">
+          <TraceDrawSidebar appId="tracedraw.workbench" frame={dummyFrame} />
+          <TraceDrawMain appId="tracedraw.workbench" frame={dummyFrame} />
+          <TraceDrawRightPanel appId="tracedraw.workbench" frame={dummyFrame} />
+          <TraceDrawStatusBar appId="tracedraw.workbench" frame={dummyFrame} />
+        </div>
+      </TraceDrawProvider>
+    </SidebarProvider>,
+  )
+}
+
+describe('TraceDraw variable-driven lossless workspace', () => {
+  it('renders dynamic variable form, supports catalog picking, visibility toggle, and lossless template writes', async () => {
+    const view = fixture(false)
+    await waitFor(() => expect(view.getByRole('radio', { name: /醒目红/ })).toBeTruthy())
+
+    // Dynamic category discovered from style library
+    expect(view.getByRole('button', { name: /工作证/ })).toBeTruthy()
+    expect(view.getByText(/动态图片变量替换/)).toBeTruthy()
+
+    // Switch style to 醒目红 -> form updates dynamically to $标题 + $材质 (and hides $序号/$规格)
+    fireEvent.click(view.getByRole('radio', { name: /醒目红/ }))
+    await waitFor(() => expect(view.getByLabelText('材质')).toBeTruthy())
+    expect(view.queryByLabelText('序号')).toBeNull()
+
+    // Pick from shared catalog dropdown & fill title
+    fireEvent.change(view.getByLabelText('材质词库筛选'), { target: { value: '10mm 安迪板' } })
+    fireEvent.change(view.getByLabelText('标题'), { target: { value: '无损红标物料' } })
+    fireEvent.click(view.getByRole('button', { name: '新建空白页并写入（100% 无损）' }))
+
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith(
+        'tracedraw.template.write',
+        expect.objectContaining({
+          mode: 'new',
+          styleId: 'TPL_MATERIAL_醒目红',
+          values: { $标题: '无损红标物料', $材质: '10mm 安迪板' },
+        }),
+        expect.anything(),
+      ),
+    )
+    await waitFor(() => expect(view.getByRole('status').textContent).toContain('100% 无损克隆样式组'))
+
+    // In-place update on same staging tab
+    fireEvent.change(view.getByLabelText('标题'), { target: { value: '原地改字' } })
+    fireEvent.click(view.getByRole('button', { name: '原地更新当前空白页文字' }))
+    await waitFor(() => expect(view.getByRole('status').textContent).toContain('原地无损更新'))
+  })
+
+  it('switches to custom category and filters variables cleanly', async () => {
+    const view = fixture(true)
+    await waitFor(() => expect(view.getByRole('button', { name: /工作证/ })).toBeTruthy())
+
+    fireEvent.click(view.getByRole('button', { name: /工作证/ }))
+    await waitFor(() => expect(view.getByLabelText('姓名')).toBeTruthy())
+    expect(view.getByLabelText('部门')).toBeTruthy()
+
+    // Filter variables by search
+    fireEvent.change(view.getByLabelText('筛选变量'), { target: { value: '姓名' } })
+    expect(view.getByLabelText('姓名')).toBeTruthy()
+    expect(view.queryByLabelText('部门')).toBeNull()
+
+    // Switch to quick-text and trigger right-click
+    fireEvent.click(view.getByRole('button', { name: /右键添加文本/ }))
+    await waitFor(() => expect(view.getByLabelText('右键定位画布')).toBeTruthy())
+    fireEvent.contextMenu(view.getByLabelText('右键定位画布'))
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('tracedraw.text.insert', expect.anything(), expect.anything()))
   })
 })

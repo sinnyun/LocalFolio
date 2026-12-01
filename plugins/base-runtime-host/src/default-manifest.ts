@@ -634,12 +634,12 @@ export function createDefaultPluginManifest(): PluginManifest {
         category: 'workspace',
         slots: [],
         services: [],
-        description: 'MCP 文件生成、A3 绘图与原文件备份更新。',
+        description: '基于四栏插件库面板与 .tdraw 样式库，在 TraceDraw 窗口新建空白页实时写入物料模板、右键文本等插件内容。',
         enabled: true,
         dependsOn: [
           '@folio/base-material-forms-host', '@folio/base-runtime-host',
           '@folio/base-storage-host', '@folio/base-native-host',
-          '@folio/base-tasks-host', '@folio/base-fs-host',
+          '@folio/base-tasks-host',
         ],
       },
       {
@@ -649,7 +649,7 @@ export function createDefaultPluginManifest(): PluginManifest {
         category: 'workspace',
         slots: [],
         services: [],
-        description: '物料填写、生成独立文件与保存原文件修改。',
+        description: 'TraceDraw 插件集合面板：左侧插件库切换、中间插件功能（物料模板、右键添加文本）与自定义样式库、右侧插件信息。',
         enabled: true,
         dependsOn: [
           '@folio/base-ui-kit', '@folio/base-material-forms-ui',

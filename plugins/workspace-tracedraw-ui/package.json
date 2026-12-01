@@ -3,7 +3,7 @@
   "version": "0.3.0-alpha.0",
   "private": true,
   "type": "module",
-  "description": "Material forms, new document folders and updates to existing files.",
+  "description": "Material forms and single scratch document template writing for TraceDraw.",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
@@ -18,14 +18,12 @@
       "immediately": true,
       "inject": [
         "@folio/base-ui-kit",
-        "@folio/base-tasks-ui",
         "@folio/base-shell-ui",
         "@folio/base-frame-ui",
         "@folio/base-material-forms-ui"
       ],
       "external": [
-        "@folio/base-ui-kit",
-        "@folio/base-tasks-ui"
+        "@folio/base-ui-kit"
       ]
     }
   },
@@ -41,7 +39,6 @@
   },
   "devDependencies": {
     "@folio/base-contract": "workspace:*",
-    "@folio/base-tasks-ui": "workspace:*",
     "@folio/base-ui-kit": "workspace:*",
     "lucide-react": "^0.511.0"
   },

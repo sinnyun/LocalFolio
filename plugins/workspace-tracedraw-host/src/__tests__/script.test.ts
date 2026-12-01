@@ -14,7 +14,7 @@ describe('TraceDraw material frame script',()=>{
     vm.runInNewContext(buildMaterialFrameScript(fields, '01'),context)
     expect(shapes[0]?.args).toEqual([0,0,420,297])
     expect(shapes.some(s=>Array.isArray(s.args)&&s.args.includes(fields.title))).toBe(true)
-    expect(shapes.at(-1)?.Name).toMatch(/^LF_MATERIAL_FRAME_/)
+    expect(shapes.at(-1)?.Name).toBe('LF_MATERIAL_FRAME')
     expect(()=>vm.runInNewContext(buildMaterialFrameScript(fields,'01'),{...context,ActiveDocument:null})).toThrow()
   })
 })

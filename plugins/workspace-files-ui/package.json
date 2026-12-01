@@ -3,7 +3,7 @@
   "version": "0.3.0-alpha.0",
   "private": true,
   "type": "module",
-  "description": "LocalFolio official File Browser workspace built on @folio/base-frame-ui: quick folders, drives, lazy directory tree, dual-pane browser, editable breadcrumbs, filter, grid/list views, grouping, Windows shell thumbnails, multi-select, file operations, recursive search, properties, and file inspector.",
+  "description": "LocalFolio File Browser workspace shell: registers the workspace and assembles the four-region app from @folio/base-files-ui with the file-browser left column. All browsing UI lives in the base capability so the Active Projects workspace shares it verbatim.",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
@@ -20,6 +20,7 @@
         "@folio/base-ui-kit",
         "@folio/base-collection-ui",
         "@folio/base-metadata-ui",
+        "@folio/base-files-ui",
         "@folio/base-shell-ui",
         "@folio/base-frame-ui",
         "@folio/bridge-dsh-interactions-ui"
@@ -27,7 +28,8 @@
       "external": [
         "@folio/base-ui-kit",
         "@folio/base-collection-ui",
-        "@folio/base-metadata-ui"
+        "@folio/base-metadata-ui",
+        "@folio/base-files-ui"
       ]
     }
   },
@@ -46,6 +48,8 @@
     "@folio/base-ui-kit": "workspace:*",
     "@folio/base-collection-ui": "workspace:*",
     "@folio/base-metadata-ui": "workspace:*",
+    "@folio/base-files-ui": "workspace:*",
+    "@folio/base-frame-ui": "workspace:*",
     "lucide-react": "^0.511.0"
   },
   "engines": {

@@ -1261,7 +1261,7 @@ export function apply(ctx: Context): void {
 | 前缀 | 角色 | 例子 |
 |---|---|---|
 | `base-*` | 工作台通用基础能力 | `base-storage-host`（`ctx.folioStorage`）、`base-runtime-host`（`ctx.folioRuntime`，`/lf/*` RPC + SSE）、`base-ui-kit`（`ctx.folioUi`）、`base-shell-ui`（`ctx.folioShell`）、`base-frame-ui`（`ctx.folioFrame`，四区布局框架，自身不画界面）、`base-settings-ui` |
-| `workspace-*` | 工作区（工作区栏的一项完整功能） | `workspace-files-host` + `workspace-files-ui`（文件浏览器）、`workspace-canvas-host` + `workspace-canvas-ui`（画板）、`workspace-materials-host` + `workspace-materials-ui`（物料） |
+| `workspace-*` | 工作区（工作区栏的一项完整功能） | `base-files-host` + `workspace-files-ui`（文件浏览器）、`workspace-canvas-host` + `workspace-canvas-ui`（画板）、`workspace-materials-host` + `workspace-materials-ui`（物料） |
 | `feature-*` | 功能插件（只在一个工作区内部贡献功能） | 预留：`feature-canvas-layers-ui` |
 | `test-*` | 测试界面（只为验证界面与集成方式） | `test-overview-host`、`test-overview-ui`、`test-gallery-ui`、`test-sidebar-ui`、`test-shadcn-admin-ui`、`test-studio-admin-ui`（**只进 `test-suite`**） |
 | `bridge-*` | 桥接插件（把基础能力接进外壳 / 工具链 / 测试场景） | `bridge-dsh-interactions-ui`（`ctx.folioInteractions`，DSH 原生右键菜单 / 文件拖拽 / 下载另存为 + 浏览器降级）、`bridge-frame-test-ui`（测试框架工作区） |
@@ -1320,7 +1320,7 @@ export function apply(ctx: Context): void {
 
 `%LOCALAPPDATA%\LocalFolio\`（`LOCALFOLIO_DATA_DIR` 覆盖）：`shared/plugins-manifest.json` + `plugins/<pluginId>/{data,cache}`。**严禁**写 DSH 自己的 storage 或会话目录；底层优先走 `ctx.fs`。
 
-已落地的目录约定（新增插件按同一形状扩展）：`workspace-files-host/data/{preferences,favorites,metadata}.json`；`workspace-canvas-host/data/boards/<id>.json` 与 `data/imports/`，LOD 代理图在 `cache/lod/`（上限 256 MB / 1500 个）；`workspace-materials-host/data/{projects,catalog,page-meta,settings}.json`。`cache/` 一律可清空，`data/` 是用户数据真源。UI 偏好放浏览器 `localStorage`（`folio.shell.overlay.v3`、`folio.frame.v1`），不算数据。
+已落地的目录约定（新增插件按同一形状扩展）：`base-files-host/data/{preferences,favorites,metadata}.json`；`workspace-canvas-host/data/boards/<id>.json` 与 `data/imports/`，LOD 代理图在 `cache/lod/`（上限 256 MB / 1500 个）；`workspace-materials-host/data/{projects,catalog,page-meta,settings}.json`。`cache/` 一律可清空，`data/` 是用户数据真源。UI 偏好放浏览器 `localStorage`（`folio.shell.overlay.v3`、`folio.frame.v1`），不算数据。
 
 ### 11.6 已按 master 规范对齐的四处（2026-11-26）
 

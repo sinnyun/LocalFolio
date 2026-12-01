@@ -41,7 +41,7 @@ Standalone base capability plugin providing `ctx.folioThumbs` (`FolioThumbsServi
 - L0 忽略名单 = 注册表里 `thumbEligible: false` 的格式
 - 重型设计文件 = `heavy: true`（当前仅 `.psd/.psb/.tif/.tiff`）；视频不再带 `heavy`，它们本来就由 FFmpeg 走 `thumbs-heavy`
 
-`base-fs-host`（文件系统分类）、`workspace-files-host`（文件浏览器）与 `workspace-projects-host`（项目库）已全部改为消费同一份注册表；三个入口的一致性由 `workspace-files-host/src/__tests__/classify-consistency.test.ts` 钉住。
+`base-fs-host`（文件系统分类）、`base-files-host`（文件浏览器）与 `workspace-projects-host`（项目库）已全部改为消费同一份注册表；三个入口的一致性由 `base-files-host/src/__tests__/classify-consistency.test.ts` 钉住。
 
 消费者能力（`textPreview` / `imageProbe`）与格式表同处一个文件，通过 `isTextPreviewableExtension` 这类谓词暴露，不导出裸数组以免被二次复制。
 
@@ -55,7 +55,7 @@ Standalone base capability plugin providing `ctx.folioThumbs` (`FolioThumbsServi
 |---|---|---|
 | `scan` | 能识别、索引、重扫、删除；分类与 MIME 正确 | `workspace-projects-host/src/classify.ts` + 注册表 |
 | `thumbnail` | 专项生成器或 Try-First 能出图；损坏文件有明确失败状态 | `providers.ts` + `thumbs-host.test.ts` |
-| `stream` | 能 Range 播放；不能播就不要标 `streamable` | `workspace-files-host` 媒体流 |
+| `stream` | 能 Range 播放；不能播就不要标 `streamable` | `base-files-host` 媒体流 |
 | `preview` | 工作区能预览/查看，而不是只显示通用图标 | `workspace-files-ui` |
 | `filter` | 出现在格式过滤预设里 | 各工作区过滤项 |
 

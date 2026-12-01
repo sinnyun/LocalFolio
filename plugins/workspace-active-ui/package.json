@@ -1,0 +1,57 @@
+{
+  "name": "@folio/workspace-active-ui",
+  "version": "0.3.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "LocalFolio Active Projects workspace: mark folders you are currently working on, switch between them from a dropdown, and work inside a pinned project file tree. The browsing surface itself comes from @folio/base-files-ui.",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@folio/base-ui-kit",
+        "@folio/base-collection-ui",
+        "@folio/base-metadata-ui",
+        "@folio/base-files-ui",
+        "@folio/base-shell-ui",
+        "@folio/base-frame-ui",
+        "@folio/bridge-dsh-interactions-ui"
+      ],
+      "external": [
+        "@folio/base-ui-kit",
+        "@folio/base-collection-ui",
+        "@folio/base-metadata-ui",
+        "@folio/base-files-ui"
+      ]
+    }
+  },
+  "files": [
+    "lib",
+    "locale",
+    "icon.svg",
+    "docs"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.0",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@folio/base-contract": "workspace:*",
+    "@folio/base-ui-kit": "workspace:*",
+    "@folio/base-collection-ui": "workspace:*",
+    "@folio/base-metadata-ui": "workspace:*",
+    "@folio/base-files-ui": "workspace:*",
+    "lucide-react": "^0.511.0"
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.5"
+  }
+}

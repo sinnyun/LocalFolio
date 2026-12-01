@@ -18,6 +18,8 @@
       name: '@folio/base-eagle-host'
     - id: base-thumbs-host
       name: '@folio/base-thumbs-host'
+    - id: workspace-active-host
+      name: '@folio/workspace-active-host'
     - id: base-ui-kit
       name: '@folio/base-ui-kit'
     - id: base-collection-ui
@@ -40,10 +42,14 @@
       name: '@folio/base-env-check-ui'
     - id: bridge-frame-test-ui
       name: '@folio/bridge-frame-test-ui'
-    - id: workspace-files-host
-      name: '@folio/workspace-files-host'
+    - id: base-files-ui
+      name: '@folio/base-files-ui'
+    - id: base-files-host
+      name: '@folio/base-files-host'
     - id: workspace-files-ui
       name: '@folio/workspace-files-ui'
+    - id: workspace-active-ui
+      name: '@folio/workspace-active-ui'
     - id: workspace-canvas-host
       name: '@folio/workspace-canvas-host'
     - id: workspace-canvas-ui

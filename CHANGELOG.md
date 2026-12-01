@@ -6,9 +6,26 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## 0.3.0-alpha.24
+
+这版加的是**进行中项目**：标记你正在做的几个文件夹，打开就落在昨天那个项目里——左栏是该项目的完整文件夹树，中区是完整的文件操作面。它和项目库是两回事：项目库管归档与历史，进行中项目管「我现在在做什么」。
+
+为了让这件事不靠复制实现，文件浏览面被提升成通用能力：`workspace-files-host` 改名为 `base-files-host`，界面搬进新的 `base-files-ui`，文件浏览器与进行中项目**共用同一份中区 / 右区 / 底区代码**。以后文件浏览器加功能，进行中项目自动获得。
+
+- **新增工作区**（`@folio/workspace-active-host` + `@folio/workspace-active-ui`，形态 A）：顶部项目下拉（切换 / 添加 / 重命名显示名 / 重新选择文件夹 / 从列表移除），下方钉住的项目文件树（默认展开 2 层、更深懒加载、另给带 2000 目录上限的「全部展开」）。切换项目只把**左栏**导航到项目根，右栏留给你随手浏览别处；中区走到项目外时树不动，只在顶部出一条「回到 <项目名>」提示。
+- **失效处理**：文件夹被改名 / 移动 / 删除后，该项在下拉里标红；由你选「重新选择文件夹」或「从列表移除」。移除**只删记录，绝不碰磁盘**。失效探测带硬超时（单次 2s、并发 8、整批 5s），挂一个不响应的网络驱动器也不会让工作区卡住。
+- **改名与存储**：`workspace-files-host` → `base-files-host`，`files.*` 动作与三条只读路由不变。**存储命名空间随之变成 `base-files-host`，没有做数据迁移**——开发机上的旧目录 `%LOCALAPPDATA%\LocalFolio\plugins\workspace-files-host\` 会变成孤儿，需要保留收藏夹 / 标签的话请手工迁移 `preferences.json` / `favorites.json` / `metadata.json`。
+- **新增基础能力**（`@folio/base-files-ui`）：`createFilesFrameApp({ workspaceId, left, features })` 装配四区；`left` 决定左栏（两个工作区唯一的界面分叉），`features` 决定启用哪几块能力（`cards` / `inspector` / `ops` / `search` / `menus` / `drag` / `status`）；九个 `src/entries/*` 模块声明能力边界。[ADR-0012](docs/adr/0012-file-browsing-surface-is-a-base-capability.md)
+- **新增扩展点**（`ctx.folioFiles.registerExtension`）：只对某个工作区有意义的界面补充运行期注册，不参与打包，也不会出现在另一个工作区里。第一个真实用例是进行中项目往中区工具条追加的「在资源管理器中打开当前目录」与「刷新」。[ADR-0013](docs/adr/0013-slots-belong-to-content-owners.md)
+- **术语**：新增 Active Project（进行中项目）、Archived Project（归档项目）、Files Extension（文件浏览扩展）。
+- **测试**：`base-files-ui` 保留原有 18 个界面用例（一行未改，作为「行为不变」的硬证据）并新增四区装配 3 例、扩展注册表 4 例；`workspace-active-host` 7 例（含失效探测与超时预算）；`workspace-active-ui` 6 例；`workspace-files-ui` 薄壳 2 例。全量 `pnpm test` 61 个文件 / 396 用例通过。
+
+---
+
 ## 0.3.0-alpha.23
 
 这版修的是「拖出去不是文件」：文件浏览器把文件拖到资源管理器 / 微信 / Photoshop 时，接收方只拿到一段文件名文本；项目库的缩略图则完全拖不出去。根因不是缺原生能力，而是拖拽预热（`prepare()`）是异步的，而 `dragstart` 是同步事件——没就绪的那次拖拽被桥接层降级成 `text/plain`；更糟的是 `dragend` 会 `abort` 还没完成的预热，于是下一次拖动也永远等不到文件载荷。
+
 
 ### 拖出成文件
 

@@ -121,7 +121,7 @@ export function apply(ctx: Context): void {
           run: async () => ({ roots: [] }),
         }),
       ),
-    'workspace-files-host: register actions',
+    'base-files-host: register actions',
   )
 }
 ```

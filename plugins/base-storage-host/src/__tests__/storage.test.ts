@@ -62,7 +62,7 @@ describe('@folio/base-storage-host', () => {
     const storage = createFolioStorageService({ dataDir: tmpDir, ctx })
     expect(storage.fs.provider).toBe('local-node-fs')
 
-    const filesNs = storage.forPlugin('workspace-files-host')
+    const filesNs = storage.forPlugin('base-files-host')
     const metadataStore = filesNs.jsonStore(
       'metadata.json',
       z.object({ version: z.number(), tags: z.array(z.string()) }),

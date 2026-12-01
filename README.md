@@ -47,14 +47,15 @@
 | **槽位 / 菜单 / 快捷键 / 设置** | 通过 `ctx` 使用宿主扩展点：`ctx.slots`、`ctx.shortcuts`、`settings.section`（不 import 其组件包） | `@folio/base-shell-ui`（工作台外壳与悬浮面板宿主）、`@folio/base-frame-ui`（左/中/右/底四区布局框架）、`@folio/base-settings-ui`（设置页「我的插件」分页） |
 | **文件系统与存储** | `ctx.fs` 与 `dsh-api-workspace-files` 的底层文件能力（目录列表、只读预览、搜索、变更流）；只复用底层操作，**不接入 DSH 工作区模型**（见 [ADR-0001](docs/adr/0001-reuse-dsh-file-capabilities-without-dsh-workspace-model.md)） | `@folio/base-storage-host`（每插件隔离目录 + Zod 校验 JSON Store）、`@folio/base-runtime-host`（`/lf/*` RPC + SSE 网关） |
 | **桌面端原生交互** | Electron 侧 `contextMenus`、`fileDrag`、`fileActions` 服务 | `@folio/bridge-dsh-interactions-ui`（`ctx.folioInteractions`）：右键菜单、原生文件拖出、下载/另存为，均带浏览器降级 |
-| **业务新能力** | — | `@folio/workspace-files-ui`（本地文件浏览器 + Windows 系统缩略图）、`@folio/workspace-canvas-ui`（tldraw 画板 + 分层 LOD 代理）、`@folio/workspace-materials-ui`（VectorCraft 物料排版） |
+| **业务新能力** | — | `@folio/base-files-ui`（通用文件浏览面：双栏、集合视图卡片、检查器、操作对话框）+ `@folio/workspace-files-ui`（文件浏览器工作区薄壳）、`@folio/workspace-active-ui`（进行中项目工作区）、`@folio/workspace-canvas-ui`（tldraw 画板 + 分层 LOD 代理）、`@folio/workspace-materials-ui`（VectorCraft 物料排版） |
 | **外部软件依赖** | 各功能插件已注册的状态动作（`archive.tool.status`、`search.status`、`thumbs.tools.status`、`materials.status`）与 `ctx.folioNative` 原生能力 | `@folio/base-env-check-host`（`ctx.folioEnvCheck`）：聚合上述状态并补齐路径探测，给出安装状态、版本与最低版本结论；`@folio/base-env-check-ui`：把结论放进一个统一悬浮面板，可托管软件一键下载落位并写回依赖插件配置 |
 
 ### 现有工作区
 
 | 工作区 | 形态 | 能力概述 |
 |---|---|---|
-| **文件浏览器** | 形态 A（四区） | 快捷文件夹、驱动器容量、懒加载文件树、双栏浏览与可编辑面包屑、Windows 系统缩略图、音视频与文本预览、文件检查器；**多选与键盘导航、新建 / 重命名 / 副本 / 回收站 / 永久删除 / 批量重命名、复制与移动到剪贴板或任选目录（后台任务 + 冲突策略 + 失败重试）、递归搜索、属性与文件夹用量 / SHA-256、默认程序打开与终端**；中区与项目库共用统一集合视图（筛选/分组/排序 + 网格/瀑布/等高/列表四视图）；**浏览到项目库项目时自动并入归档内条目——缩略图走项目侧缓存，双击 / 打开 / 拖出 / 复制按需从归档提取原文件，写操作在归档条目上保持只读**（[DETAIL](plugins/workspace-files-ui/docs/DETAIL.md)） |
+| **文件浏览器** | 形态 A（四区） | 快捷文件夹、驱动器容量、懒加载文件树、双栏浏览与可编辑面包屑、Windows 系统缩略图、音视频与文本预览、文件检查器；**多选与键盘导航、新建 / 重命名 / 副本 / 回收站 / 永久删除 / 批量重命名、复制与移动到剪贴板或任选目录（后台任务 + 冲突策略 + 失败重试）、递归搜索、属性与文件夹用量 / SHA-256、默认程序打开与终端**；中区与项目库共用统一集合视图（筛选/分组/排序 + 网格/瀑布/等高/列表四视图）；**浏览到项目库项目时自动并入归档内条目——缩略图走项目侧缓存，双击 / 打开 / 拖出 / 复制按需从归档提取原文件，写操作在归档条目上保持只读**。界面实现来自 `@folio/base-files-ui`（[DETAIL](plugins/workspace-files-ui/docs/DETAIL.md) / [基础能力](plugins/base-files-ui/docs/DETAIL.md)） |
+| **进行中项目** | 形态 A（四区） | 手动标记几个正在做的项目文件夹，打开就落在上次那个项目里。左栏 = 项目下拉（切换 / 添加 / 重命名显示名 / 重新选择文件夹 / 从列表移除）+ 钉住当前项目的完整文件树（默认展开 2 层、更深懒加载、带 2000 目录上限的「全部展开」）；中区 / 右区 / 底区与文件浏览器**共用同一份实现**，含双栏；切换项目只动左栏，右栏留给你随手浏览别处；文件夹失效时标红并提示重选，移除只删记录不碰磁盘（[DETAIL](plugins/workspace-active-ui/docs/DETAIL.md)） |
 | **画板** | 形态 A（四区） | tldraw 无限画布；图片只存本地文件链接，分层 LOD 代理渲染（256/512/1024/2048），浏览器拖入图片自动导入托管目录，断链检测与批量重定位（[DETAIL](plugins/workspace-canvas-ui/docs/DETAIL.md)） |
 | **物料** | 形态 A（四区） | 关联 A3 横版 `.vectorcraft` 文件；页面多选导出单图/多页 PDF；幻灯片式拖拽排序；物料信息头与 VectorCraft 前台双向同步；默认/项目两套物料数据表（[DETAIL](plugins/workspace-materials-ui/docs/DETAIL.md)） |
 | **项目库** | 形态 A（四区） | 多归档根目录管理、Worker 线程非阻塞扫描、`.folio-meta` 就地元数据与按需双尺寸缩略图缓存、`size+mtimeMs` 增量变更检测、DSH `ctx.llm` 目录采样与 AI 标签/摘要提取（系统指令与附加要求可编辑）、多选批量管理、项目卡片总览（全部库/单库切换）→ 项目文件分组卡片网格的两级浏览与左侧栏随层级切换；项目内文件区与文件浏览器共用统一集合视图（筛选/分组/排序 + 四视图），文件卡片与项目封面可直接把**归档内的原文件**拖出到系统（[DETAIL](plugins/workspace-projects-ui/docs/DETAIL.md)） |
@@ -84,7 +85,7 @@
 ```text
 LocalFolio/
 ├── bundles/
-│   ├── workbench-suite/            @folio/workbench-suite    产品安装入口：6 基础能力 + 2 桥接 + 3 工作区（不含 test-*）
+│   ├── workbench-suite/            @folio/workbench-suite    产品安装入口：7 基础能力 + 2 桥接 + 5 工作区（不含 test-*）
 │   └── test-suite/                 @folio/test-suite         测试界面套件：六个 test-* 验证界面，按需另装
 ├── plugins/                        独立 DSH 插件目录（每包独立构建 lib/index.js & lib/client.js）
 │   │  ── 基础能力 ──
@@ -107,8 +108,11 @@ LocalFolio/
 │   ├── bridge-dsh-interactions-ui/ @folio/bridge-dsh-interactions-ui  DSH 交互桥接：ctx.folioInteractions（右键菜单/拖拽/下载）
 │   ├── bridge-frame-test-ui/       @folio/bridge-frame-test-ui       测试框架工作区（把布局框架挂进工作区栏）
 │   │  ── 工作区 ──
-│   ├── workspace-files-host/       @folio/workspace-files-host        文件浏览器后端
-│   ├── workspace-files-ui/         @folio/workspace-files-ui          文件浏览器工作区
+│   ├── base-files-host/            @folio/base-files-host            通用文件能力后端（目录/缩略图/媒体流/写操作/搜索）
+│   ├── base-files-ui/              @folio/base-files-ui              通用文件浏览面（四区装配工厂 + 卡片/检查器/操作对话框）
+│   ├── workspace-files-ui/         @folio/workspace-files-ui          文件浏览器工作区（薄壳：装配 + 注册）
+│   ├── workspace-active-host/      @folio/workspace-active-host       进行中项目后端（手动标记的文件夹 + 失效探测）
+│   ├── workspace-active-ui/        @folio/workspace-active-ui         进行中项目工作区（项目下拉 + 钉住的项目树）
 │   ├── workspace-canvas-host/      @folio/workspace-canvas-host       画板后端（LOD 代理、图片导入、tldraw 资源）
 │   ├── workspace-canvas-ui/        @folio/workspace-canvas-ui         画板工作区（内置 tldraw）
 │   ├── workspace-materials-host/   @folio/workspace-materials-host    物料后端（VectorCraft 桥接、导出、文件监听）
@@ -244,6 +248,20 @@ release.bat --skip-verify      # 跳过本地 verify（CI 仍会跑）
 6. **同步验证名单**：`scripts/lfdev.ps1` 的 `$ExpectedClientPlugins` 加上新的 client 插件包名，`lfdev.ps1 verify` 才会校验它确实进入 boot payload。
 7. 新增 workspace 包或改动依赖后，运行 `pnpm install` 并提交更新后的 `pnpm-lock.yaml`。运行 `pnpm run verify`，再重启开发实例验证加载。
 
+**复用文件浏览面时不必从零搭四区**：`@folio/base-files-ui` 是库形态的基础能力（`dsh.client.external` + 直接 import `@folio/base-files-ui/client`，与 `base-collection-ui` 同构），提供
+
+```ts
+createFilesFrameApp({ workspaceId, appId?, title?, left, features?, getInteractions? })
+```
+
+`left` 决定左栏（传 `null` 表示不要左区），`features` 决定启用 `cards` / `inspector` / `ops` / `search` / `menus` / `drag` / `status` 中的哪几块。**不要复制它的卡片或工具栏**——那是 ADR-0012 明令禁止的分叉。只对某一个工作区有意义的按钮走运行期注册：
+
+```ts
+ctx.folioFiles?.registerExtension({ id: 'my-tools', order: 10, renderToolbarActions: ctx => ... })
+```
+
+库形态的 `base-*` 包同样要进 `$ExpectedClientPlugins`（`base-files-ui` 就是例子），否则 `lfdev.ps1 verify` 会漏检。
+
 ### 4.1 工作区内部的功能插件：只声明四个区域
 
 ```tsx
@@ -313,7 +331,7 @@ const session = ctx.folioInteractions.createFileDragSession({ kind: 'url', url, 
     ├── base-tasks-host\
     │   └── data\
     │       └── tasks.json             # 任务账本：历史、子项状态与可重试项
-    ├── workspace-files-host\
+    ├── base-files-host\
     │   └── data\
     │       ├── preferences.json       # 固定的快捷文件夹
     │       ├── favorites.json         # 收藏夹

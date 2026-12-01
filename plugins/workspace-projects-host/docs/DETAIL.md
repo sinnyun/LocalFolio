@@ -10,7 +10,7 @@
 
 ### 给文件浏览器的三个查询接口
 
-`folioProjectsHost` 除了原有的索引 / 快照 / 缩略图预热，还公开三个只读查询，供 `@folio/workspace-files-host` 把项目目录渲染成归档感知的浏览视图（实现见 `project-browse.ts`）：
+`folioProjectsHost` 除了原有的索引 / 快照 / 缩略图预热，还公开三个只读查询，供 `@folio/base-files-host` 把项目目录渲染成归档感知的浏览视图（实现见 `project-browse.ts`）：
 
 | 接口 | 语义 |
 |---|---|

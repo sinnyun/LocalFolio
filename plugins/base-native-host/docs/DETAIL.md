@@ -22,4 +22,4 @@ Shell 菜单没有公开的进程外入口，必须在同一个 STA 线程里拿
 - **执行方式**：脚本与现场编译的 C# 5 辅助类型落成临时 `.ps1`（带 UTF-8 BOM，避开 Windows 32K 命令行上限），用 `powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File` 启动；打印 `READY` 后 Node 立即返回，PowerShell 进程继续持有菜单，关闭后清理临时目录。
 - **前台与消息**：隐藏的 1×1 `Form` 作为菜单 owner，`AttachThreadInput` + `SetForegroundWindow` 解决后台进程抢不到前台的问题；`IContextMenu2/3` 的 `HandleMenuMsg` 从 `WndProc` 转发 `WM_INITMENUPOPUP` / `WM_DRAWITEM` / `WM_MEASUREITEM` / `WM_MENUCHAR`，保证「发送到」「打开方式」等自绘子菜单正常渲染。菜单关闭后把前台还给原来的窗口。
 - **DPI**：进程先 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，因此界面传进来的坐标必须是物理像素；调用方负责 `window.screenX + clientX` 乘以 `devicePixelRatio`。
-- **失败**：非 Windows 返回 `reason: 'unsupported-platform'`，路径不存在返回 `not-found`，脚本 / COM 失败返回 `failed` 并带回截断后的 stderr。调用方（`workspace-files-host`）把它转成 503 或界面 toast。
+- **失败**：非 Windows 返回 `reason: 'unsupported-platform'`，路径不存在返回 `not-found`，脚本 / COM 失败返回 `failed` 并带回截断后的 stderr。调用方（`base-files-host`）把它转成 503 或界面 toast。

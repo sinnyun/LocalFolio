@@ -1,6 +1,6 @@
 # LocalFolio 工作台套件
 
-产品安装入口。带基础能力、桥接插件与三个正式工作区，**不含任何 `test-*` 验证界面**（那些在 `@folio/test-suite`）。
+产品安装入口。带基础能力、桥接插件与四个正式工作区，**不含任何 `test-*` 验证界面**（那些在 `@folio/test-suite`）。
 
 ## 组成
 
@@ -8,9 +8,9 @@
 |---|---|
 | **基础能力**（工作台通用） | 基础存储能力、基础运行时能力、基础 UI 组件库（`@folio/base-ui-kit`）、基础外壳能力（工作台与悬浮面板）、基础布局框架（`@folio/base-frame-ui`）、基础设置页 |
 | **桥接** | DSH 交互桥接（`@folio/bridge-dsh-interactions-ui`，提供 `ctx.folioInteractions`）、测试框架工作区（`@folio/bridge-frame-test-ui`，把基础布局框架挂进顶部工作区栏） |
-| **工作区** | 文件浏览器（`workspace-files-host` + `workspace-files-ui`）、画板（`workspace-canvas-host` + `workspace-canvas-ui`）、物料（`workspace-materials-host` + `workspace-materials-ui`） |
+| **工作区** | 文件浏览器（`base-files-host` + `base-files-ui` + `workspace-files-ui`）、进行中项目（`workspace-active-host` + `workspace-active-ui` + 共用 `base-files-ui`）、画板（`workspace-canvas-host` + `workspace-canvas-ui`）、物料（`workspace-materials-host` + `workspace-materials-ui`） |
 
-`@folio/bridge-frame-test-ui` 是形态 A 的最小样板；三个正式工作区接入框架后即可按 [ADR-0002](../../../docs/adr/0002-frame-stays-a-capability-rendered-by-its-host-workspace.md) 移除它。
+`@folio/bridge-frame-test-ui` 是形态 A 的最小样板；四个正式工作区接入框架后即可按 [ADR-0002](../../../docs/adr/0002-frame-stays-a-capability-rendered-by-its-host-workspace.md) 移除它。
 
 ## 使用
 

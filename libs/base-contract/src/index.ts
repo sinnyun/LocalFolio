@@ -13,6 +13,7 @@ export * from './eagle.js'
 export * from './thumbs.js'
 export * from './canvas.js'
 export * from './projects.js'
+export * from './files.js'
 export * from './project-schema.js'
 export * from './query.js'
 export * from './media-formats.js'
@@ -34,6 +35,7 @@ declare module '@deepseek-ai/cordis' {
     folioUi: import('./ui-service.js').FolioUiService
     folioCanvas: import('./canvas.js').FolioCanvasService
     folioProjects: import('./projects.js').FolioProjectsUiService
+    folioFiles?: import('./files.js').FolioFilesUiService
     folioProjectsHost?: import('./projects.js').FolioProjectsHostService
     folioInteractions?: import('./interactions.js').FolioInteractionsService
     effect(execute: () => (() => void) | void, label?: string): () => void

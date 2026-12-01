@@ -6,7 +6,7 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
-## Unreleased
+## 0.3.0-alpha.26
 
 - **共享物料能力**：新增 `base-material-forms-host/ui`，共用物料选项、模板、管理表格与 React 填写表单。VectorCraft 与 TraceDraw 共用全局数据，项目数据按工作区和项目 ID 隔离；首次读取备份并迁移旧物料目录，保留源文件。
 - **TraceDraw 工作区**：新增 `workspace-tracedraw-host/ui`，通过 DSH 管理的独立 MCP 进程创建 A3 横向图稿、顶部栏与信息栏。生成时创建独立文件夹，保存 `material.tdraw` 和 `material.json`；再次打开文件夹后更新原文件并在同目录备份。未加入独立 CLI 绘图分支。

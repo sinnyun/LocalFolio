@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Active projects host",
+    "description": "Persists the folders the user marked as in-progress (path + display name), remembers the last selected project, and probes missing folders with hard timeouts so the workspace never hangs.",
+    "detail": "docs/DETAIL.md"
+  }
+}

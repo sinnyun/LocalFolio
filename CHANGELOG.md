@@ -6,7 +6,7 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
-## 0.3.0-alpha.24
+## 0.3.0-alpha.25
 
 这版加的是**进行中项目**：标记你正在做的几个文件夹，打开就落在昨天那个项目里——左栏是该项目的完整文件夹树，中区是完整的文件操作面。它和项目库是两回事：项目库管归档与历史，进行中项目管「我现在在做什么」。
 
@@ -19,6 +19,7 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 - **新增扩展点**（`ctx.folioFiles.registerExtension`）：只对某个工作区有意义的界面补充运行期注册，不参与打包，也不会出现在另一个工作区里。第一个真实用例是进行中项目往中区工具条追加的「在资源管理器中打开当前目录」与「刷新」。[ADR-0013](docs/adr/0013-slots-belong-to-content-owners.md)
 - **术语**：新增 Active Project（进行中项目）、Archived Project（归档项目）、Files Extension（文件浏览扩展）。
 - **测试**：`base-files-ui` 保留原有 18 个界面用例（一行未改，作为「行为不变」的硬证据）并新增四区装配 3 例、扩展注册表 4 例；`workspace-active-host` 9 例（含路径归一、失效探测与超时预算）；`workspace-active-ui` 6 例；`workspace-files-ui` 薄壳 2 例。全量 `pnpm test` 62 个文件 / 403 个用例通过（Windows 上 402 通过、1 个 POSIX 用例按平台条件跳过）。路径归一按平台处理：Windows 上小写（文件系统不区分大小写），POSIX 上原样保留，不再把 `/tmp/...` 改写成 `\tmp\...`，Linux CI 与 Windows 开发机跑的是同一份逻辑。
+- **发布链路**：`check:artifacts` 现在同时校验每个插件 `package.json` 的 `files` 清单是否都能在磁盘上解析——`pack:workbench` 正是按这份清单打归档，缺目录过去只会在推完 tag 之后以 CI 崩溃的形式暴露。`workspace-active-host` 补上了 `locale/` 与 `icon.svg`（此前只写在清单里）。
 
 ---
 

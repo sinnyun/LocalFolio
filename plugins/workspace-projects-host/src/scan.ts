@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   FolioError,
+  type FolioLlmService,
   type FolioRuntimeService,
   type FolioTasksService,
   type FolioThumbsService,
@@ -47,6 +48,7 @@ export interface ScanServices {
 export interface ScanDeps extends ScanServices {
   readonly readLlm: () => DshLlmLike | undefined
   readonly readDefaultModel: () => DshDefaultModelLike | undefined
+  readonly readFolioLlm?: () => FolioLlmService | undefined
   readonly aiPromptStore: AiPromptStore
 }
 /** 扫描 / 索引层给上层的闭包助手。 */
@@ -236,6 +238,7 @@ export function createScanHelpers(deps: ScanDeps): ScanHelpers {
     workerPath,
     readLlm,
     readDefaultModel,
+    readFolioLlm,
     aiPromptStore,
   } = deps
   const resolveProjectById = async (projectId: string): Promise<ProjectSummary | null> => {
@@ -493,6 +496,7 @@ export function createScanHelpers(deps: ScanDeps): ScanHelpers {
     const { extracted, trace } = await extractProjectMetadataWithLlm({
       llm: readLlm(),
       defaultModel: readDefaultModel(),
+      folioLlm: readFolioLlm?.(),
       projectPath: summary.path,
       manifest,
       provider: opts.provider,

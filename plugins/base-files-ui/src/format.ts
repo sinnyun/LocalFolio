@@ -4,8 +4,7 @@ import {
   groupItemsByNameInitial,
   groupItemsByTime,
 } from '@folio/base-collection-ui/client'
-import { TAG_COLOR_PALETTE } from '@folio/base-metadata-ui/client'
-import { categoryLabel, formatBytes, formatDateTime } from '@folio/base-ui-kit/client'
+import { TAG_COLOR_PALETTE, categoryLabel, formatBytes, formatDateTime } from '@folio/base-ui-kit/client'
 import type {
   CategoryFilter,
   DirChildGroup,
@@ -92,6 +91,9 @@ function projectQuery(entry: FileEntry): URLSearchParams {
 }
 
 export function buildThumbUrl(entry: FileEntry, size = 160): string {
+  if (entry.virtualThumbUrl) {
+    return entry.virtualThumbUrl
+  }
   if (isArchiveEntry(entry) && entry.projectThumbKey) {
     const params = projectQuery(entry)
     params.set('tk', entry.projectThumbKey)
@@ -101,6 +103,9 @@ export function buildThumbUrl(entry: FileEntry, size = 160): string {
 }
 
 export function buildMediaUrl(entry: FileEntry): string {
+  if (entry.virtualMediaUrl) {
+    return entry.virtualMediaUrl
+  }
   if (isArchiveEntry(entry)) {
     return `/lf/projects/media?${projectQuery(entry).toString()}`
   }

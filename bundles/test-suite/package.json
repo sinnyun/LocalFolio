@@ -25,6 +25,7 @@
     "docs"
   ],
   "dependencies": {
+    "@folio/bridge-frame-test-ui": "link:../../plugins/bridge-frame-test-ui",
     "@folio/test-overview-host": "link:../../plugins/test-overview-host",
     "@folio/test-overview-ui": "link:../../plugins/test-overview-ui",
     "@folio/test-gallery-ui": "link:../../plugins/test-gallery-ui",

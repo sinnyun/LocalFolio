@@ -189,14 +189,15 @@ export function MissingThumbsToolbarControl({
     }
   }
 
+  const canRebuildArchived = Boolean(ctx.canRebuildArchivedThumbs && ctx.rebuildArchivedThumbs)
+
   const executeArchiveBatch = async (): Promise<void> => {
-    if (selectedArchiveItems.length === 0 || submitting) return
+    if (selectedArchiveItems.length === 0 || submitting || !ctx.rebuildArchivedThumbs) return
     setSubmitting(true)
     try {
-      const { task } = await rpcCall<{ task: TaskSnapshot }>('archive.project.rebuildThumbs', {
-        projectId: project.id,
-        relPaths: selectedArchiveItems.map(item => item.relPath),
-      })
+      const { task } = await ctx.rebuildArchivedThumbs(
+        selectedArchiveItems.map(item => item.relPath),
+      )
       ctx.onTaskEnqueued(task)
       ctx.notify(`已提交 ${selectedArchiveItems.length} 个归档文件补图任务`, true)
       setOpen(false)
@@ -467,13 +468,15 @@ export function MissingThumbsToolbarControl({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-muted-foreground">
-                    已选 {selectedArchiveItems.length} 个（{formatBytes(archiveSelectedBytes)}），逐个临时提取。
+                    {canRebuildArchived
+                      ? `已选 ${selectedArchiveItems.length} 个（${formatBytes(archiveSelectedBytes)}），逐个临时提取。`
+                      : '当前未启用 ZPAQ 归档扩展，无法从归档包内提取补缩略图。'}
                   </span>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={selectedArchiveItems.length === 0 || submitting || loading}
+                    disabled={!canRebuildArchived || selectedArchiveItems.length === 0 || submitting || loading}
                     onClick={() => void executeArchiveBatch()}
                   >
                     从归档补缩略图

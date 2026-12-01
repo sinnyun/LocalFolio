@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { SearchStatusResult, ThumbExternalToolInfo } from '@folio/base-contract'
 import {
   appPathFromRegistry,
   cachedCandidates,
@@ -10,6 +9,19 @@ import {
   wingetPackageCandidates,
 } from './candidates.js'
 import type { AggregatedProbe, BuiltinEnvItem } from './types.js'
+
+interface FallbackSearchStatus {
+  readonly providers?: readonly { readonly id: string; readonly available: boolean; readonly detail: string }[]
+  readonly settings?: { readonly httpBaseUrl?: string; readonly prefer?: string; readonly esPath?: string }
+}
+
+interface FallbackThumbExternalTool {
+  readonly id: string
+  readonly available: boolean
+  readonly source: string
+  readonly version: string | null
+  readonly binaryPath: string | null
+}
 
 /**
  * 内置检测项目录。
@@ -140,7 +152,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       versionArgs: [],
       parseVersion: () => null,
       minimumVersion: null,
-      requirements: [{ pluginId: '@folio/feature-search-ui', label: '全盘搜索工作区（HTTP 通道）' }],
+      requirements: [{ pluginId: '@folio/workspace-search-ui', label: '全盘搜索工作区（HTTP 通道）' }],
       candidates: env =>
         cachedCandidates('everything', () =>
           dedupePaths([
@@ -160,7 +172,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       aggregate: {
         actionId: 'search.status',
         read: data => {
-          const status = data as SearchStatusResult | null
+          const status = data as FallbackSearchStatus | null
           const http = status?.providers?.find(entry => entry.id === 'everything-http')
           if (!http) return null
           const settings = status?.settings
@@ -210,7 +222,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       versionArgs: ['-version'],
       parseVersion: raw => /(\d+\.\d+(?:\.\d+)*)/.exec(raw)?.[1] ?? null,
       minimumVersion: '1.1.1',
-      requirements: [{ pluginId: '@folio/feature-search-ui', label: '全盘搜索工作区（es.exe 通道）' }],
+      requirements: [{ pluginId: '@folio/workspace-search-ui', label: '全盘搜索工作区（es.exe 通道）' }],
       candidates: env =>
         cachedCandidates('everything-es', () =>
           dedupePaths([
@@ -231,7 +243,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       aggregate: {
         actionId: 'search.status',
         read: data => {
-          const status = data as SearchStatusResult | null
+          const status = data as FallbackSearchStatus | null
           const es = status?.providers?.find(entry => entry.id === 'everything-es')
           if (!es) return null
           const version = /es\.exe\s+(\d+(?:\.\d+)*)/i.exec(es.detail)?.[1] ?? null
@@ -392,7 +404,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
       parseVersion: () => null,
       minimumVersion: null,
       requirements: [
-        { pluginId: '@folio/base-eagle-host', label: 'Eagle Web API 通信' },
+        { pluginId: '@folio/bridge-eagle-host', label: 'Eagle Web API 通信' },
         { pluginId: '@folio/feature-thumbs-eagle-ui', label: 'Eagle 缩略图手动补全' },
       ],
       candidates: env =>
@@ -586,7 +598,7 @@ export function builtinEnvItems(): readonly BuiltinEnvItem[] {
 function readThumbTool(data: unknown, id: 'magick' | 'ffmpeg'): AggregatedProbe | null {
   const payload = data as
     | {
-        tools?: readonly ThumbExternalToolInfo[]
+        tools?: readonly FallbackThumbExternalTool[]
         settings?: { magickPath?: unknown; ffmpegPath?: unknown }
       }
     | null

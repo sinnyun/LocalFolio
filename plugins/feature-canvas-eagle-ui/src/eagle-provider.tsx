@@ -5,8 +5,7 @@ import type {
   CanvasLinkedItemInfo,
 } from '@folio/base-contract'
 import { RpcError, rpcCall } from '@folio/base-contract/rpc'
-import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
-import { Badge, Button, cn, toast } from '@folio/base-ui-kit/client'
+import { Badge, Button, cn, copyTextToClipboard, toast } from '@folio/base-ui-kit/client'
 import {
   Activity,
   Bug,

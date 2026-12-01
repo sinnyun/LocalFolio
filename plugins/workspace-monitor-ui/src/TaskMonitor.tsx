@@ -75,6 +75,12 @@ function getWorkspace(task: TaskSnapshot): string {
   return task.scope
 }
 
+function getWorkspaceLabel(id: string, task?: TaskSnapshot): string {
+  const custom = task?.meta?.workspaceLabel
+  if (typeof custom === 'string' && custom.trim()) return custom.trim()
+  return workspaceNames[id] ?? id
+}
+
 function getProjectResults(task: TaskSnapshot): readonly ProjectResult[] {
   const items = task.progress.detail?.projects
   if (Array.isArray(items)) return items as readonly ProjectResult[]
@@ -212,7 +218,12 @@ export function TaskMonitor({ compact = false }: { readonly compact?: boolean })
 
   for (const task of tasks) {
     const id = getWorkspace(task)
-    const row = workspaces.get(id) ?? { label: workspaceNames[id] ?? id, active: 0, issues: 0, resumable: 0 }
+    const row = workspaces.get(id) ?? {
+      label: getWorkspaceLabel(id, task),
+      active: 0,
+      issues: 0,
+      resumable: 0,
+    }
     if (isActive(task)) {
       activeCount += 1
       row.active += 1
@@ -555,7 +566,7 @@ function TaskRow({
       {expanded ? (
         <div className="space-y-3 py-3 pl-6">
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>{workspaceNames[getWorkspace(task)] ?? getWorkspace(task)}</span>
+            <span>{getWorkspaceLabel(getWorkspace(task), task)}</span>
             <span className="tabular-nums">队列 {task.queue}</span>
             <span>创建于 {formatDateTime(task.createdAt)}</span>
             <span>更新于 {formatDateTime(task.updatedAt)}</span>

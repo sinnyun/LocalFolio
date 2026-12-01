@@ -1,12 +1,14 @@
 import * as React from 'react'
 import type {
+  FilesUiEntryRef,
+  FilesUiExtensionContext,
   FolioContextMenuAction,
   FolioInteractionsService,
   InvalidateEvent,
 } from '@folio/base-contract'
-import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
 import { rpcCall, useFolioInvalidate, useFolioTopic } from '@folio/base-contract/rpc'
-import { toast } from '@folio/base-ui-kit/client'
+import { copyTextToClipboard, toast } from '@folio/base-ui-kit/client'
+import { getFilesUiService } from '../extension-registry.js'
 import {
   buildDownloadUrl,
   buildMediaUrl,
@@ -16,6 +18,7 @@ import {
 } from '../format.js'
 import { isEqualFileEntry, patchEntriesByPath } from '../merge.js'
 import type { FilesState } from '../state/files-state.js'
+import { useFilesWorkspaceId } from '../workspace-id.js'
 import type { FilesData } from './use-files-data.js'
 import type { FilesNavigation } from './use-files-navigation.js'
 import type { FilesOpsValue } from './use-files-ops.js'
@@ -70,6 +73,7 @@ export function useFilesSync(
     previewEntry,
     showShellContextMenu,
   } = data
+  const workspaceId = useFilesWorkspaceId()
   const isWindowsHost = state.roots?.platform === 'win32'
 
   React.useEffect(() => {
@@ -591,6 +595,49 @@ export function useFilesSync(
           },
         )
 
+        const extensions = getFilesUiService()?.listExtensions() ?? []
+        if (extensions.length > 0) {
+          const extCtx: FilesUiExtensionContext = {
+            workspaceId,
+            currentPath: pane.mode === 'directory' ? (pane.path || null) : null,
+            selectedPaths,
+            notify: (message, tone) => {
+              toast({ title: message, tone: tone ?? 'neutral' })
+            },
+            refreshCurrentPane: () => {
+              void refreshPane(paneId)
+            },
+            navigateTo: (path: string) => {
+              void navigatePane(paneId, path)
+            },
+          }
+          const entryRef: FilesUiEntryRef = {
+            path: entry.path,
+            name: entry.name,
+            isDirectory: entry.isDir,
+          }
+          let needSep = true
+          for (const ext of extensions) {
+            if (!ext.getFileContextMenuActions) continue
+            try {
+              const extra = ext.getFileContextMenuActions(extCtx, entryRef)
+              for (const item of extra) {
+                actions.push({
+                  id: `${ext.id}:${item.id}`,
+                  label: item.label,
+                  danger: item.danger,
+                  disabled: item.disabled,
+                  separatorBefore: needSep,
+                  run: item.run,
+                })
+                needSep = false
+              }
+            } catch (err) {
+              console.warn('[folioFiles] 扩展右键菜单构造失败', ext.id, err)
+            }
+          }
+        }
+
         return actions
       },
     })
@@ -714,5 +761,6 @@ export function useFilesSync(
     clearSelection,
     setShowHidden,
     ops,
+    workspaceId,
   ])
 }

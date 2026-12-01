@@ -33,8 +33,9 @@ export interface CanvasDialogProvider {
   revealPath(filePath: string): Promise<{ readonly revealedPath: string }>
 }
 
-const IMAGE_FILTER =
-  '图片文件|*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.gif;*.bmp;*.ico;*.avif;*.svg;*.tif;*.tiff;*.heic;*.heif;*.psd|所有文件|*.*'
+const IMAGE_FILTER = `图片文件|${Object.keys(IMAGE_EXT_MAP)
+  .map(ext => `*${ext}`)
+  .join(';')}|所有文件|*.*`
 
 export function createWindowsDialogProvider(
   native?: FolioNativeService,

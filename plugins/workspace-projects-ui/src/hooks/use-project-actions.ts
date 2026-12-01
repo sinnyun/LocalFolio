@@ -1,13 +1,14 @@
 import * as React from 'react'
 import type {
   FolioInteractionsService,
+  FolioProjectsUiService,
   ProjectsUiExtension,
   ProjectsUiExtensionContext,
   ProjectsUiFileInfo,
   TaskSnapshot,
 } from '@folio/base-contract'
 import { rpcCall } from '@folio/base-contract/rpc'
-import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
+import { copyTextToClipboard } from '@folio/base-ui-kit/client'
 import { patchProjectSummaryInIndex } from '../merge.js'
 import type {
   AiExtractionOutput,
@@ -17,8 +18,8 @@ import type {
   ProjectCheckResult,
   ProjectDetailResult,
   ProjectFileEntry,
-  ProjectSummary,
 } from '../types.js'
+import { useProjectMenus } from './use-project-menus.js'
 import { EMPTY_INDEX, type ProjectsDataApi } from './use-projects-data.js'
 
 export interface ProjectsActionsDeps {
@@ -27,6 +28,7 @@ export interface ProjectsActionsDeps {
   readonly trackTask: (snapshot: TaskSnapshot) => void
   readonly interactions: FolioInteractionsService | undefined
   readonly extensions: readonly ProjectsUiExtension[]
+  readonly projectsUiService?: FolioProjectsUiService
 }
 
 export function useProjectActions({
@@ -35,6 +37,7 @@ export function useProjectActions({
   trackTask,
   interactions,
   extensions,
+  projectsUiService,
 }: ProjectsActionsDeps) {
   const {
     indexData,
@@ -536,11 +539,27 @@ export function useProjectActions({
     }
   }, [refetchIndex, refreshSingleProject])
 
+  const canRebuildArchivedThumbs = Boolean(projectsUiService?.hasArchiveThumbsRebuilder?.())
+  const rebuildArchivedThumbs = React.useCallback(
+    async (relPaths: readonly string[]) => {
+      if (!selectedProject || !projectsUiService?.rebuildArchivedThumbs) {
+        throw new Error('归档补缩略图能力未启用')
+      }
+      return projectsUiService.rebuildArchivedThumbs({
+        projectId: selectedProject.id,
+        relPaths,
+      })
+    },
+    [projectsUiService, selectedProject],
+  )
+
   const extensionContext = React.useMemo<ProjectsUiExtensionContext>(
     () => ({
       selectedProject,
       projectArchive: projectManifest?.archive ?? null,
       selectedFile: null,
+      canRebuildArchivedThumbs,
+      rebuildArchivedThumbs: canRebuildArchivedThumbs ? rebuildArchivedThumbs : undefined,
       notify,
       refreshProjects,
       refreshSelectedProject,
@@ -551,6 +570,9 @@ export function useProjectActions({
     [
       selectedProject,
       projectManifest?.archive,
+      canRebuildArchivedThumbs,
+      rebuildArchivedThumbs,
+      extensions,
       notify,
       refreshProjects,
       refreshSelectedProject,
@@ -560,142 +582,16 @@ export function useProjectActions({
     ],
   )
 
-  React.useEffect(() => {
-    if (!interactions) return undefined
-    const disposeFileMenu = interactions.registerContextMenu({
-      id: 'projects.file.context',
-      target: 'projects.file',
-      order: 10,
-      resolve: value => {
-        const relPath = typeof value.relPath === 'string' ? value.relPath : ''
-        const thumbSupported = Boolean(value.thumbSupported)
-        const fileObj = projectManifest?.groups
-          .flatMap(g => g.files)
-          .find(f => f.relPath === relPath)
-        if (!fileObj) return []
-        const fullPath = selectedProject
-          ? `${selectedProject.path}\\${fileObj.relPath.replace(/\//g, '\\')}`
-          : fileObj.relPath
-        const actions: import('@folio/base-contract').ProjectsUiContextMenuAction[] = [
-          {
-            id: 'preview',
-            label: '用 Quick Look 预览',
-            run: () => void previewFile(fileObj),
-          },
-          {
-            id: 'open',
-            label: '用默认程序打开',
-            run: () => openFile(fileObj),
-          },
-          {
-            id: 'reveal',
-            label: '在资源管理器中显示',
-            run: () => revealPath(fileObj.relPath),
-          },
-          {
-            id: 'copy-rel',
-            label: '复制相对路径',
-            separatorBefore: true,
-            run: () => copyText(fileObj.relPath, '相对路径'),
-          },
-          {
-            id: 'copy-abs',
-            label: '复制完整路径',
-            run: () => copyText(fullPath, '完整路径'),
-          },
-        ]
-        if (thumbSupported) {
-          actions.splice(3, 0, {
-            id: 'set-cover',
-            label: '设为项目封面',
-            run: () => updateProjectMeta({ coverRelPath: fileObj.relPath }),
-          })
-        }
-        const ctxWithFile: ProjectsUiExtensionContext = {
-          ...extensionContext,
-          selectedFile: fileObj,
-        }
-        for (const ext of extensions) {
-          const extra = ext.getFileContextMenuActions?.(ctxWithFile, fileObj) ?? []
-          for (const item of extra) {
-            actions.push(item)
-          }
-        }
-        return actions
-      },
-    })
-
-    const disposeProjectMenu = interactions.registerContextMenu({
-      id: 'projects.project.context',
-      target: 'projects.project',
-      order: 10,
-      resolve: value => {
-        const projectId = typeof value.projectId === 'string' ? value.projectId : ''
-        const proj = indexData.projects.find(p => p.id === projectId)
-        if (!proj) return []
-        const actions: import('@folio/base-contract').ProjectsUiContextMenuAction[] = [
-          {
-            id: 'ai-extract',
-            label: 'AI 提取项目信息',
-            disabled: !aiStatusData?.available,
-            run: () => extractProjectById(proj.id),
-          },
-          {
-            id: 'check-changes',
-            label: '检测文件变更',
-            run: async () => {
-              setSelectedProjectId(proj.id)
-              await rpcCall('projects.checkChanges', { projectId: proj.id })
-              markSelfApplied(proj.id)
-              await refreshSingleProject(proj.id, { refreshOpenDetail: false })
-            },
-          },
-          {
-            id: 'sync-project',
-            label: '增量更新元数据',
-            run: async () => {
-              const res = await rpcCall<ProjectDetailResult>('projects.sync', { projectId: proj.id })
-              markSelfApplied(proj.id)
-              setIndexData(prev => patchProjectSummaryInIndex(prev, proj.id, res.summary))
-              if (proj.id === selectedProjectIdRef.current) applyManifest(res.manifest)
-            },
-          },
-          {
-            id: 'reveal-project',
-            label: '在资源管理器中打开',
-            separatorBefore: true,
-            run: async () => {
-              await rpcCall('projects.file.reveal', { projectId: proj.id })
-            },
-          },
-          {
-            id: 'copy-project-path',
-            label: '复制项目路径',
-            run: () => copyText(proj.path, '项目路径'),
-          },
-        ]
-        for (const ext of extensions) {
-          const extra = ext.getProjectContextMenuActions?.(extensionContext, proj) ?? []
-          for (const item of extra) {
-            actions.push(item)
-          }
-        }
-        return actions
-      },
-    })
-
-    return () => {
-      disposeFileMenu()
-      disposeProjectMenu()
-    }
-  }, [
+  const { openFileContextMenu, openProjectContextMenu } = useProjectMenus({
     interactions,
     projectManifest,
     selectedProject,
-    indexData.projects,
-    aiStatusData?.available,
+    selectedProjectIdRef,
+    indexData,
+    aiAvailable: Boolean(aiStatusData?.available),
     extensions,
     extensionContext,
+    setSelectedProjectId,
     openFile,
     previewFile,
     revealPath,
@@ -706,43 +602,7 @@ export function useProjectActions({
     applyManifest,
     markSelfApplied,
     refreshSingleProject,
-  ])
-
-  const openFileContextMenu = React.useCallback(
-    (file: ProjectFileEntry, clientX: number, clientY: number) => {
-      if (!interactions) return
-      interactions.openContextMenu(
-        {
-          kind: 'projects.file',
-          value: {
-            relPath: file.relPath,
-            name: file.name,
-            thumbSupported: file.thumbSupported,
-          },
-        },
-        { x: clientX, y: clientY },
-      )
-    },
-    [interactions],
-  )
-
-  const openProjectContextMenu = React.useCallback(
-    (project: ProjectSummary, clientX: number, clientY: number) => {
-      if (!interactions) return
-      interactions.openContextMenu(
-        {
-          kind: 'projects.project',
-          value: {
-            projectId: project.id,
-            name: project.name,
-            path: project.path,
-          },
-        },
-        { x: clientX, y: clientY },
-      )
-    },
-    [interactions],
-  )
+  })
 
   return {
     addDialogOpen,

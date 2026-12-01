@@ -15,6 +15,7 @@ import {
 } from './classify.js'
 import { listDirectory, listDrives, listQuickFolders, listRoots } from './drives.js'
 import { pruneCacheDir, serveDownloadFile, serveMediaFile, writeAtomicFile } from './media.js'
+import { createSafeDirectoryWatcher } from './watcher.js'
 
 export function createFolioFsService(): FolioFsService {
   return {
@@ -37,6 +38,7 @@ export function createFolioFsService(): FolioFsService {
     serveDownloadFile,
     pruneCacheDir,
     writeAtomicFile,
+    watchDirectory: createSafeDirectoryWatcher,
   }
 }
 

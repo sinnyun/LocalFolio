@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "基础 LLM 能力",
+    "description": "统一封装 DSH ctx.llm 与 agentDefaultModel，提供模型枚举、默认路由解析与带超时控制的流式文本聚合（folioLlm）。",
+    "detail": "docs/DETAIL.md"
+  }
+}

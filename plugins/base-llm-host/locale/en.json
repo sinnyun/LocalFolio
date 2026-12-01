@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Base LLM Service",
+    "description": "Wraps DSH ctx.llm and agentDefaultModel into folioLlm (provider/model enumeration, default routing, streaming text aggregation, and abort/timeout handling).",
+    "detail": "docs/DETAIL.md"
+  }
+}

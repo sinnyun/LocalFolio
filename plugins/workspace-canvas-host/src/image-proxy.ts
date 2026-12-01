@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
   FolioError,
+  isAlphaMediaExtension,
   observeTask,
   type FolioFsService,
   type FolioNativeService,
@@ -19,8 +20,6 @@ export type LodTier = (typeof LOD_TIERS)[number]
 export const MAX_CACHE_BYTES = 256 * 1024 * 1024 // 256 MB
 export const MAX_CACHE_FILES = 1500
 const MAX_SVG_STREAM_BYTES = 2 * 1024 * 1024 // 2 MB
-
-const ALPHA_EXTS = new Set(['.png', '.webp', '.gif', '.ico', '.svg'])
 
 export function snapLodTier(rawPx: number): LodTier {
   const safe = Number.isFinite(rawPx) ? rawPx : 512
@@ -258,7 +257,7 @@ export function createCanvasProxyRouteHandler(
       }
     }
 
-    const preferPng = ALPHA_EXTS.has(classified.ext)
+    const preferPng = isAlphaMediaExtension(classified.ext)
     let pending = inflight.get(hash)
     if (!pending) {
       pending = observeTask(options.tasks, {

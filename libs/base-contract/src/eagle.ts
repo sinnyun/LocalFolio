@@ -67,8 +67,65 @@ export interface EagleCallOptions {
   readonly signal?: AbortSignal
 }
 
+export const DEFAULT_EAGLE_API_BASE = 'http://127.0.0.1:41595'
+export const DEFAULT_EAGLE_TIMEOUT_MS = 2500
+export const DEFAULT_EAGLE_PING_TIMEOUT_MS = 500
+
+export type EagleFetchLike = (input: string, init?: RequestInit) => Promise<Response>
+
+export interface CleanLaunchEnvResult {
+  readonly env: Record<string, string | undefined>
+  readonly strippedElectronRunAsNode: boolean
+}
+
+const EAGLE_ITEM_ID_RE = /^[A-Za-z0-9]+$/
+const EAGLE_DEEP_LINK_RE = /^eagle:\/\/item\/([A-Za-z0-9]+)(?:\/(?:[?#].*)?|[?#].*)?$/i
+
+const STRIPPED_ELECTRON_ENV_KEYS = new Set([
+  'ELECTRON_RUN_AS_NODE',
+  'ELECTRON_NO_ATTACH_CONSOLE',
+  'NODE_OPTIONS',
+  'NODE_CHANNEL_FD',
+  'NODE_CHANNEL_SERIALIZATION_MODE',
+])
+
+export function isValidEagleItemId(itemId: string): boolean {
+  return EAGLE_ITEM_ID_RE.test(itemId.trim())
+}
+
+export function extractItemIdFromDeepLink(raw: string): string | null {
+  const match = raw.trim().match(EAGLE_DEEP_LINK_RE)
+  if (!match?.[1]) return null
+  return isValidEagleItemId(match[1]) ? match[1] : null
+}
+
+export const extractEagleItemIdFromDeepLink = extractItemIdFromDeepLink
+
 /**
- * Host Cordis service (`ctx.folioEagle`) provided by `@folio/base-eagle-host`.
+ * Strip Electron/Node host inheritance flags (notably ELECTRON_RUN_AS_NODE=1 from
+ * DeepSeek Harness Desktop) so launching Eagle.exe via protocol handler boots Eagle's
+ * GUI process cleanly instead of falling back to Node.js CLI mode.
+ */
+export function buildCleanLaunchEnv(
+  baseEnv: Readonly<Record<string, string | undefined>> = typeof process !== 'undefined' ? process.env : {},
+): CleanLaunchEnvResult {
+  const env: Record<string, string | undefined> = {}
+  let strippedElectronRunAsNode = false
+  for (const [key, value] of Object.entries(baseEnv)) {
+    const upper = key.toUpperCase()
+    if (STRIPPED_ELECTRON_ENV_KEYS.has(upper)) {
+      if (upper === 'ELECTRON_RUN_AS_NODE' && value !== undefined) {
+        strippedElectronRunAsNode = true
+      }
+      continue
+    }
+    env[key] = value
+  }
+  return { env, strippedElectronRunAsNode }
+}
+
+/**
+ * Host Cordis service (`ctx.folioEagle`) provided by `@folio/bridge-eagle-host`.
  * Centralizes local Eagle desktop Web API communication (default `http://127.0.0.1:41595`),
  * timeout/abort handling, JSON envelope validation, percent-decoded thumbnail paths,
  * and cross-platform `eagle://item/{id}` deep-link launching.

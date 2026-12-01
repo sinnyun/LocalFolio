@@ -76,7 +76,7 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
   const metadata = createMetadataManager(metadataStore)
   const dirWatcher = createFilesDirectoryWatcher(payload => {
     runtime.events.emitEvent('files:changed', payload)
-  })
+  }, fsService)
 
   const projects = (): FilesProjectProvider | undefined => {
     try {

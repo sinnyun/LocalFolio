@@ -299,7 +299,11 @@ export function createFileOpsActionDisposers(options: FileOpsActionOptions): Arr
         input: z.object({
           path: z.string().min(1),
         }),
-        run: async input => mapped(() => openTerminalAt(input.path), input.path),
+        run: async input =>
+          mapped(
+            () => (native?.openTerminalAt ? native.openTerminalAt(input.path) : openTerminalAt(input.path)),
+            input.path,
+          ),
       }),
     ),
 

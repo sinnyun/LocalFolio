@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
+import type { z } from 'zod'
 import { FolioError, type PluginStorageNamespace } from '@folio/base-contract'
 import { createDefaultCatalog } from './defaults.js'
 import { normalizeLocalPath } from './dialogs.js'
@@ -27,11 +28,15 @@ function newId(prefix: string): string {
 }
 
 export function createMaterialsStore(storage: PluginStorageNamespace) {
-  const projectsStore = storage.jsonStore('projects.json', ProjectsStateSchema, () => ({
-    version: 1 as const,
-    activeProjectId: null,
-    projects: [],
-  }))
+  const projectsStore = storage.jsonStore<ProjectsState>(
+    'projects.json',
+    ProjectsStateSchema as unknown as z.ZodType<ProjectsState>,
+    () => ({
+      version: 1 as const,
+      activeProjectId: null,
+      projects: [],
+    }),
+  )
 
   const catalogStore = storage.jsonStore('catalog.json', CatalogStateSchema, createDefaultCatalog)
 

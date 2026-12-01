@@ -19,7 +19,6 @@
       "inject": [
         "@folio/base-ui-kit",
         "@folio/base-collection-ui",
-        "@folio/base-metadata-ui",
         "@folio/base-files-ui",
         "@folio/base-shell-ui",
         "@folio/base-frame-ui",
@@ -28,7 +27,6 @@
       "external": [
         "@folio/base-ui-kit",
         "@folio/base-collection-ui",
-        "@folio/base-metadata-ui",
         "@folio/base-files-ui"
       ]
     }
@@ -47,7 +45,6 @@
     "@folio/base-contract": "workspace:*",
     "@folio/base-ui-kit": "workspace:*",
     "@folio/base-collection-ui": "workspace:*",
-    "@folio/base-metadata-ui": "workspace:*",
     "@folio/base-files-ui": "workspace:*",
     "@folio/base-frame-ui": "workspace:*",
     "lucide-react": "^0.511.0"

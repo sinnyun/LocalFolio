@@ -31,19 +31,18 @@
     "@folio/base-native-host": "link:../../plugins/base-native-host",
     "@folio/base-fs-host": "link:../../plugins/base-fs-host",
     "@folio/base-files-ui": "link:../../plugins/base-files-ui",
-    "@folio/base-eagle-host": "link:../../plugins/base-eagle-host",
+    "@folio/bridge-eagle-host": "link:../../plugins/bridge-eagle-host",
     "@folio/base-thumbs-host": "link:../../plugins/base-thumbs-host",
+    "@folio/base-llm-host": "link:../../plugins/base-llm-host",
     "@folio/base-ui-kit": "link:../../plugins/base-ui-kit",
     "@folio/base-collection-ui": "link:../../plugins/base-collection-ui",
     "@folio/base-tasks-ui": "link:../../plugins/base-tasks-ui",
-    "@folio/base-metadata-ui": "link:../../plugins/base-metadata-ui",
     "@folio/base-shell-ui": "link:../../plugins/base-shell-ui",
     "@folio/bridge-dsh-interactions-ui": "link:../../plugins/bridge-dsh-interactions-ui",
     "@folio/base-frame-ui": "link:../../plugins/base-frame-ui",
     "@folio/base-settings-ui": "link:../../plugins/base-settings-ui",
     "@folio/base-env-check-host": "link:../../plugins/base-env-check-host",
     "@folio/base-env-check-ui": "link:../../plugins/base-env-check-ui",
-    "@folio/bridge-frame-test-ui": "link:../../plugins/bridge-frame-test-ui",
     "@folio/workspace-canvas-host": "link:../../plugins/workspace-canvas-host",
     "@folio/workspace-canvas-ui": "link:../../plugins/workspace-canvas-ui",
     "@folio/feature-canvas-eagle-host": "link:../../plugins/feature-canvas-eagle-host",
@@ -61,8 +60,8 @@
     "@folio/feature-archive-ui": "link:../../plugins/feature-archive-ui",
     "@folio/feature-thumbs-eagle-host": "link:../../plugins/feature-thumbs-eagle-host",
     "@folio/feature-thumbs-eagle-ui": "link:../../plugins/feature-thumbs-eagle-ui",
-    "@folio/feature-search-host": "link:../../plugins/feature-search-host",
-    "@folio/feature-search-ui": "link:../../plugins/feature-search-ui"
+    "@folio/workspace-search-host": "link:../../plugins/workspace-search-host",
+    "@folio/workspace-search-ui": "link:../../plugins/workspace-search-ui"
   },
   "engines": {
     "dsh": "^0.2.2-rc.5"

@@ -425,6 +425,13 @@ seam 是「换一个提供方就换掉整个产品」的地方：把 `ctx.fs` �
 | 桌面能力 | `ctx.directoryPicker`、`open-in-app` | `host-directory-picker-*`、`host-open-in-app` | 原生/浏览后端由 `*-auto` 启动时选 |
 | 浏览器内运行时（实验） | `dsh-experimental-webworker-runtime` | `experimental-webworker-runtime`、`experimental-webworker-packer` | 在 Web Worker 里跑宿主树；VFS + 模块转换 |
 | 动态脚本环境（新） | `dsh-client-script-realm` | `client-script-realm`、`client-script-realm-iframe` | 直接引用脚本环境 + Cordis 提供方注册 |
+| 托管外部 CLI 子进程 | `ctx.subprocess` + `dsh-win32-process` | `subprocess`、`subprocess-local`、`win32-process` | 进程组托管、Win32 Job Object 防僵尸进程、输出防爆（spill） |
+| Office 文档渲染/缩略图 | `ctx.officeKit` | `office-kit`、`libreoffice-kit-win32-x64` | 内置 LibreOfficeKit，支持 Word/Excel/PPT 渲染、转换与缓存队列 |
+| 高速目录/全文搜索 | `dsh-util-ripgrep` | `util-ripgrep`、`tool-fs-search` | 内置 `@vscode/ripgrep` 二进制与流式检索 |
+| 原子写文件 | `dsh-atomic-write` | `atomic-write` | 零依赖 `writeFileAtomic`（随机后缀临时文件 + 保留权限 rename） |
+| 浏览器大文件流式上传 | `ctx.fileUpload` / `ctx.fileUploads` | `client-file-upload` | 客户端流式上传、分块暂存与服务端回执 |
+| 全局/工作区快捷键 | `ctx.shortcuts` | `client-shortcuts`、`client-ui-shortcuts` | 统一快捷键注册、物理按键路由与设置页自定义录制 |
+| 扩展名→代码高亮语言 | `dsh-util-code-language` | `util-code-language` | Client 与 Host 共享的扩展名到代码高亮语言映射表 |
 
 ---
 

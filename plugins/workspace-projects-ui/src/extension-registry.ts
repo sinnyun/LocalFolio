@@ -1,10 +1,16 @@
 import * as React from 'react'
-import type { FolioProjectsUiService, ProjectsUiExtension } from '@folio/base-contract'
+import {
+  FolioError,
+  type ArchiveThumbsRebuilder,
+  type FolioProjectsUiService,
+  type ProjectsUiExtension,
+} from '@folio/base-contract'
 
 export function createFolioProjectsUiService(): FolioProjectsUiService {
   const extensions = new Map<string, ProjectsUiExtension>()
   const listeners = new Set<() => void>()
   let snapshot: readonly ProjectsUiExtension[] = []
+  let archiveThumbsRebuilder: ArchiveThumbsRebuilder | null = null
 
   const rebuild = (): void => {
     snapshot = Array.from(extensions.values()).sort((a, b) => {
@@ -41,6 +47,25 @@ export function createFolioProjectsUiService(): FolioProjectsUiService {
       return () => {
         listeners.delete(listener)
       }
+    },
+    registerArchiveThumbsRebuilder(rebuilder: ArchiveThumbsRebuilder): () => void {
+      archiveThumbsRebuilder = rebuilder
+      emit()
+      return () => {
+        if (archiveThumbsRebuilder === rebuilder) {
+          archiveThumbsRebuilder = null
+          emit()
+        }
+      }
+    },
+    hasArchiveThumbsRebuilder(): boolean {
+      return archiveThumbsRebuilder !== null
+    },
+    async rebuildArchivedThumbs(input) {
+      if (!archiveThumbsRebuilder) {
+        throw new FolioError('archive_rebuilder_unavailable', '归档补缩略图能力未启用', 503)
+      }
+      return archiveThumbsRebuilder(input)
     },
   }
 }

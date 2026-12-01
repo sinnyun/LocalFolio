@@ -538,7 +538,15 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
                   </Button>
                 </div>
               ) : null}
+              {paneId === 'left' ? <FilesExtensionSlot point="banner" /> : null}
             </div>
+          ) : paneId === 'left' ? (
+            <FilesExtensionSlot
+              point="banner"
+              wrap={children => (
+                <div className="space-y-1 border-b border-border px-3 py-2">{children}</div>
+              )}
+            />
           ) : null
         }
         loading={pane.loading && pane.entries.length === 0}

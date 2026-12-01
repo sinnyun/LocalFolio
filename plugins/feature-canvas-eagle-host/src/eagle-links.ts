@@ -3,25 +3,23 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  buildCleanLaunchEnv,
+  DEFAULT_EAGLE_API_BASE,
+  extractItemIdFromDeepLink,
   FolioError,
+  isValidEagleItemId,
+  type EagleFetchLike,
   type EagleFolderInfo,
   type EagleItemDetail,
   type FolioEagleService,
 } from '@folio/base-contract'
-import {
-  buildCleanLaunchEnv,
-  createFolioEagleService,
-  DEFAULT_EAGLE_API_BASE,
-  extractItemIdFromDeepLink,
-  isValidEagleItemId,
-  openDeepLinkUri,
-  type FetchLike,
-} from '../../base-eagle-host/src/host.js'
 import type {
   EagleFolderSource,
   EagleImageSource,
   EagleOpenItemResult,
 } from './types.js'
+
+export type FetchLike = EagleFetchLike
 
 export {
   buildCleanLaunchEnv,
@@ -90,14 +88,18 @@ function canonicalPathKey(filePath: string): string {
 
 export async function openEagleDeepLink(
   deepLink: string,
+  eagle?: FolioEagleService,
 ): Promise<{ readonly strippedElectronRunAsNode: boolean }> {
-  return openDeepLinkUri(deepLink)
+  if (!eagle) {
+    throw new FolioError('eagle_unavailable', 'Eagle 桥接服务未就绪', 503)
+  }
+  await eagle.openDeepLink(deepLink)
+  return { strippedElectronRunAsNode: buildCleanLaunchEnv().strippedElectronRunAsNode }
 }
 
 export interface CreateEagleLinksServiceOptions {
   readonly eagle?: FolioEagleService
   readonly apiBaseUrl?: string
-  readonly fetchImpl?: FetchLike
   readonly timeoutMs?: number
   readonly openUrlImpl?: (
     deepLink: string,
@@ -118,24 +120,12 @@ export function createEagleLinksService(
   const callOptions = options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : undefined
 
   let lastStrippedElectronRunAsNode = false
-  const eagle: FolioEagleService =
-    options.eagle ??
-    createFolioEagleService({
-      defaultBaseUrl: apiBaseUrl,
-      defaultTimeoutMs: options.timeoutMs,
-      fetchImpl: options.fetchImpl,
-      openDeepLinkImpl: options.openUrlImpl
-        ? async deepLink => {
-            const res = await options.openUrlImpl!(deepLink)
-            lastStrippedElectronRunAsNode = res?.strippedElectronRunAsNode ?? false
-            return res
-          }
-        : async deepLink => {
-            const res = await openDeepLinkUri(deepLink)
-            lastStrippedElectronRunAsNode = res.strippedElectronRunAsNode
-            return res
-          },
-    })
+  const requireEagle = (): FolioEagleService => {
+    if (!options.eagle) {
+      throw new FolioError('eagle_unavailable', 'Eagle 桥接服务未就绪', 503)
+    }
+    return options.eagle
+  }
 
   const buildItemApiUrl = (itemId: string): string => {
     const url = new URL(`${apiBaseUrl}/api/v2/item/get`)
@@ -149,7 +139,7 @@ export function createEagleLinksService(
       throw new FolioError('invalid_eagle_item_id', 'Eagle item ID is invalid', 400)
     }
 
-    const item = await eagle.getItem(cleanId, baseUrlOverride, callOptions)
+    const item = await requireEagle().getItem(cleanId, baseUrlOverride, callOptions)
     if (!item) {
       throw new FolioError('eagle_item_not_found', 'Eagle item was not found', 404)
     }
@@ -160,7 +150,7 @@ export function createEagleLinksService(
   }
 
   const fetchEagleThumbnailPath = async (itemId: string): Promise<string> => {
-    const decodedPath = await eagle.getItemThumbnailPath(itemId.trim(), baseUrlOverride, callOptions)
+    const decodedPath = await requireEagle().getItemThumbnailPath(itemId.trim(), baseUrlOverride, callOptions)
     if (!decodedPath) {
       throw new FolioError(
         'eagle_thumbnail_unavailable',
@@ -255,7 +245,7 @@ export function createEagleLinksService(
 
     const uniqueIds = Array.from(new Set(cleanIds))
     const resolved: Array<EagleFolderInfo | null> = await Promise.all(
-      uniqueIds.map(id => eagle.getFolder(id, baseUrlOverride, callOptions)),
+      uniqueIds.map(id => requireEagle().getFolder(id, baseUrlOverride, callOptions)),
     )
     const result: EagleFolderSource[] = []
     for (const folder of resolved) {
@@ -309,7 +299,7 @@ export function createEagleLinksService(
 
     async resolveByItemId(rawIdOrDeepLink: string): Promise<EagleImageSource> {
       const trimmed = rawIdOrDeepLink.trim()
-      const itemId = eagle.extractItemIdFromDeepLink(trimmed) ?? trimmed
+      const itemId = extractItemIdFromDeepLink(trimmed) ?? trimmed
       if (!isValidEagleItemId(itemId)) {
         throw new FolioError('invalid_eagle_item_id', 'Eagle item ID is invalid', 400)
       }
@@ -324,7 +314,7 @@ export function createEagleLinksService(
 
     async openItem(rawIdOrDeepLink: string): Promise<EagleOpenItemResult> {
       const trimmed = rawIdOrDeepLink.trim()
-      const itemId = eagle.extractItemIdFromDeepLink(trimmed) ?? trimmed
+      const itemId = extractItemIdFromDeepLink(trimmed) ?? trimmed
       if (!isValidEagleItemId(itemId)) {
         throw new FolioError('invalid_eagle_item_id', 'Eagle item ID is invalid', 400)
       }
@@ -332,10 +322,15 @@ export function createEagleLinksService(
       const deepLink = `eagle://item/${itemId}`
       const startedAt = Date.now()
       lastStrippedElectronRunAsNode = false
-      await eagle.openDeepLink(deepLink)
-      const stripped = options.eagle
-        ? buildCleanLaunchEnv().strippedElectronRunAsNode
-        : lastStrippedElectronRunAsNode
+      if (options.openUrlImpl) {
+        const res = await options.openUrlImpl(deepLink)
+        lastStrippedElectronRunAsNode = res?.strippedElectronRunAsNode ?? false
+      } else {
+        await requireEagle().openDeepLink(deepLink)
+      }
+      const stripped = options.openUrlImpl
+        ? lastStrippedElectronRunAsNode
+        : buildCleanLaunchEnv().strippedElectronRunAsNode
       return {
         itemId,
         deepLink,

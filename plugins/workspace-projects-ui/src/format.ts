@@ -4,6 +4,7 @@ import {
   groupItemsByNameInitial,
   groupItemsByTime,
 } from '@folio/base-collection-ui/client'
+import { matchQuery, parseQueryExpression, type QueryNode } from '@folio/base-contract'
 import { categoryLabel, formatBytes, formatDateTime } from '@folio/base-ui-kit/client'
 import type {
   CategoryFilter,
@@ -75,6 +76,16 @@ export function sortProjectFiles(
   return copy
 }
 
+function safeParseQuery(raw: string): QueryNode | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  try {
+    return parseQueryExpression(trimmed)
+  } catch {
+    return null
+  }
+}
+
 export function matchProject(
   project: ProjectSummary,
   query: string,
@@ -83,11 +94,21 @@ export function matchProject(
 ): boolean {
   if (onlyChanged && !project.hasChanges) return false
   if (tagFilter && !project.tags.includes(tagFilter)) return false
-  const q = query.trim().toLowerCase()
+  const q = query.trim()
   if (!q) return true
+  const ast = safeParseQuery(q)
+  if (ast) {
+    return matchQuery(ast, {
+      filename: project.name,
+      tags: project.tags,
+      description: project.summary,
+      folder_path: project.path,
+      metadata_text: `${project.projectType} ${project.summary} ${project.tags.join(' ')}`,
+    })
+  }
   const hay =
     `${project.name} ${project.projectType} ${project.summary} ${project.tags.join(' ')}`.toLowerCase()
-  return hay.includes(q)
+  return hay.includes(q.toLowerCase())
 }
 
 export function filterProjects(
@@ -121,9 +142,19 @@ function matchesProjectFile(
   categoryFilter: CategoryFilter,
 ): boolean {
   if (categoryFilter !== 'all' && file.category !== categoryFilter) return false
-  if (!query) return true
+  const trimmed = query.trim()
+  if (!trimmed) return true
+  const ast = safeParseQuery(trimmed)
+  if (ast) {
+    return matchQuery(ast, {
+      filename: file.name,
+      folder_path: `${folderName}/${file.relPath}`,
+      metadata_text: `${file.ext} ${file.category}`,
+    })
+  }
+  const needle = trimmed.toLowerCase()
   return (
-    file.name.toLowerCase().includes(query) || folderName.toLowerCase().includes(query)
+    file.name.toLowerCase().includes(needle) || folderName.toLowerCase().includes(needle)
   )
 }
 

@@ -2,20 +2,18 @@ import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
+  DEFAULT_EAGLE_API_BASE,
+  DEFAULT_EAGLE_PING_TIMEOUT_MS,
   FolioError,
+  type EagleFetchLike,
   type EagleLibraryInfo,
   type FolioEagleService,
   type FolioFsService,
   type GeneratedThumbMime,
 } from '@folio/base-contract'
-import {
-  createFolioEagleService,
-  DEFAULT_EAGLE_API_BASE,
-  DEFAULT_EAGLE_PING_TIMEOUT_MS,
-  type FetchLike,
-} from '../../base-eagle-host/src/host.js'
 
-export { DEFAULT_EAGLE_API_BASE, type EagleLibraryInfo, type FetchLike }
+export type FetchLike = EagleFetchLike
+export { DEFAULT_EAGLE_API_BASE, type EagleLibraryInfo }
 export const PROBE_TIMEOUT_MS = DEFAULT_EAGLE_PING_TIMEOUT_MS
 export const BASE_POLL_TIMEOUT_MS = 10_000
 export const EXTRA_POLL_MS_PER_100MB = 5_000
@@ -105,7 +103,6 @@ export interface EagleThumbClientOptions {
   readonly apiBase?: string
   readonly eagle?: FolioEagleService
   readonly fs?: FolioFsService
-  readonly fetchImpl?: FetchLike
   readonly probeTimeoutMs?: number
   readonly pollIntervalMs?: number
 }
@@ -132,14 +129,16 @@ export function createEagleThumbClient(options: EagleThumbClientOptions = {}): E
   const probeTimeoutMs = options.probeTimeoutMs ?? PROBE_TIMEOUT_MS
   const pollIntervalMs = options.pollIntervalMs ?? 250
   const fsService = options.fs
-  const eagle: FolioEagleService =
-    options.eagle ??
-    createFolioEagleService({
-      defaultBaseUrl: apiBase,
-      fetchImpl: options.fetchImpl,
-    })
+  const requireEagle = (): FolioEagleService => {
+    if (!options.eagle) {
+      throw new FolioError('eagle_unavailable', 'Eagle 桥接服务未就绪', 503)
+    }
+    return options.eagle
+  }
 
   const probeLibraryInfo = async (signal?: AbortSignal): Promise<EagleLibraryInfo | null> => {
+    const eagle = options.eagle
+    if (!eagle) return null
     try {
       const info = await eagle.getLibraryInfo(baseUrlOverride, {
         timeoutMs: probeTimeoutMs,
@@ -158,6 +157,7 @@ export function createEagleThumbClient(options: EagleThumbClientOptions = {}): E
   }
 
   const switchLibrary = async (targetPath: string, signal?: AbortSignal): Promise<boolean> => {
+    const eagle = requireEagle()
     const ok = await eagle
       .switchLibrary(targetPath, baseUrlOverride, {
         timeoutMs: 4000,
@@ -179,12 +179,15 @@ export function createEagleThumbClient(options: EagleThumbClientOptions = {}): E
   }
 
   const moveItemToTrash = async (itemId: string): Promise<void> => {
+    const eagle = options.eagle
+    if (!eagle) return
     await eagle
       .moveItemsToTrash([itemId], baseUrlOverride, { timeoutMs: 4000 })
       .catch(() => false)
   }
 
   const extractThumbnail: EagleThumbClient['extractThumbnail'] = async opts => {
+    const eagle = requireEagle()
     const info = await probeLibraryInfo(opts.signal)
     if (!info) {
       throw new FolioError('eagle_offline', '未检测到正在运行的 Eagle 服务，请先启动 Eagle', 503)

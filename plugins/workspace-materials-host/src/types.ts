@@ -1,5 +1,23 @@
 import { z } from 'zod'
 
+export type {
+  ExportFormat,
+  ExportResult,
+  ExportedFileItem,
+  MaterialDataScope,
+  MaterialFieldCategory,
+  MaterialFields,
+  MaterialFileRef,
+  MaterialFileState,
+  MaterialOptionItem,
+  MaterialPageSummary,
+  MaterialProject,
+  MaterialTemplateItem,
+  MaterialsSettings,
+  ProjectsState,
+  VectorCraftStatus,
+} from '@folio/base-contract/materials'
+
 export const A3_LANDSCAPE_WIDTH_PT = 1190.5511811023623
 export const A3_LANDSCAPE_HEIGHT_PT = 841.8897637795276
 export const ARTBOARD_SPACING_PT = 20
@@ -18,8 +36,6 @@ export const MaterialFieldsSchema = z.object({
   note: z.string().default(''),
 })
 
-export type MaterialFields = z.infer<typeof MaterialFieldsSchema>
-
 export const MaterialFieldCategorySchema = z.enum([
   'title',
   'material',
@@ -29,10 +45,7 @@ export const MaterialFieldCategorySchema = z.enum([
   'note',
 ])
 
-export type MaterialFieldCategory = z.infer<typeof MaterialFieldCategorySchema>
-
 export const MaterialDataScopeSchema = z.enum(['default', 'project'])
-export type MaterialDataScope = z.infer<typeof MaterialDataScopeSchema>
 
 export const MaterialOptionItemSchema = z.object({
   id: z.string().min(1),
@@ -44,8 +57,6 @@ export const MaterialOptionItemSchema = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
 })
-
-export type MaterialOptionItem = z.infer<typeof MaterialOptionItemSchema>
 
 export const MaterialTemplateItemSchema = z.object({
   id: z.string().min(1),
@@ -61,8 +72,6 @@ export const MaterialTemplateItemSchema = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
 })
-
-export type MaterialTemplateItem = z.infer<typeof MaterialTemplateItemSchema>
 
 export const ProjectCatalogBucketSchema = z.object({
   options: z.array(MaterialOptionItemSchema).default([]),
@@ -89,8 +98,6 @@ export const MaterialFileRefSchema = z.object({
   addedAt: z.number(),
 })
 
-export type MaterialFileRef = z.infer<typeof MaterialFileRefSchema>
-
 export const MaterialProjectSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -100,15 +107,11 @@ export const MaterialProjectSchema = z.object({
   updatedAt: z.number(),
 })
 
-export type MaterialProject = z.infer<typeof MaterialProjectSchema>
-
 export const ProjectsStateSchema = z.object({
   version: z.literal(1).default(1),
   activeProjectId: z.string().nullable().default(null),
   projects: z.array(MaterialProjectSchema).default([]),
 })
-
-export type ProjectsState = z.infer<typeof ProjectsStateSchema>
 
 export const PageSidecarEntrySchema = z.object({
   artboardKey: z.string().min(1),
@@ -139,67 +142,6 @@ export const MaterialsSettingsSchema = z.object({
   defaultExportDir: z.string().default(''),
 })
 
-export type MaterialsSettings = z.infer<typeof MaterialsSettingsSchema>
-
-export interface MaterialPageSummary {
-  readonly fileId: string
-  readonly filePath: string
-  readonly fileName: string
-  readonly artboardIndex: number
-  readonly artboardId: number
-  readonly artboardKey: string
-  readonly artboardName: string
-  readonly pageNumber: string
-  readonly x: number
-  readonly y: number
-  readonly widthPt: number
-  readonly heightPt: number
-  readonly widthMm: number
-  readonly heightMm: number
-  readonly isA3Landscape: boolean
-  readonly hasMaterialHeader: boolean
-  readonly headerGroupId: number | null
-  readonly headerLocked: boolean
-  readonly specText: string
-  readonly syncSource: 'header' | 'sidecar' | 'live-edited' | 'empty'
-  readonly fields: MaterialFields
-}
-
-export interface MaterialFileState {
-  readonly fileId: string
-  readonly path: string
-  readonly name: string
-  readonly exists: boolean
-  readonly mtimeMs: number
-  readonly size: number
-  readonly documentTitle: string
-  readonly artboardCount: number
-  readonly activeInLiveControl: boolean
-  readonly dirtyInLiveControl: boolean
-  readonly error: string | null
-  readonly pages: readonly MaterialPageSummary[]
-}
-
-export interface VectorCraftStatus {
-  readonly cliPath: string | null
-  readonly cliFound: boolean
-  readonly cliVersion: string | null
-  readonly appPath: string | null
-  readonly appFound: boolean
-  readonly controlPort: number
-  readonly liveConnected: boolean
-  readonly liveActiveDocumentPath: string | null
-  readonly liveOpenDocuments: readonly {
-    readonly index: number
-    readonly path: string | null
-    readonly title: string
-    readonly dirty: boolean
-  }[]
-  readonly settings: MaterialsSettings
-}
-
-export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'pdf-merged' | 'pdf-separate'
-
 export const ExportSelectionItemSchema = z.object({
   fileId: z.string().min(1),
   artboardIndex: z.number().int().min(0),
@@ -216,18 +158,6 @@ export const ExportRequestSchema = z.object({
 })
 
 export type ExportRequest = z.infer<typeof ExportRequestSchema>
-
-export interface ExportedFileItem {
-  readonly path: string
-  readonly format: string
-  readonly bytes: number
-  readonly warnings: readonly string[]
-}
-
-export interface ExportResult {
-  readonly outputDir: string
-  readonly exported: readonly ExportedFileItem[]
-}
 
 export interface VectorCraftSymbolicCommand {
   readonly command: string

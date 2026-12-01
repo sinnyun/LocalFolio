@@ -1,4 +1,4 @@
-import { FolioError } from '@folio/base-contract'
+import { FolioError, type FolioLlmService } from '@folio/base-contract'
 import { buildAiExtractionPrompts, buildProjectSample, parseAiExtractionJson } from './ai-sampler.js'
 import type {
   AiExtractionOutput,
@@ -56,7 +56,11 @@ export interface DshDefaultModelLike {
 export async function getAiStatus(
   llm: DshLlmLike | undefined,
   defaultModel: DshDefaultModelLike | undefined,
+  folioLlm?: FolioLlmService,
 ): Promise<AiStatusResult> {
+  if (folioLlm) {
+    return folioLlm.getStatus()
+  }
   if (!llm) {
     return {
       available: false,
@@ -130,7 +134,11 @@ export async function resolveAiRoute(
   llm: DshLlmLike | undefined,
   defaultModel: DshDefaultModelLike | undefined,
   explicit?: { readonly provider?: string; readonly model?: string },
+  folioLlm?: FolioLlmService,
 ): Promise<{ readonly provider: string; readonly model: string }> {
+  if (folioLlm) {
+    return folioLlm.resolveRoute(explicit)
+  }
   if (!llm) {
     throw new FolioError('ai_unavailable', '当前 DSH 运行时未挂载 LLM 服务', 503)
   }
@@ -151,6 +159,7 @@ export async function resolveAiRoute(
 export async function extractProjectMetadataWithLlm(options: {
   readonly llm: DshLlmLike | undefined
   readonly defaultModel: DshDefaultModelLike | undefined
+  readonly folioLlm?: FolioLlmService
   readonly projectPath: string
   readonly manifest: ProjectManifest
   readonly provider?: string
@@ -168,12 +177,26 @@ export async function extractProjectMetadataWithLlm(options: {
   readonly route: { readonly provider: string; readonly model: string }
   readonly trace: ProjectAiTrace
 }> {
-  const { llm, defaultModel, projectPath, manifest, signal, timeoutMs = 45_000, onTrace } = options
-  const route = await resolveAiRoute(llm, defaultModel, {
-    provider: options.provider,
-    model: options.model,
-  })
-  if (!llm) {
+  const {
+    llm,
+    defaultModel,
+    folioLlm,
+    projectPath,
+    manifest,
+    signal,
+    timeoutMs = 45_000,
+    onTrace,
+  } = options
+  const route = await resolveAiRoute(
+    llm,
+    defaultModel,
+    {
+      provider: options.provider,
+      model: options.model,
+    },
+    folioLlm,
+  )
+  if (!folioLlm && !llm) {
     throw new FolioError('ai_unavailable', '当前 DSH 运行时未挂载 LLM 服务', 503)
   }
 
@@ -183,7 +206,7 @@ export async function extractProjectMetadataWithLlm(options: {
 
   const controller = new AbortController()
   const onParentAbort = (): void => controller.abort()
-  if (signal) {
+  if (signal && !folioLlm) {
     if (signal.aborted) {
       const err = new Error('任务已取消')
       err.name = 'AbortError'
@@ -191,38 +214,52 @@ export async function extractProjectMetadataWithLlm(options: {
     }
     signal.addEventListener('abort', onParentAbort, { once: true })
   }
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  timer.unref?.()
+  const timer = folioLlm ? null : setTimeout(() => controller.abort(), timeoutMs)
+  timer?.unref?.()
 
   let rawText = ''
   try {
-    for await (const chunk of llm.stream({
-      provider: route.provider,
-      model: route.model,
-      system,
-      messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
-      temperature: 0.2,
-      maxTokens: 600,
-      signal: controller.signal,
-    })) {
-      if (chunk.type === 'text-delta' && 'text' in chunk && typeof chunk.text === 'string') {
-        rawText += chunk.text
-      } else if (chunk.type === 'finish' && 'reason' in chunk) {
-        const reason = chunk.reason
-        if (reason.kind === 'error') {
-          throw new FolioError(
-            'ai_request_failed',
-            reason.failure?.message ?? 'DSH 模型调用失败',
-            502,
-          )
-        }
-        if (reason.kind === 'aborted') {
-          if (signal?.aborted) {
-            const err = new Error('任务已取消')
-            err.name = 'AbortError'
-            throw err
+    if (folioLlm) {
+      const completion = await folioLlm.completeText({
+        provider: route.provider,
+        model: route.model,
+        system,
+        messages: [{ role: 'user', text: user }],
+        temperature: 0.2,
+        maxTokens: 600,
+        timeoutMs,
+        signal,
+      })
+      rawText = completion.text
+    } else {
+      for await (const chunk of llm!.stream({
+        provider: route.provider,
+        model: route.model,
+        system,
+        messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
+        temperature: 0.2,
+        maxTokens: 600,
+        signal: controller.signal,
+      })) {
+        if (chunk.type === 'text-delta' && 'text' in chunk && typeof chunk.text === 'string') {
+          rawText += chunk.text
+        } else if (chunk.type === 'finish' && 'reason' in chunk) {
+          const reason = chunk.reason
+          if (reason.kind === 'error') {
+            throw new FolioError(
+              'ai_request_failed',
+              reason.failure?.message ?? 'DSH 模型调用失败',
+              502,
+            )
           }
-          throw new FolioError('ai_timeout', 'DSH 模型请求被中断或超时', 504)
+          if (reason.kind === 'aborted') {
+            if (signal?.aborted) {
+              const err = new Error('任务已取消')
+              err.name = 'AbortError'
+              throw err
+            }
+            throw new FolioError('ai_timeout', 'DSH 模型请求被中断或超时', 504)
+          }
         }
       }
     }
@@ -281,7 +318,7 @@ export async function extractProjectMetadataWithLlm(options: {
     }
     throw err
   } finally {
-    clearTimeout(timer)
-    if (signal) signal.removeEventListener('abort', onParentAbort)
+    if (timer !== null) clearTimeout(timer)
+    if (signal && !folioLlm) signal.removeEventListener('abort', onParentAbort)
   }
 }

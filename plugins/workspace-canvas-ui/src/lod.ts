@@ -1,3 +1,4 @@
+import { normalizeMediaExtension, resolveMediaFormat } from '@folio/base-contract'
 import { getAssetUrls } from '@tldraw/assets/selfHosted'
 import type { JsonObject, TLAsset, TLAssetContext, TLAssetStore, TLImageAsset } from 'tldraw'
 import type { FolioLinkMeta, LinkStatus } from './types.js'
@@ -9,9 +10,6 @@ export type LodTier = (typeof LOD_TIERS)[number]
 
 export const MAX_CANVAS_ASSET_EDGE = 2048
 export const MAX_INITIAL_SHAPE_EDGE = 640
-
-const IMAGE_EXT_REGEX =
-  /\.(png|jpe?g|jfif|webp|gif|bmp|ico|avif|svg|tiff?|heic|heif|psd)$/i
 
 export function buildFolioLinkSrc(linkId: string): string {
   return `${FOLIO_LINK_PREFIX}/${encodeURIComponent(linkId)}`
@@ -280,7 +278,11 @@ export function stripInlineImagesFromSnapshot(
 export function isImagePathCandidate(rawPath: string): boolean {
   const trimmed = rawPath.trim().replace(/^["']|["']$/g, '')
   if (!trimmed) return false
-  return IMAGE_EXT_REGEX.test(trimmed)
+  const ext = normalizeMediaExtension(trimmed)
+  if (!ext) return false
+  const format = resolveMediaFormat(ext)
+  if (!format) return false
+  return (format.category === 'image' && format.kind !== 'raw') || format.ext === '.psd'
 }
 
 export function extractLocalPathsFromText(text: string): string[] {

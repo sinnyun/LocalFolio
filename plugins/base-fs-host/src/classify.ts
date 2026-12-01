@@ -7,6 +7,7 @@ import {
   isStreamableMediaExtension,
   isTextPreviewableExtension,
   normalizeMediaExtension,
+  parseImageDimensionsFromBuffer,
 } from '@folio/base-contract'
 import type {
   FsBreadcrumbItem,
@@ -154,125 +155,7 @@ export function isHiddenName(name: string): boolean {
   return name.startsWith('.')
 }
 
-function parsePngDimensions(buf: Buffer): FsImageDimensions | null {
-  if (buf.length < 24) return null
-  if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null
-  const width = buf.readUInt32BE(16)
-  const height = buf.readUInt32BE(20)
-  return width > 0 && height > 0 ? { width, height } : null
-}
-
-function parseGifDimensions(buf: Buffer): FsImageDimensions | null {
-  if (buf.length < 10) return null
-  const sig = buf.subarray(0, 6).toString('ascii')
-  if (sig !== 'GIF87a' && sig !== 'GIF89a') return null
-  const width = buf.readUInt16LE(6)
-  const height = buf.readUInt16LE(8)
-  return width > 0 && height > 0 ? { width, height } : null
-}
-
-function parseBmpDimensions(buf: Buffer): FsImageDimensions | null {
-  if (buf.length < 26) return null
-  if (buf[0] !== 0x42 || buf[1] !== 0x4d) return null
-  const width = buf.readInt32LE(18)
-  const height = Math.abs(buf.readInt32LE(22))
-  return width > 0 && height > 0 ? { width, height } : null
-}
-
-function parseWebpDimensions(buf: Buffer): FsImageDimensions | null {
-  if (buf.length < 30) return null
-  if (buf.subarray(0, 4).toString('ascii') !== 'RIFF') return null
-  if (buf.subarray(8, 12).toString('ascii') !== 'WEBP') return null
-  const chunk = buf.subarray(12, 16).toString('ascii')
-  if (chunk === 'VP8 ' && buf.length >= 30) {
-    const width = buf.readUInt16LE(26) & 0x3fff
-    const height = buf.readUInt16LE(28) & 0x3fff
-    return width > 0 && height > 0 ? { width, height } : null
-  }
-  if (chunk === 'VP8L' && buf.length >= 25) {
-    const bits = buf.readUInt32LE(21)
-    const width = (bits & 0x3fff) + 1
-    const height = ((bits >> 14) & 0x3fff) + 1
-    return width > 0 && height > 0 ? { width, height } : null
-  }
-  if (chunk === 'VP8X' && buf.length >= 30) {
-    const width = (buf[24] | (buf[25] << 8) | (buf[26] << 16)) + 1
-    const height = (buf[27] | (buf[28] << 8) | (buf[29] << 16)) + 1
-    return width > 0 && height > 0 ? { width, height } : null
-  }
-  return null
-}
-
-function parseJpegDimensions(buf: Buffer): FsImageDimensions | null {
-  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null
-  let offset = 2
-  while (offset + 4 <= buf.length) {
-    if (buf[offset] !== 0xff) {
-      offset += 1
-      continue
-    }
-    const marker = buf[offset + 1]
-    if (marker === 0xff) {
-      offset += 1
-      continue
-    }
-    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      offset += 2
-      continue
-    }
-    if (offset + 4 > buf.length) break
-    const segLen = buf.readUInt16BE(offset + 2)
-    if (segLen < 2) break
-    const isSof =
-      (marker >= 0xc0 && marker <= 0xc3) ||
-      (marker >= 0xc5 && marker <= 0xc7) ||
-      (marker >= 0xc9 && marker <= 0xcb) ||
-      (marker >= 0xcd && marker <= 0xcf)
-    if (isSof && offset + 9 <= buf.length) {
-      const height = buf.readUInt16BE(offset + 5)
-      const width = buf.readUInt16BE(offset + 7)
-      return width > 0 && height > 0 ? { width, height } : null
-    }
-    offset += 2 + segLen
-  }
-  return null
-}
-
-function parseSvgDimensions(buf: Buffer): FsImageDimensions | null {
-  const head = buf.toString('utf8')
-  const svgTag = head.match(/<svg\b([^>]*)>/i)?.[1]
-  if (!svgTag) return null
-  const wMatch = svgTag.match(/\bwidth\s*=\s*["']\s*([0-9]+(?:\.[0-9]+)?)(?:px)?\s*["']/i)
-  const hMatch = svgTag.match(/\bheight\s*=\s*["']\s*([0-9]+(?:\.[0-9]+)?)(?:px)?\s*["']/i)
-  if (wMatch && hMatch) {
-    const width = Math.round(Number(wMatch[1]))
-    const height = Math.round(Number(hMatch[1]))
-    if (width > 0 && height > 0) return { width, height }
-  }
-  const vbMatch = svgTag.match(
-    /\bviewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)\s*["']/i,
-  )
-  if (vbMatch) {
-    const width = Math.round(Number(vbMatch[1]))
-    const height = Math.round(Number(vbMatch[2]))
-    if (width > 0 && height > 0) return { width, height }
-  }
-  return null
-}
-
-export function parseImageDimensionsFromBuffer(
-  buf: Buffer,
-  ext: string,
-): FsImageDimensions | null {
-  const lower = ext.toLowerCase()
-  if (lower === '.png') return parsePngDimensions(buf)
-  if (lower === '.jpg' || lower === '.jpeg' || lower === '.jfif') return parseJpegDimensions(buf)
-  if (lower === '.gif') return parseGifDimensions(buf)
-  if (lower === '.webp') return parseWebpDimensions(buf)
-  if (lower === '.bmp') return parseBmpDimensions(buf)
-  if (lower === '.svg') return parseSvgDimensions(buf)
-  return null
-}
+export { parseImageDimensionsFromBuffer }
 
 export async function readImageDimensions(
   filePath: string,

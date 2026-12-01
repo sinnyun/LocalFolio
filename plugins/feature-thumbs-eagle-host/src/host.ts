@@ -73,7 +73,7 @@ export interface RegisterFeatureThumbsEagleHostOptions {
   readonly eagle?: FolioEagleService
   readonly fs?: FolioFsService
   readonly projectsHost?: FolioProjectsHostService
-  readonly fetchImpl?: FetchLike
+  readonly getProjectsHost?: () => FolioProjectsHostService | undefined
   readonly probeTimeoutMs?: number
   readonly pollIntervalMs?: number
 }
@@ -81,7 +81,9 @@ export interface RegisterFeatureThumbsEagleHostOptions {
 export function registerFeatureThumbsEagleHost(
   options: RegisterFeatureThumbsEagleHostOptions,
 ): () => void {
-  const { runtime, storage, tasks, thumbs, eagle, fs, projectsHost } = options
+  const { runtime, storage, tasks, thumbs, eagle, fs } = options
+  const resolveProjectsHost = (): FolioProjectsHostService | undefined =>
+    options.getProjectsHost?.() ?? options.projectsHost
   const pluginStorage = storage.forPlugin('feature-thumbs-eagle-host')
   const defaultCacheLibraryPath = pluginStorage.dataPath('ThumbCache.library')
 
@@ -111,7 +113,6 @@ export function registerFeatureThumbsEagleHost(
         apiBase: state.apiBase,
         eagle,
         fs,
-        fetchImpl: options.fetchImpl,
         probeTimeoutMs: options.probeTimeoutMs,
         pollIntervalMs: options.pollIntervalMs,
       }),
@@ -161,6 +162,7 @@ export function registerFeatureThumbsEagleHost(
         503,
       )
     }
+    const projectsHost = resolveProjectsHost()
     const project = input.projectId ? await projectsHost?.resolveProject(input.projectId) : null
     const maxDim = input.maxDim ?? 360
     const handle = tasks.enqueue({
@@ -217,15 +219,16 @@ export function registerFeatureThumbsEagleHost(
           const readyFilePaths = results.filter(r => r.status === 'READY').map(r => r.filePath)
           let readyRelPaths: string[] = []
           // Mirror completed thumbnails into project .folio-meta if triggered from Project Library
-          if (input.projectId && projectsHost) {
-            const project = await projectsHost.resolveProject(input.projectId)
+          const liveProjectsHost = resolveProjectsHost()
+          if (input.projectId && liveProjectsHost) {
+            const project = await liveProjectsHost.resolveProject(input.projectId)
             if (project) {
               readyRelPaths = results
                 .filter(r => r.status === 'READY')
                 .map(r => path.relative(project.path, r.filePath).replace(/\\/g, '/'))
                 .filter(rel => rel && !rel.startsWith('..') && !path.isAbsolute(rel))
               if (readyRelPaths.length > 0) {
-                await projectsHost
+                await liveProjectsHost
                   .warmProjectFileThumbs(input.projectId, readyRelPaths, {
                     signal: helpers.signal,
                   })
@@ -347,6 +350,7 @@ export function registerFeatureThumbsEagleHost(
           projectId: z.string().min(1),
         }),
         run: async (input): Promise<ProjectThumbsInspectResult> => {
+          const projectsHost = resolveProjectsHost()
           if (!projectsHost) {
             throw new FolioError('projects_host_unavailable', '项目库宿主服务未启用', 503)
           }
@@ -533,7 +537,6 @@ export const inject = [
   'folioThumbs',
   'folioEagle',
   'folioFs',
-  'folioProjectsHost',
 ] as const
 
 export function apply(ctx: Context): void {
@@ -546,7 +549,7 @@ export function apply(ctx: Context): void {
         thumbs: ctx.folioThumbs,
         eagle: ctx.folioEagle,
         fs: ctx.folioFs,
-        projectsHost: ctx.folioProjectsHost,
+        getProjectsHost: () => ctx.get('folioProjectsHost'),
       }),
     'feature-thumbs-eagle-host: manual Eagle thumbnail provider & actions',
   )

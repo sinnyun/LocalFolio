@@ -292,6 +292,8 @@ export interface ProjectsUiExtensionContext {
   readonly selectedProject: ProjectsUiProjectInfo | null
   readonly projectArchive: ProjectArchiveMetaInfo | null
   readonly selectedFile: ProjectsUiFileInfo | null
+  readonly canRebuildArchivedThumbs?: boolean
+  rebuildArchivedThumbs?(relPaths: readonly string[]): Promise<{ readonly task: TaskSnapshot }>
   notify(message: string, ok?: boolean): void
   refreshProjects(): Promise<void>
   refreshSelectedProject(): Promise<void>
@@ -332,6 +334,11 @@ export interface ProjectsUiExtension {
   ): string | null
 }
 
+export type ArchiveThumbsRebuilder = (input: {
+  readonly projectId: string
+  readonly relPaths: readonly string[]
+}) => Promise<{ readonly task: TaskSnapshot }>
+
 /**
  * Frontend Cordis extension registry (`ctx.folioProjects`) provided by `@folio/workspace-projects-ui`.
  */
@@ -339,4 +346,10 @@ export interface FolioProjectsUiService {
   registerExtension(ext: ProjectsUiExtension): () => void
   listExtensions(): readonly ProjectsUiExtension[]
   subscribe(listener: () => void): () => void
+  registerArchiveThumbsRebuilder?(rebuilder: ArchiveThumbsRebuilder): () => void
+  hasArchiveThumbsRebuilder?(): boolean
+  rebuildArchivedThumbs?(input: {
+    readonly projectId: string
+    readonly relPaths: readonly string[]
+  }): Promise<{ readonly task: TaskSnapshot }>
 }

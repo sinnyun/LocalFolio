@@ -590,6 +590,9 @@ export function registerMaterialsPageActions(host: MaterialsHostContext): Array<
               ppi: input.ppi,
               mergedPdfFileName: input.mergedPdfFileName,
               onProgress: (current, message) => {
+                if (helpers?.signal.aborted) {
+                  throw new FolioError('aborted', '物料导出已取消', 499)
+                }
                 helpers?.reportProgress({ current, total: resolvedItems.length, message })
               },
             })
@@ -598,8 +601,13 @@ export function registerMaterialsPageActions(host: MaterialsHostContext): Array<
             ? await tasks.enqueue({
                 scope: 'materials', queue: 'materials-export', concurrency: 1,
                 title: `物料导出：${project.name}`,
-                pausable: false, cancellable: false,
-                meta: { projectId: project.id, projectName: project.name },
+                pausable: false, cancellable: true,
+                meta: {
+                  workspaceId: 'materials',
+                  workspaceLabel: '物料',
+                  projectId: project.id,
+                  projectName: project.name,
+                },
                 run: runExport,
               }).done
             : await runExport()

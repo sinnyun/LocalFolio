@@ -7,7 +7,7 @@
 ## Architecture & Reuse
 
 - 当前插件定位为 DSH 的增量扩展插件。在实现任何新功能或新方法前，必须先进行以下两步评估：
-  1. **优先复用 DSH 底层能力**：拆解该功能是否可由 DSH 底层内置插件直接提供，或仅通过新增少量扩展插件即可实现，避免重复实现相同功能。
+  1. **优先复用 DSH 底层能力**：拆解该功能是否可由 DSH 底层内置插件直接提供，或仅通过新增少量扩展插件即可实现，避免重复实现相同功能。凡新增外部命令调用、文件/目录选择器、文档预览/缩略图、全文检索、定时调度、快捷键或浏览器大文件上传等能力前，**必须先查阅 [`docs/DSH-PLUGIN-REFERENCE.md`](docs/DSH-PLUGIN-REFERENCE.md) 的 §4（Seam 全景）与 §5（任务导向索引），并在 §7 核对 `本机 ✓` 列**；若选择自建，需说明不复用 DSH 已有能力的理由。
   2. **评估通用基础能力**：思考该能力是否可被多个其他项目或功能复用，判断是否需要将其抽象并提升为通用基础能力。
 - **遵循分层与 UI 流畅性原则**：开发时保持清晰的层次划分，将厚重的计算与耗时处理迁移到后端，或评估是否放入独立线程/异步任务中执行，避免阻塞主线程，确保前端 UI 始终流畅不卡顿。
 - **耗时任务接入任务监控面板**：处理所有需要一定时间才能完成的耗时任务时，都应接入现有的任务监控面板，提供实时任务进度反馈，并支持完整的暂停、继续、重试等任务控制与异常处理能力。
@@ -82,6 +82,7 @@ Single-context layout: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/dom
 ### Docs map
 
 - `README.md` — architecture, plugin inventory, install and "how to add a workspace" (the checklist at §5.4 is the one to follow).
+- `docs/DSH-PLUGIN-REFERENCE.md` — DSH 插件模型、121 条 Seam 全景（§4）、任务导向索引（§5）、Slot 体系（§6）与全量内置包清单（§7，按需 `grep`）。
 - `CHANGELOG.md` — what changed since the last working version; not a release log.
 - `docs/local-development.md` — 本地构建、链接挂载、报错对照、按插件验证（§5.1）与真机验收清单（§5.2）。
 - `docs/adr/` — why the shell / frame / workspace boundaries are where they are.

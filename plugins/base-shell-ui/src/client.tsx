@@ -449,7 +449,20 @@ export function createShellOverlayPlugin(options: CreateShellOverlayPluginOption
           )
         })
 
+        // Register optional global toggle command onto DSH ctx.shortcuts when available.
+        const shortcuts = (ctx as unknown as {
+          get(name: string): { register?(cmd: { id: string; label: string; binding: string | null; run: () => void }): () => void } | undefined
+        }).get('shortcuts')
+        const disposeShortcut =
+          shortcuts?.register?.({
+            id: 'localfolio.toggle-workbench',
+            label: '打开或收起 LocalFolio 工作台',
+            binding: null,
+            run: () => controller.toggle(),
+          }) ?? (() => {})
+
         return () => {
+          disposeShortcut()
           for (const d of disposeEntries) d?.()
           disposeFloating?.()
           disposeOverlay?.()

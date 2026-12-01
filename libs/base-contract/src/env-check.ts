@@ -166,11 +166,47 @@ export interface EnvImportResult {
   readonly cancelled: boolean
 }
 
+export interface EnvToolAggregateProbe {
+  readonly installed: boolean
+  readonly version: string | null
+  readonly binaryPath: string | null
+  readonly detail: string
+  readonly config?: EnvItemConfig | null
+}
+
+/**
+ * 上层插件向 `ctx.folioEnvCheck` 注册的依赖工具描述与回调，
+ * 让检测面板反转依赖方向：由需要该软件的插件自己提供状态、配置与路径回写。
+ */
+export interface EnvToolRegistration {
+  readonly id: string
+  readonly name: string
+  readonly category: 'archive' | 'search' | 'media' | 'material' | 'system'
+  readonly description: string
+  readonly homepage: string | null
+  readonly command: string
+  readonly versionArgs: readonly string[]
+  readonly parseVersion?: (raw: string) => string | null
+  readonly minimumVersion: string | null
+  readonly requirements: readonly EnvRequirement[]
+  readonly candidates?: (env: Readonly<Record<string, string | undefined>>) => readonly string[]
+  readonly installKind: 'managed-download' | 'installer-download' | 'manual'
+  readonly installLabel: string
+  readonly canImportLocal: boolean
+  readonly optional?: boolean
+  readonly readStatus?: () => Promise<EnvToolAggregateProbe | null>
+  readonly readConfig?: () => Promise<EnvItemConfig | null>
+  readonly configure?: (values: Readonly<Record<string, string>>) => Promise<void>
+  readonly applyBinaryPath?: (binaryPath: string) => Promise<string | null>
+  readonly probeApi?: () => Promise<{ readonly available: boolean; readonly detail: string } | null>
+}
+
 /**
  * Host Cordis service (`ctx.folioEnvCheck`) provided by `@folio/base-env-check-host`.
  * 统一回答「本地依赖装没装、版本够不够、怎么补」。
  */
 export interface FolioEnvCheckService {
+  registerItem?(spec: EnvToolRegistration): () => void
   scan(options?: {
     readonly refresh?: boolean
     readonly items?: readonly string[]
@@ -195,6 +231,36 @@ export interface FolioEnvCheckService {
   removeCustom(id: string): Promise<readonly EnvCustomItem[]>
   getSettings(): Promise<EnvCheckSettings>
   updateSettings(patch: Partial<EnvCheckSettings>): Promise<EnvCheckSettings>
+}
+
+/**
+ * 在上层 Host 插件的 `apply(ctx)` 中按可选子作用域向 `ctx.folioEnvCheck` 注册依赖项，
+ * 顺序无关且不阻塞未启用检测面板时的插件启动。
+ */
+export function registerEnvCheckItems(
+  ctx: unknown,
+  buildSpecs: () => readonly EnvToolRegistration[],
+  label = 'folio: register env-check items',
+): void {
+  const injectable = ctx as {
+    inject?: (
+      deps: string[],
+      cb: (scope: {
+        folioEnvCheck?: FolioEnvCheckService
+        effect: (fn: () => (() => void) | void, label?: string) => () => void
+      }) => void,
+    ) => void
+  }
+  injectable.inject?.(['folioEnvCheck'], scope => {
+    const envCheck = scope.folioEnvCheck
+    if (!envCheck?.registerItem) return
+    scope.effect(() => {
+      const disposers = buildSpecs().map(spec => envCheck.registerItem!(spec))
+      return () => {
+        for (const dispose of disposers.reverse()) dispose()
+      }
+    }, label)
+  })
 }
 
 /** 版本号比较：只按数字段比较，缺段按 0；无法解析的一段按 0 处理。 */

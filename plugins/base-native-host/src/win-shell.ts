@@ -443,3 +443,31 @@ foreach ($p in $items) {
     throw new FolioError('recycle_failed', `移入回收站失败: ${msg}`, 500)
   }
 }
+
+/** 在目标目录打开一个新的系统终端窗口（Windows 为 PowerShell）。 */
+export async function openTerminalAt(dirPath: string): Promise<{ readonly cwd: string }> {
+  const { normalized, stats } = await assertExistingPath(dirPath)
+  if (!stats.isDirectory()) {
+    throw new FolioError('not_a_directory', `目标不是文件夹: ${normalized}`, 400)
+  }
+  const detached = { detached: true, stdio: 'ignore' as const, windowsHide: false }
+  if (process.platform === 'win32') {
+    const quoted = normalized.replaceAll("'", "''")
+    const child = spawn(
+      'powershell.exe',
+      ['-NoLogo', '-NoExit', '-Command', `Set-Location -LiteralPath '${quoted}'`],
+      detached,
+    )
+    child.unref()
+    return { cwd: normalized }
+  }
+  if (process.platform === 'darwin') {
+    const child = spawn('open', ['-a', 'Terminal', normalized], detached)
+    child.unref()
+    return { cwd: normalized }
+  }
+  const terminal = process.env.TERMINAL || 'x-terminal-emulator'
+  const child = spawn(terminal, [], { ...detached, cwd: normalized })
+  child.unref()
+  return { cwd: normalized }
+}

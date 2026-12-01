@@ -21,13 +21,11 @@
       "immediately": true,
       "inject": [
         "@folio/base-ui-kit",
-        "@folio/base-collection-ui",
-        "@folio/base-metadata-ui"
+        "@folio/base-collection-ui"
       ],
       "external": [
         "@folio/base-ui-kit",
-        "@folio/base-collection-ui",
-        "@folio/base-metadata-ui"
+        "@folio/base-collection-ui"
       ]
     }
   },
@@ -45,7 +43,6 @@
     "@folio/base-contract": "workspace:*",
     "@folio/base-ui-kit": "workspace:*",
     "@folio/base-collection-ui": "workspace:*",
-    "@folio/base-metadata-ui": "workspace:*",
     "lucide-react": "^0.511.0"
   },
   "engines": {

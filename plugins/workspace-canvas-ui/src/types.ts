@@ -1,97 +1,17 @@
-export interface BoardMeta {
-  readonly id: string
-  readonly title: string
-  readonly createdAt: number
-  readonly updatedAt: number
-  readonly imageCount: number
-  readonly brokenCount: number
-}
-
-export interface BoardDocument {
-  readonly version: 1
-  readonly id: string
-  readonly snapshot: Record<string, unknown>
-  readonly updatedAt: number
-}
-
-export interface BoardSaveResult {
-  readonly meta: BoardMeta
-  readonly updatedAt: number
-  readonly strippedInlineCount: number
-}
-
-export interface LinkedImageInspectResult {
-  readonly path: string
-  readonly exists: boolean
-  readonly fileName: string
-  readonly ext: string
-  readonly mime: string
-  readonly size: number
-  readonly mtimeMs: number
-  readonly naturalWidth: number | null
-  readonly naturalHeight: number | null
-  readonly isImage: boolean
-}
-
-export interface LinkCheckEntry {
-  readonly path: string
-  readonly exists: boolean
-  readonly size: number | null
-  readonly mtimeMs: number | null
-}
-
-export interface BatchRelocateResult {
-  readonly folderPath: string
-  readonly scannedFiles: number
-  readonly matches: readonly {
-    readonly linkId: string
-    readonly inspected: LinkedImageInspectResult
-  }[]
-}
-
-export interface CanvasQuickFolder {
-  readonly id: string
-  readonly name: string
-  readonly path: string
-  readonly kind: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures'
-}
-
-export interface CanvasDriveInfo {
-  readonly name: string
-  readonly path: string
-}
-
-export interface CanvasRootsResult {
-  readonly homePath: string
-  readonly platform: string
-  readonly quickFolders: readonly CanvasQuickFolder[]
-  readonly drives: readonly CanvasDriveInfo[]
-}
-
-export interface CanvasDirEntry {
-  readonly name: string
-  readonly path: string
-  readonly isDir: boolean
-  readonly ext: string
-  readonly mime: string
-  readonly size: number
-  readonly mtimeMs: number
-}
-
-export interface CanvasListDirResult {
-  readonly path: string
-  readonly parentPath: string | null
-  readonly entries: readonly CanvasDirEntry[]
-  readonly truncated: boolean
-}
-
-export interface CanvasCacheStats {
-  readonly fileCount: number
-  readonly totalBytes: number
-  readonly maxBytes: number
-  readonly maxFiles: number
-  readonly tiers: readonly number[]
-}
+export type {
+  BatchRelocateResult,
+  BoardDocument,
+  BoardMeta,
+  BoardSaveResult,
+  CanvasCacheStats,
+  CanvasDirEntry,
+  CanvasDriveInfo,
+  CanvasListDirResult,
+  CanvasQuickFolder,
+  CanvasRootsResult,
+  LinkCheckEntry,
+  LinkedImageInspectResult,
+} from '@folio/base-contract/canvas'
 
 export interface FolioLinkMeta {
   readonly folioLink: true

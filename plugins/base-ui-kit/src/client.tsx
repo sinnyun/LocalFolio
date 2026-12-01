@@ -209,3 +209,26 @@ export {
   type LightboxItem,
   type LightboxProps,
 } from './components/lightbox.js'
+export {
+  copyTextToClipboard,
+  useCopyFeedback,
+  type UseCopyFeedbackResult,
+} from './clipboard.js'
+export {
+  StarRatingInput,
+  type StarRatingInputProps,
+} from './components/StarRatingInput.js'
+export {
+  TAG_COLOR_PALETTE,
+  TagChipsEditor,
+  StringTagChipsEditor,
+  ColoredTagChipsEditor,
+  type TagOption,
+  type TagChipsEditorProps,
+  type StringTagChipsEditorProps,
+  type ColoredTagChipsEditorProps,
+} from './components/TagChipsEditor.js'
+export {
+  AutoSaveNoteField,
+  type AutoSaveNoteFieldProps,
+} from './components/AutoSaveNoteField.js'

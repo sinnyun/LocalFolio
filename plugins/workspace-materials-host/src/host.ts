@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import {
   FolioError,
+  registerEnvCheckItems,
   type FolioFsService,
   type FolioNativeService,
   type FolioRuntimeService,
@@ -77,6 +78,7 @@ export function registerWorkspaceMaterialsHost(
 
   syncManager = createMaterialsSyncManager({
     bridge,
+    fs,
     getTrackedPaths: async () => {
       const ps = await store.listProjects()
       return ps.projects.flatMap(p => p.files.map(f => f.path))
@@ -305,6 +307,82 @@ export function apply(ctx: Context): void {
         tasks: ctx.folioTasks,
       }),
     'workspace-materials-host: actions + vectorcraft bridge + preview route',
+  )
+
+  registerEnvCheckItems(
+    ctx,
+    () => [
+      {
+        id: 'vectorcraft',
+        name: 'VectorCraft',
+        category: 'material',
+        description: '物料工作区的前台程序与 CLI：打开 .vectorcraft 文件、导出图片与多页 PDF。',
+        homepage: null,
+        command: 'vectorcraft-cli.exe',
+        versionArgs: ['--version'],
+        parseVersion: raw => /(\d+\.\d+(?:\.\d+)*)/.exec(raw)?.[1] ?? null,
+        minimumVersion: null,
+        requirements: [
+          { pluginId: '@folio/workspace-materials-host', label: '物料画板读写与导出' },
+          { pluginId: '@folio/workspace-materials-ui', label: '物料工作区界面' },
+        ],
+        installKind: 'manual',
+        installLabel: '打开官方下载页',
+        canImportLocal: false,
+        readStatus: async () => {
+          const status = await ctx.folioRuntime.executeAction<{
+            cliFound?: boolean
+            cliVersion?: string | null
+            cliPath?: string | null
+            appFound?: boolean
+            appPath?: string | null
+            settings?: { cliPath?: string; appPath?: string }
+          }>('materials.status', {}, { source: 'internal' })
+          if (typeof status?.cliFound !== 'boolean') return null
+          const rawCliVersion = status.cliVersion ?? null
+          const cliVersion = rawCliVersion
+            ? /(\d+(?:\.\d+)+)/.exec(rawCliVersion)?.[1] ?? rawCliVersion
+            : null
+          const pieces = [
+            status.cliFound ? `CLI${rawCliVersion ? ` ${rawCliVersion}` : ''}` : 'CLI 未找到',
+            status.appFound ? '前台程序已找到' : '前台程序未找到',
+          ]
+          return {
+            installed: Boolean(status.cliFound || status.appFound),
+            version: cliVersion,
+            binaryPath: status.cliPath ?? status.appPath ?? null,
+            detail: `物料插件报告：${pieces.join('，')}`,
+            config: {
+              actionId: 'materials.settings.update',
+              fields: [
+                {
+                  id: 'cliPath',
+                  label: 'vectorcraft-cli.exe 路径',
+                  actionField: 'cliPath',
+                  value: status.settings?.cliPath ? String(status.settings.cliPath) : null,
+                  placeholder: '留空自动探测 Program Files\\VectorCraft',
+                  kind: 'text',
+                  hint: 'CLI 负责导出与实时控制通道',
+                },
+                {
+                  id: 'appPath',
+                  label: 'vectorcraft.exe 路径',
+                  actionField: 'appPath',
+                  value: status.settings?.appPath ? String(status.settings.appPath) : null,
+                  placeholder: '留空自动探测 Program Files\\VectorCraft',
+                  kind: 'text',
+                  hint: '前台程序负责打开 .vectorcraft 文件',
+                },
+              ],
+            },
+          }
+        },
+        configure: async values => {
+          await ctx.folioRuntime.executeAction('materials.settings.update', values, { source: 'internal' })
+        },
+      },
+    ],
+    'workspace-materials-host: register VectorCraft onto folioEnvCheck',
   )
 }
 

@@ -19,6 +19,8 @@ import {
 } from '../format.js'
 import type { FileEntry, PaneId, PaneState, TagDef } from '../types.js'
 import type { FilesOpsValue } from '../hooks/use-files-ops.js'
+import { useFilesExtensions } from '../extension-registry.js'
+import { FileEntryExtensionBadges } from './FilesExtensionSlot.js'
 import { FileThumbnail } from './FileIcon.js'
 
 export interface FileEntryCardProps {
@@ -59,6 +61,11 @@ export const FileEntryCard = React.memo(function FileEntryCard({
 }: FileEntryCardProps): React.ReactElement {
   const meta = useFileMetaRecord(entry.path)
   const thumbRevision = useFileThumbRevision(entry.path)
+  const extensions = useFilesExtensions()
+  const badgeExtensions = React.useMemo(
+    () => extensions.filter(ext => typeof ext.renderCardBadges === 'function'),
+    [extensions],
+  )
 
   const metaBadges = React.useMemo(() => {
     if (!meta) return null
@@ -156,7 +163,12 @@ export const FileEntryCard = React.memo(function FileEntryCard({
           <span className="truncate font-medium">{entry.name}</span>
           {archiveBadge}
         </div>
-        <div className="min-w-0">{metaBadges}</div>
+        <div className="min-w-0">
+          {metaBadges}
+          {badgeExtensions.length > 0 ? (
+            <FileEntryExtensionBadges entry={entry} extensions={badgeExtensions} />
+          ) : null}
+        </div>
         <span className="truncate text-[11px] text-muted-foreground">
           {categoryLabel(entry.category)}
         </span>
@@ -206,6 +218,9 @@ export const FileEntryCard = React.memo(function FileEntryCard({
           {archiveBadge}
         </div>
         {metaBadges}
+        {badgeExtensions.length > 0 ? (
+          <FileEntryExtensionBadges entry={entry} extensions={badgeExtensions} />
+        ) : null}
       </div>
     </button>
   )

@@ -8,6 +8,7 @@ import {
   type ManagedFolioRuntime,
 } from '../../../base-runtime-host/src/host.js'
 import { createFolioStorageService } from '../../../base-storage-host/src/host.js'
+import { createFolioEagleService } from '../../../bridge-eagle-host/src/host.js'
 import {
   buildCleanLaunchEnv,
   createEagleLinksService,
@@ -204,7 +205,7 @@ describe('@folio/feature-canvas-eagle-host', () => {
     }) as typeof fetch
 
     const service = createEagleLinksService({
-      fetchImpl: stubFetch,
+      eagle: createFolioEagleService({ fetchImpl: stubFetch }),
       openUrlImpl: async deepLink => {
         openedUrls.push(deepLink)
         return { strippedElectronRunAsNode: true }

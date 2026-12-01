@@ -1,0 +1,29 @@
+{
+  "name": "@folio/base-llm-host",
+  "version": "0.3.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH base host plugin wrapping DSH ctx.llm & agentDefaultModel into ctx.folioLlm (provider/model enumeration, default route resolution, streaming text aggregation, and timeout/abort control).",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "icon.svg",
+    "docs"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.0"
+  },
+  "devDependencies": {
+    "@folio/base-contract": "workspace:*"
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.5"
+  }
+}

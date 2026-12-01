@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { openDependencyCheckPanel } from '@folio/base-contract'
+import { openDependencyCheckPanel, type TaskSnapshot } from '@folio/base-contract'
+import { rpcCall } from '@folio/base-contract/rpc'
 import { createArchiveProjectsExtension } from './archive-extension.js'
 
 export const name = 'feature-archive-ui'
@@ -11,7 +12,15 @@ export function apply(ctx: Context): void {
     const extension = createArchiveProjectsExtension({
       openDependencyCheck: () => openDependencyCheckPanel(ctx.folioShell),
     })
-    return ctx.folioProjects.registerExtension(extension)
+    const disposeExtension = ctx.folioProjects.registerExtension(extension)
+    const disposeRebuilder =
+      ctx.folioProjects.registerArchiveThumbsRebuilder?.(({ projectId, relPaths }) =>
+        rpcCall<{ task: TaskSnapshot }>('archive.project.rebuildThumbs', { projectId, relPaths }),
+      ) ?? (() => {})
+    return () => {
+      disposeRebuilder()
+      disposeExtension()
+    }
   }, 'feature-archive-ui: register archive extension onto folioProjects')
 }
 

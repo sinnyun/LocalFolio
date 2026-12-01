@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import {
   FolioError,
+  registerEnvCheckItems,
   type FolioNativeService,
   type FolioProjectsHostService,
   type FolioRuntimeService,
@@ -215,6 +216,79 @@ export function apply(ctx: Context): void {
       'feature-archive-host: attach ProjectFileResolver onto folioProjectsHost',
     )
   })
+
+  registerEnvCheckItems(
+    ctx,
+    () => [
+      {
+        id: 'zpaqfranz',
+        name: 'zpaqfranz',
+        category: 'archive',
+        description: 'ZPAQ 去重归档引擎，项目库打包、校验与按需提取都依赖它。',
+        homepage: 'https://github.com/fcorbelli/zpaqfranz/releases',
+        command: 'zpaqfranz.exe',
+        versionArgs: ['-v'],
+        parseVersion: raw =>
+          /zpaqfranz\s+v?([0-9]+(?:\.[0-9]+)*[a-z]?)/i.exec(raw)?.[1] ??
+          /\bversion\s+v?([0-9]+(?:\.[0-9]+)*[a-z]?)/i.exec(raw)?.[1] ??
+          null,
+        minimumVersion: '65.11',
+        requirements: [
+          { pluginId: '@folio/feature-archive-host', label: '项目去重归档与校验' },
+          { pluginId: '@folio/feature-archive-ui', label: '归档包导出与提取界面' },
+        ],
+        installKind: 'managed-download',
+        installLabel: '一键下载安装',
+        canImportLocal: true,
+        readStatus: async () => {
+          const status = await ctx.folioRuntime.executeAction<{
+            installed?: boolean
+            version?: string | null
+            binaryPath?: string | null
+            source?: string
+            supportsChunkBackup?: boolean
+            settings?: { customBinaryPath?: string }
+          }>('archive.tool.status', {}, { source: 'internal' })
+          if (typeof status?.installed !== 'boolean') return null
+          const chunk = status.supportsChunkBackup ? '，支持分卷追加' : ''
+          const custom = status.settings?.customBinaryPath?.trim()
+          return {
+            installed: status.installed,
+            version: status.version ?? null,
+            binaryPath: status.binaryPath ?? null,
+            detail: status.installed
+              ? `归档插件报告可用（${status.source ?? 'none'}${chunk}）`
+              : '归档插件报告未找到可用 zpaqfranz',
+            config: {
+              actionId: 'archive.settings.update',
+              fields: [
+                {
+                  id: 'customBinaryPath',
+                  label: '自定义 zpaqfranz.exe 路径',
+                  actionField: 'customBinaryPath',
+                  value: custom ? custom : null,
+                  placeholder: '留空自动使用系统 PATH 或托管副本',
+                  kind: 'text',
+                },
+              ],
+            },
+          }
+        },
+        configure: async values => {
+          await ctx.folioRuntime.executeAction('archive.settings.update', values, { source: 'internal' })
+        },
+        applyBinaryPath: async binaryPath => {
+          await ctx.folioRuntime.executeAction(
+            'archive.settings.update',
+            { customBinaryPath: binaryPath },
+            { source: 'internal' },
+          )
+          return '已写回 archive.settings.update'
+        },
+      },
+    ],
+    'feature-archive-host: register zpaqfranz onto folioEnvCheck',
+  )
 }
 
 export default { name, inject, apply }

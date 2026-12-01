@@ -14,6 +14,7 @@ import {
   type EnvImportResult,
   type EnvItemStatus,
   type EnvScanResult,
+  type EnvToolRegistration,
   type FolioEnvCheckService,
   type FolioEagleService,
   type FolioNativeService,
@@ -131,6 +132,64 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
 
   let cache: { readonly at: number; readonly items: readonly EnvItemStatus[] } | null = null
   let inflightScan: Promise<EnvScanResult> | null = null
+  const registeredItems = new Map<string, EnvToolRegistration>()
+
+  interface EffectiveEnvItem extends BuiltinEnvItem {
+    readonly registered?: EnvToolRegistration
+  }
+
+  const mergeWithRegistration = (
+    reg: EnvToolRegistration,
+    fallback?: BuiltinEnvItem | null,
+  ): EffectiveEnvItem => ({
+    id: reg.id,
+    name: reg.name,
+    category: reg.category,
+    description: reg.description,
+    homepage: reg.homepage,
+    command: reg.command,
+    versionArgs: reg.versionArgs,
+    parseVersion: reg.parseVersion ?? fallback?.parseVersion ?? firstVersionNumber,
+    minimumVersion: reg.minimumVersion,
+    requirements: reg.requirements,
+    candidates: reg.candidates ?? fallback?.candidates ?? (() => []),
+    installKind: reg.installKind,
+    installLabel: reg.installLabel,
+    canImportLocal: reg.canImportLocal,
+    optional: reg.optional,
+    download: fallback?.download,
+    aggregate: fallback?.aggregate,
+    configFrom: fallback?.configFrom,
+    applyPath: fallback?.applyPath,
+    probeLocalApi: fallback?.probeLocalApi,
+    registered: reg,
+  })
+
+  const resolveEffectiveItem = (id: string): EffectiveEnvItem | null => {
+    const reg = registeredItems.get(id)
+    const fallback = findBuiltinItem(id)
+    if (reg) return mergeWithRegistration(reg, fallback)
+    return fallback
+  }
+
+  const listEffectiveItems = (
+    onlyIds?: readonly string[],
+    showOptional = true,
+  ): readonly EffectiveEnvItem[] => {
+    const merged = new Map<string, EffectiveEnvItem>()
+    for (const fallback of builtinEnvItems()) {
+      const reg = registeredItems.get(fallback.id)
+      merged.set(fallback.id, reg ? mergeWithRegistration(reg, fallback) : fallback)
+    }
+    for (const reg of registeredItems.values()) {
+      if (!merged.has(reg.id)) {
+        merged.set(reg.id, mergeWithRegistration(reg, null))
+      }
+    }
+    const all = Array.from(merged.values())
+    if (!onlyIds) return showOptional ? all : all.filter(item => !item.optional)
+    return all.filter(item => onlyIds.includes(item.id))
+  }
 
   const toolsRoot = (id: string): string => storage.dataPath('tools', id)
 
@@ -183,11 +242,27 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     }
   }
 
-  /** 问拥有该软件的插件要状态；动作不在（插件未启用）就返回 null，交给路径探测。 */
+  /** 问拥有该软件的插件要状态；优先走注册回调，其次兼容动作表，均缺席时退回路径探测。 */
   const readAggregate = async (
-    item: BuiltinEnvItem,
+    item: EffectiveEnvItem,
     timeoutMs: number,
   ): Promise<{ readonly probe: AggregatedProbe; readonly failure: string | null } | null> => {
+    if (item.registered?.readStatus) {
+      try {
+        const probed = await withTimeout(
+          item.registered.readStatus(),
+          timeoutMs,
+          `${item.id}.readStatus`,
+        )
+        if (!probed) return null
+        return { probe: probed, failure: null }
+      } catch (error) {
+        return {
+          probe: { installed: false, version: null, binaryPath: null, detail: '' },
+          failure: errorMessage(error),
+        }
+      }
+    }
     if (!item.aggregate) return null
     if (!runtime.getAction(item.aggregate.actionId)) return null
     try {
@@ -205,9 +280,18 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
   }
 
   const readConfigFrom = async (
-    spec: NonNullable<BuiltinEnvItem['configFrom']>,
+    item: EffectiveEnvItem,
     timeoutMs: number,
   ): Promise<EnvItemStatus['config']> => {
+    if (item.registered?.readConfig) {
+      try {
+        return await withTimeout(item.registered.readConfig(), timeoutMs, `${item.id}.readConfig`)
+      } catch {
+        return null
+      }
+    }
+    const spec = item.configFrom
+    if (!spec) return null
     if (!runtime.getAction(spec.actionId)) return null
     try {
       const data = await withTimeout(
@@ -221,17 +305,29 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     }
   }
 
-  const probeBuiltin = async (item: BuiltinEnvItem, settings: EnvCheckSettings): Promise<EnvItemStatus> => {
+  const probeBuiltin = async (item: EffectiveEnvItem, settings: EnvCheckSettings): Promise<EnvItemStatus> => {
     const startedAt = now()
     const timeoutMs = settings.probeTimeoutMs
 
     const aggregate = await readAggregate(item, timeoutMs)
-    const config =
-      aggregate?.probe.config ??
-      (item.configFrom ? await readConfigFrom(item.configFrom, timeoutMs) : null)
+    const config = aggregate?.probe.config ?? (await readConfigFrom(item, timeoutMs))
     let apiDetail: string | null = null
     let apiAvailable = false
-    if (item.probeLocalApi === 'eagle' && deps.eagle) {
+    if (item.registered?.probeApi) {
+      try {
+        const apiProbe = await withTimeout(
+          item.registered.probeApi(),
+          timeoutMs,
+          `${item.id}.probeApi`,
+        )
+        if (apiProbe) {
+          apiAvailable = apiProbe.available
+          apiDetail = apiProbe.detail
+        }
+      } catch (error) {
+        apiDetail = `${item.name} API 探测失败：${errorMessage(error)}`
+      }
+    } else if (item.probeLocalApi === 'eagle' && deps.eagle) {
       try {
         apiAvailable = await withTimeout(deps.eagle.ping(), timeoutMs, 'Eagle Web API ping')
         apiDetail = apiAvailable
@@ -341,7 +437,7 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
   }): Promise<EnvScanResult> => {
     const settings = await settingsStore.read()
     const customs = await readCustomItems()
-    const builtins = customFilterBuiltins(options.items, settings.showOptional)
+    const builtins = listEffectiveItems(options.items, settings.showOptional)
     const wantedCustoms = options.items
       ? customs.filter(item => options.items!.includes(item.id))
       : customs
@@ -368,18 +464,25 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
       if (hit) return hit
     }
     const settings = await settingsStore.read()
-    const builtin = findBuiltinItem(id)
+    const builtin = resolveEffectiveItem(id)
     if (builtin) return probeBuiltin(builtin, settings)
     const record = (await readCustomItems()).find(item => item.id === id)
     if (!record) throw new FolioError('env_item_not_found', `未知的检测项：${id}`, 404)
     return probeCustom(record, settings)
   }
 
-  /** 只对托管项写回依赖方配置；动作缺席时明确告诉调用方「已落位但未自动接入」。 */
+  /** 只对托管项写回依赖方配置；优先走注册回调，动作缺席时明确告诉调用方「已落位但未自动接入」。 */
   const applyBinaryToDependents = async (
-    item: BuiltinEnvItem,
+    item: EffectiveEnvItem,
     binaryPath: string,
   ): Promise<string | null> => {
+    if (item.registered?.applyBinaryPath) {
+      try {
+        return await item.registered.applyBinaryPath(binaryPath)
+      } catch (error) {
+        return `已落位，但写回 ${item.name} 配置失败：${errorMessage(error)}`
+      }
+    }
     if (!item.applyPath) return null
     if (!runtime.getAction(item.applyPath.actionId)) {
       return `${item.name} 已落位，但 ${item.applyPath.actionId} 不可用（依赖插件未启用），需要手动在对应插件里配置路径`
@@ -418,6 +521,19 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
   }
 
   const service: ManagedEnvCheckService = {
+    registerItem(spec) {
+      registeredItems.set(spec.id, spec)
+      cache = null
+      runtime.events.emitInvalidate('envcheck')
+      return () => {
+        if (registeredItems.get(spec.id) === spec) {
+          registeredItems.delete(spec.id)
+          cache = null
+          runtime.events.emitInvalidate('envcheck')
+        }
+      }
+    },
+
     async scan(options = {}) {
       if (!options.refresh && cache && now() - cache.at < SCAN_CACHE_MS && !options.items) {
         return {
@@ -438,7 +554,7 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     scanItem,
 
     async install(id) {
-      const item = findBuiltinItem(id)
+      const item = resolveEffectiveItem(id)
       if (!item) throw new FolioError('env_item_not_found', `未知的检测项：${id}`, 404)
       if (item.installKind !== 'managed-download' || !item.download) {
         return {
@@ -496,7 +612,7 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     },
 
     async importLocal(id, filePath) {
-      const item = findBuiltinItem(id)
+      const item = resolveEffectiveItem(id)
       if (!item) throw new FolioError('env_item_not_found', `未知的检测项：${id}`, 404)
       if (!item.canImportLocal || item.installKind !== 'managed-download') {
         throw new FolioError('env_import_unsupported', `${item.name} 不支持手动导入可执行文件`, 400)
@@ -529,7 +645,7 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     },
 
     async configure(id, values) {
-      const item = findBuiltinItem(id)
+      const item = resolveEffectiveItem(id)
       if (!item) throw new FolioError('env_item_not_found', `未知的检测项：${id}`, 404)
       const current = await scanItem(id, true)
       if (!current.config) {
@@ -540,13 +656,6 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
         )
       }
       const { actionId, fields } = current.config
-      if (!runtime.getAction(actionId)) {
-        throw new FolioError(
-          'env_config_unavailable',
-          `${item.name} 的配置动作 ${actionId} 不可用（依赖插件未启用）`,
-          503,
-        )
-      }
       const payload: Record<string, string> = {}
       for (const field of fields) {
         const next = values[field.id]
@@ -557,14 +666,25 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
       if (Object.keys(payload).length === 0) {
         throw new FolioError('env_config_empty', '没有要保存的配置项', 400)
       }
-      await runtime.executeAction(actionId, payload, { source: 'internal' })
+      if (item.registered?.configure) {
+        await item.registered.configure(payload)
+      } else {
+        if (!runtime.getAction(actionId)) {
+          throw new FolioError(
+            'env_config_unavailable',
+            `${item.name} 的配置动作 ${actionId} 不可用（依赖插件未启用）`,
+            503,
+          )
+        }
+        await runtime.executeAction(actionId, payload, { source: 'internal' })
+      }
       cache = null
       runtime.events.emitInvalidate('envcheck')
       return scanItem(id, true)
     },
 
     async reveal(id) {
-      const builtin = findBuiltinItem(id)
+      const builtin = resolveEffectiveItem(id)
       if (builtin) {
         const managed = managedCandidates(builtin).find(candidate => candidate.length > 0)
         const status = await scanItem(id, true)
@@ -582,7 +702,7 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
     },
 
     async openHomepage(id) {
-      const builtin = findBuiltinItem(id)
+      const builtin = resolveEffectiveItem(id)
       const homepage = builtin?.homepage ?? (await readCustomItems()).find(item => item.id === id)?.homepage ?? null
       if (!homepage) {
         throw new FolioError('env_homepage_missing', '该检测项没有登记官方下载页', 404)
@@ -661,16 +781,6 @@ export function createEnvCheckService(deps: EnvCheckServiceDeps): ManagedEnvChec
   }
 
   return service
-}
-
-/** `items` 过滤只用于「刷新单项」这类调用，未指定时返回全部内置项。 */
-function customFilterBuiltins(
-  items?: readonly string[],
-  showOptional = true,
-): readonly BuiltinEnvItem[] {
-  const all = builtinEnvItems()
-  if (!items) return showOptional ? all : all.filter(item => !item.optional)
-  return all.filter(item => items.includes(item.id))
 }
 
 function errorStatus(item: BuiltinEnvItem, error: unknown, startedAt: number): EnvItemStatus {

@@ -122,10 +122,30 @@ export interface NativeShellContextMenuResult {
   readonly error?: string
 }
 
+export interface NativeSubprocessOptions {
+  readonly command: string
+  readonly args?: readonly string[]
+  readonly cwd?: string
+  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly timeoutMs?: number
+  readonly maxOutputBytes?: number
+  readonly signal?: AbortSignal
+  readonly windowsHide?: boolean
+}
+
+export interface NativeSubprocessResult {
+  readonly code: number | null
+  readonly stdout: string
+  readonly stderr: string
+  readonly timedOut: boolean
+  readonly backend: 'dsh-subprocess' | 'node-spawn'
+}
+
 /**
  * Host Cordis service (`ctx.folioNative`) provided by `@folio/base-native-host`.
  * Centralizes Windows native Shell/WIC thumbnail & proxy worker pools,
- * OS file/folder pickers, explorer reveal, default-app open, and hidden attributes.
+ * OS file/folder pickers, explorer reveal, default-app open, terminal launch,
+ * managed subprocess execution, and hidden attributes.
  */
 export interface FolioNativeService {
   getThumbnail(
@@ -153,6 +173,8 @@ export interface FolioNativeService {
   pickSaveFile?(options?: NativePickSaveFileOptions): Promise<NativePickSaveFileResult>
   revealPath(targetPath: string): Promise<{ readonly revealedPath: string }>
   openPath(targetPath: string): Promise<{ readonly openedPath: string }>
+  openTerminalAt?(dirPath: string): Promise<{ readonly cwd: string }>
+  runSubprocess?(options: NativeSubprocessOptions): Promise<NativeSubprocessResult>
   /**
    * 用系统 Quick Look 预览文件（Windows 为 QL-Win，macOS 为 `qlmanage`）。
    * 幂等：重复预览同一文件不会关闭已经打开的窗口。

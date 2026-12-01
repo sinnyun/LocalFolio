@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { copyTextToClipboard } from '@folio/base-metadata-ui/client'
 import {
   AlertCircle,
   CheckCircle2,
@@ -23,6 +22,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  copyTextToClipboard,
 } from '@folio/base-ui-kit/client'
 import { useProjects } from '../context.js'
 import { formatDateTime } from '../format.js'

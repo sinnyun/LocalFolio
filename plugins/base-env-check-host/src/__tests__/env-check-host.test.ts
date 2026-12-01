@@ -633,3 +633,60 @@ describe('安装入口', () => {
     await expect(service.scanItem('nope')).rejects.toThrow(/未知的检测项/)
   })
 })
+
+describe('上层插件反转注册（registerItem）', () => {
+  it('优先读取动态注册的状态与配置回调，注销后自动回退/移除', async () => {
+    const root = await makeTempDir('lf-env-register-')
+    const { service } = createService({ root })
+    let configuredPort = '8080'
+
+    const disposeCustomTool = service.registerItem?.({
+      id: 'demo-tool',
+      name: 'Demo Tool',
+      category: 'system',
+      description: '动态注册的外部工具',
+      homepage: null,
+      command: 'demo-tool.exe',
+      versionArgs: ['--version'],
+      minimumVersion: '1.0',
+      requirements: [{ pluginId: '@folio/demo-plugin', label: '示例能力' }],
+      installKind: 'manual',
+      installLabel: '手动安装',
+      canImportLocal: false,
+      readStatus: async () => ({
+        installed: true,
+        version: '2.1.0',
+        binaryPath: 'C:\\Tools\\demo-tool.exe',
+        detail: `插件主动上报：端口 ${configuredPort}`,
+        config: {
+          actionId: 'demo.configure',
+          fields: [
+            {
+              id: 'port',
+              label: '端口',
+              actionField: 'port',
+              value: configuredPort,
+              placeholder: '8080',
+              kind: 'text',
+            },
+          ],
+        },
+      }),
+      configure: async values => {
+        if (typeof values.port === 'string') configuredPort = values.port
+      },
+    })
+    expect(typeof disposeCustomTool).toBe('function')
+
+    const first = await service.scanItem('demo-tool', true)
+    expect(first.installed).toBe(true)
+    expect(first.state).toBe('ok')
+    expect(first.detail).toContain('端口 8080')
+
+    const afterConfig = await service.configure('demo-tool', { port: '9090' })
+    expect(afterConfig.detail).toContain('端口 9090')
+
+    disposeCustomTool!()
+    await expect(service.scanItem('demo-tool', true)).rejects.toThrow(/未知的检测项/)
+  })
+})

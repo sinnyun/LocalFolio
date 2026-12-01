@@ -307,4 +307,48 @@ describe('@folio/base-thumbs-host', () => {
     tasksHost.dispose()
     runtime.dispose()
   })
+
+  it('uses DSH officeKit provider for Office docs when available and falls back when absent', async () => {
+    const tmpDir = await makeTempDir()
+    const storage = createFolioStorageService({ dataDir: path.join(tmpDir, 'appdata') })
+    const runtime = createFolioRuntimeService({ storage, admit: () => true, trustedOrigins: [] })
+    const tasksHost = registerBaseTasksHost({ runtime })
+    const docxPath = path.join(tmpDir, 'spec.docx')
+    await fsp.writeFile(docxPath, Buffer.from('PK\x03\x04'))
+
+    let officeAvailable = true
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    const thumbsHost = registerBaseThumbsHost({
+      runtime,
+      native: createMockNative(),
+      tasks: tasksHost.service,
+      storage,
+      getOfficeKit: () =>
+        officeAvailable
+          ? {
+              async renderImages(req) {
+                expect(req.extension).toBe('docx')
+                const bytes = await req.source()
+                expect(bytes.length).toBeGreaterThan(0)
+                return { images: [pngBytes] }
+              },
+            }
+          : undefined,
+    })
+
+    const hit = await thumbsHost.service.generate({ filePath: docxPath, maxDim: 256 })
+    expect(hit?.providerId).toBe('dsh-office-kit')
+    const [readyEntry] = await thumbsHost.service.queryStatus([docxPath])
+    expect(readyEntry?.status).toBe('READY')
+
+    officeAvailable = false
+    const missPath = path.join(tmpDir, 'other.docx')
+    await fsp.writeFile(missPath, Buffer.from('PK\x03\x04'))
+    const miss = await thumbsHost.service.generate({ filePath: missPath, maxDim: 256 })
+    expect(miss).toBeNull()
+
+    thumbsHost.dispose()
+    tasksHost.dispose()
+    runtime.dispose()
+  })
 })

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import {
   FolioError,
   defineAction,
+  registerEnvCheckItems,
   type BoundedQueue,
   type FolioNativeService,
   type FolioRuntimeService,
@@ -31,6 +32,7 @@ import {
   type ThumbIndexRecord,
 } from './index-store.js'
 import { createBuiltinThumbProviders } from './providers.js'
+import { createOfficeKitThumbProvider, type DshOfficeKitLike } from './office-provider.js'
 import { createThumbPipeline } from './thumb-pipeline.js'
 import { createThumbToolRegistry, type ThumbToolRegistry } from './tools.js'
 
@@ -43,6 +45,7 @@ export interface CreateFolioThumbsServiceOptions {
   readonly heavyAvoidBytes?: number
   readonly includeBuiltinProviders?: boolean
   readonly tools?: ThumbToolRegistry
+  readonly getOfficeKit?: () => DshOfficeKitLike | null | undefined
 }
 
 export interface ManagedFolioThumbsService extends FolioThumbsService {
@@ -108,6 +111,9 @@ export function createFolioThumbsService(
       heavyAvoidBytes: options.heavyAvoidBytes ?? HEAVY_DESIGN_AVOID_BYTES,
     })) {
       registerProvider(builtin)
+    }
+    if (options.getOfficeKit) {
+      registerProvider(createOfficeKitThumbProvider(options.getOfficeKit))
     }
   }
 
@@ -444,6 +450,7 @@ export interface RegisterBaseThumbsHostOptions {
   readonly tasks: FolioTasksService
   readonly storage?: FolioStorageService
   readonly concurrency?: number
+  readonly getOfficeKit?: () => DshOfficeKitLike | null | undefined
 }
 
 export function registerBaseThumbsHost(options: RegisterBaseThumbsHostOptions): {
@@ -455,6 +462,7 @@ export function registerBaseThumbsHost(options: RegisterBaseThumbsHostOptions): 
     tasks: options.tasks,
     storage: options.storage,
     concurrency: options.concurrency,
+    getOfficeKit: options.getOfficeKit,
   })
 
   const enqueueAutoBatch = (input: {
@@ -662,6 +670,10 @@ export function apply(ctx: Context): void {
       native: ctx.folioNative,
       tasks: ctx.folioTasks,
       storage: ctx.folioStorage,
+      getOfficeKit: () =>
+        (ctx as unknown as { get?: (k: string) => unknown }).get?.('officeKit') as
+          | DshOfficeKitLike
+          | undefined,
     })
     const disposeProvide = ctx.provide('folioThumbs', host.service)
     return () => {
@@ -669,6 +681,105 @@ export function apply(ctx: Context): void {
       host.dispose()
     }
   }, 'base-thumbs-host: provide folioThumbs')
+
+  const readThumbTool = async (id: 'ffmpeg' | 'magick') => {
+    const payload = await ctx.folioRuntime.executeAction<{
+      tools?: readonly ThumbExternalToolInfo[]
+      settings?: { magickPath?: string; ffmpegPath?: string }
+    }>('thumbs.tools.status', {}, { source: 'internal' })
+    const tool = payload?.tools?.find(entry => entry.id === id)
+    if (!tool) return null
+    const field = id === 'magick' ? 'magickPath' : 'ffmpegPath'
+    const configured = payload?.settings?.[field] ?? ''
+    return {
+      installed: tool.available,
+      version: tool.version,
+      binaryPath: tool.binaryPath,
+      detail: tool.available
+        ? `缩略图插件报告可用（${tool.source}${tool.version ? ` ${tool.version}` : ''}）`
+        : '缩略图插件报告未安装',
+      config: {
+        actionId: 'thumbs.tools.config',
+        fields: [
+          {
+            id: field,
+            label: `${id === 'magick' ? 'magick.exe' : 'ffmpeg.exe'} 路径`,
+            actionField: field,
+            value: configured.length > 0 ? configured : null,
+            placeholder: '留空自动探测 PATH 与常见安装目录',
+            kind: 'text' as const,
+          },
+        ],
+      },
+    }
+  }
+
+  registerEnvCheckItems(
+    ctx,
+    () => [
+      {
+        id: 'ffmpeg',
+        name: 'FFmpeg',
+        category: 'media',
+        description: '视频关键帧抽帧，让视频文件也有缩略图。',
+        homepage: 'https://www.gyan.dev/ffmpeg/builds/',
+        command: 'ffmpeg.exe',
+        versionArgs: ['-version'],
+        parseVersion: raw => /ffmpeg\s+version\s+(\d+(?:\.\d+)+)/i.exec(raw)?.[1] ?? null,
+        minimumVersion: '4.0',
+        requirements: [
+          { pluginId: '@folio/base-thumbs-host', label: '视频缩略图（L2 抽帧）' },
+          { pluginId: '@folio/workspace-projects-ui', label: '项目库视频封面' },
+        ],
+        installKind: 'managed-download',
+        installLabel: '一键下载安装',
+        canImportLocal: true,
+        readStatus: () => readThumbTool('ffmpeg'),
+        configure: async values => {
+          await ctx.folioRuntime.executeAction('thumbs.tools.config', values, { source: 'internal' })
+        },
+        applyBinaryPath: async binaryPath => {
+          await ctx.folioRuntime.executeAction(
+            'thumbs.tools.config',
+            { ffmpegPath: binaryPath },
+            { source: 'internal' },
+          )
+          return '已写回 thumbs.tools.config'
+        },
+      },
+      {
+        id: 'imagemagick',
+        name: 'ImageMagick',
+        category: 'media',
+        description: '设计格式抽层（PSD / TIFF / AI / PDF 等），大文件缩略图的关键一环。',
+        homepage: 'https://imagemagick.org/script/download.php#windows',
+        command: 'magick.exe',
+        versionArgs: ['-version'],
+        parseVersion: raw => /ImageMagick\s+(\d+(?:\.\d+)+)/i.exec(raw)?.[1] ?? null,
+        minimumVersion: '7.0',
+        requirements: [
+          { pluginId: '@folio/base-thumbs-host', label: '设计格式缩略图（L2 抽层）' },
+          { pluginId: '@folio/workspace-projects-ui', label: '项目库 PSD / PDF 封面' },
+        ],
+        installKind: 'managed-download',
+        installLabel: '一键下载安装',
+        canImportLocal: true,
+        readStatus: () => readThumbTool('magick'),
+        configure: async values => {
+          await ctx.folioRuntime.executeAction('thumbs.tools.config', values, { source: 'internal' })
+        },
+        applyBinaryPath: async binaryPath => {
+          await ctx.folioRuntime.executeAction(
+            'thumbs.tools.config',
+            { magickPath: binaryPath },
+            { source: 'internal' },
+          )
+          return '已写回 thumbs.tools.config'
+        },
+      },
+    ],
+    'base-thumbs-host: register FFmpeg and ImageMagick onto folioEnvCheck',
+  )
 }
 
 export default { name, inject, apply }

@@ -202,6 +202,7 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
     aiPromptStore,
     readLlm,
     readDefaultModel,
+    readFolioLlm,
     resolveProjectById,
     runScanInWorker,
     extractSingleProjectWithAi,
@@ -216,7 +217,7 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
         title: '检查 DSH 模型连接与可用 AI 路由',
         tier: 'read',
         input: z.object({}).default({}),
-        run: async () => getAiStatus(readLlm(), readDefaultModel()),
+        run: async () => getAiStatus(readLlm(), readDefaultModel(), readFolioLlm?.()),
       }),
     ),
 
@@ -268,10 +269,15 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
           if (!summary) {
             throw new FolioError('project_not_found', `项目不存在: ${input.projectId}`, 404)
           }
-          await resolveAiRoute(readLlm(), readDefaultModel(), {
-            provider: input.provider,
-            model: input.model,
-          })
+          await resolveAiRoute(
+            readLlm(),
+            readDefaultModel(),
+            {
+              provider: input.provider,
+              model: input.model,
+            },
+            readFolioLlm?.(),
+          )
           const handle = tasks.enqueue({
             scope: 'projects',
             queue: 'projects-ai',
@@ -320,10 +326,15 @@ export function registerProjectAiBatchActions(deps: ProjectActionDeps): (() => v
           retryOf: z.string().optional(),
         }),
         run: async input => {
-          await resolveAiRoute(readLlm(), readDefaultModel(), {
-            provider: input.provider,
-            model: input.model,
-          })
+          await resolveAiRoute(
+            readLlm(),
+            readDefaultModel(),
+            {
+              provider: input.provider,
+              model: input.model,
+            },
+            readFolioLlm?.(),
+          )
           const idx = await indexStore.read()
           const idSet = input.projectIds ? new Set(input.projectIds) : null
           const targets = idx.projects.filter(p => {

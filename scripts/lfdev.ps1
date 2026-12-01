@@ -1,4 +1,4 @@
-# LocalFolio 套件的 profile 安装 / 实例验证脚本（默认 profile: lfdev，端口: 3081）。
+﻿# LocalFolio 套件的 profile 安装 / 实例验证脚本（默认 profile: lfdev，端口: 3081）。
 # 开发默认装两个聚合元包：
 #   bundles/workbench-suite  产品入口：基础能力 + 桥接 + 正式工作区
 #   bundles/test-suite       六个 test-* 验证界面（产品安装不含它们）
@@ -44,7 +44,6 @@ $ExpectedClientPlugins = @(
   '@folio/base-ui-kit',
   '@folio/base-collection-ui',
   '@folio/base-tasks-ui',
-  '@folio/base-metadata-ui',
   '@folio/base-shell-ui',
   '@folio/base-settings-ui',
   '@folio/base-env-check-ui',
@@ -66,7 +65,7 @@ $ExpectedClientPlugins = @(
   '@folio/workspace-monitor-ui',
   '@folio/feature-archive-ui',
   '@folio/feature-thumbs-eagle-ui',
-  '@folio/feature-search-ui'
+  '@folio/workspace-search-ui'
 )
 
 function Invoke-Dsh {

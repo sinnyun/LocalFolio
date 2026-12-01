@@ -8,6 +8,7 @@ export * from './ui-service.js'
 export * from './interactions.js'
 export * from './tasks.js'
 export * from './native.js'
+export * from './llm.js'
 export * from './fs.js'
 export * from './eagle.js'
 export * from './thumbs.js'
@@ -17,6 +18,7 @@ export * from './files.js'
 export * from './project-schema.js'
 export * from './query.js'
 export * from './media-formats.js'
+export * from './image-dimensions.js'
 export * from './search.js'
 export * from './env-check.js'
 
@@ -26,6 +28,7 @@ declare module '@deepseek-ai/cordis' {
     folioRuntime: import('./runtime.js').FolioRuntimeService
     folioTasks: import('./tasks.js').FolioTasksService
     folioNative: import('./native.js').FolioNativeService
+    folioLlm?: import('./llm.js').FolioLlmService
     folioFs: import('./fs.js').FolioFsService
     folioEagle: import('./eagle.js').FolioEagleService
     folioEnvCheck: import('./env-check.js').FolioEnvCheckService

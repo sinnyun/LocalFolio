@@ -5,7 +5,6 @@ import {
   type FolioEagleService,
   type FolioRuntimeService,
 } from '@folio/base-contract'
-import type { FetchLike } from '../../base-eagle-host/src/host.js'
 import { createEagleLinksService, type EagleLinksService } from './eagle-links.js'
 import type { EaglePathResolveEntry } from './types.js'
 
@@ -13,7 +12,6 @@ export interface RegisterFeatureCanvasEagleHostOptions {
   readonly runtime: FolioRuntimeService
   readonly eagle?: FolioEagleService
   readonly service?: EagleLinksService
-  readonly fetchImpl?: FetchLike
   readonly openDeepLinkImpl?: (
     deepLink: string,
   ) => Promise<{ readonly strippedElectronRunAsNode?: boolean } | void>
@@ -27,7 +25,6 @@ export function registerFeatureCanvasEagleHost(
     options.service ??
     createEagleLinksService({
       eagle: options.eagle,
-      fetchImpl: options.fetchImpl,
       openUrlImpl: options.openDeepLinkImpl,
     })
 

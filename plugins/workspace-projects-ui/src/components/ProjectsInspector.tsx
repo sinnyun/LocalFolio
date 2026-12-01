@@ -1,6 +1,5 @@
 import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
-import { StringTagChipsEditor } from '@folio/base-metadata-ui/client'
 import {
   CheckCircle2,
   Eraser,
@@ -18,6 +17,7 @@ import {
   Button,
   Input,
   Separator,
+  StringTagChipsEditor,
   useFolioFileDrag,
 } from '@folio/base-ui-kit/client'
 import { useProjectFileThumbRevision, useProjects, useProjectsSelection } from '../context.js'

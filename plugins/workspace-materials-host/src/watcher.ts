@@ -1,11 +1,13 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import type { FolioFsService, FsWatchHandle } from '@folio/base-contract'
 import { normalizeLocalPath } from './dialogs.js'
 import type { VectorCraftBridge } from './vectorcraft-bridge.js'
 
 export interface MaterialsSyncManagerOptions {
   readonly bridge: VectorCraftBridge
+  readonly fs?: FolioFsService
   readonly getTrackedPaths: () => Promise<readonly string[]>
   readonly shouldWatchFiles: () => Promise<boolean>
   readonly shouldPollLive: () => Promise<boolean>
@@ -18,12 +20,40 @@ export function createMaterialsSyncManager(options: MaterialsSyncManagerOptions)
   const trackedByDir = new Map<string, Map<string, string>>()
   const selfWriteUntil = new Map<string, number>()
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  let sharedWatcher: FsWatchHandle | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let lastLiveDigest = ''
   let started = false
   let disposed = false
 
+  if (options.fs?.watchDirectory) {
+    sharedWatcher = options.fs.watchDirectory({
+      debounceMs: 300,
+      selfWriteSuppressMs: 1800,
+      onChanged: event => {
+        if (disposed) return
+        const dirKey = normalizeLocalPath(event.dirPath).toLowerCase()
+        const fileMap = trackedByDir.get(dirKey)
+        if (!fileMap) return
+        if (event.changedPaths.length === 0) {
+          for (const tracked of fileMap.values()) {
+            options.onExternalFileChange(tracked)
+          }
+          return
+        }
+        for (const changedPath of event.changedPaths) {
+          const matched = fileMap.get(path.basename(changedPath).toLowerCase())
+          if (matched) options.onExternalFileChange(matched)
+        }
+      },
+    })
+  }
+
   function markSelfWrite(filePath: string): void {
+    if (sharedWatcher) {
+      sharedWatcher.markSelfWrite(filePath)
+      return
+    }
     const key = normalizeLocalPath(filePath).toLowerCase()
     selfWriteUntil.set(key, Date.now() + 1800)
   }
@@ -55,6 +85,9 @@ export function createMaterialsSyncManager(options: MaterialsSyncManagerOptions)
     if (!started || disposed) return
     const enabled = await options.shouldWatchFiles()
     if (!enabled) {
+      if (sharedWatcher) {
+        await sharedWatcher.setWatchedDirs([])
+      }
       for (const w of dirWatchers.values()) w.close()
       dirWatchers.clear()
       trackedByDir.clear()
@@ -75,6 +108,18 @@ export function createMaterialsSyncManager(options: MaterialsSyncManagerOptions)
         nextByDir.set(dirKey, map)
       }
       map.set(fileName, normalized)
+    }
+
+    if (sharedWatcher) {
+      trackedByDir.clear()
+      const dirsToWatch: string[] = []
+      for (const [dirKey, fileMap] of nextByDir.entries()) {
+        trackedByDir.set(dirKey, fileMap)
+        const sampleFile = fileMap.values().next().value as string | undefined
+        if (sampleFile) dirsToWatch.push(path.dirname(sampleFile))
+      }
+      await sharedWatcher.setWatchedDirs(dirsToWatch)
+      return
     }
 
     for (const [dirKey, watcher] of dirWatchers.entries()) {
@@ -146,6 +191,7 @@ export function createMaterialsSyncManager(options: MaterialsSyncManagerOptions)
 
   function dispose(): void {
     disposed = true
+    sharedWatcher?.dispose()
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null

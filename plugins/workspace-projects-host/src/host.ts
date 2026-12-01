@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import {
   FolioError,
   type FolioFsService,
+  type FolioLlmService,
   type FolioNativeService,
   type FolioProjectsHostService,
   type FolioRuntimeService,
@@ -36,6 +37,8 @@ export interface RegisterWorkspaceProjectsHostOptions {
   readonly thumbs: FolioThumbsService
   readonly fs?: FolioFsService
   readonly workerPath?: string | null
+  readonly folioLlm?: FolioLlmService
+  readonly getFolioLlm?: () => FolioLlmService | undefined
   readonly getLlm?: () => DshLlmLike | undefined
   readonly getDefaultModel?: () => DshDefaultModelLike | undefined
 }
@@ -68,6 +71,8 @@ export function createWorkspaceProjectsHost(
   const workerPath = options.workerPath !== undefined ? options.workerPath : resolveScannerWorkerPath()
   const readLlm = (): DshLlmLike | undefined => options.getLlm?.()
   const readDefaultModel = (): DshDefaultModelLike | undefined => options.getDefaultModel?.()
+  const readFolioLlm = (): FolioLlmService | undefined =>
+    options.getFolioLlm?.() ?? options.folioLlm
 
   const pluginStorage = storage.forPlugin('workspace-projects-host')
   const indexStore = pluginStorage.jsonStore<LibraryIndex>(
@@ -107,6 +112,7 @@ export function createWorkspaceProjectsHost(
     workerPath,
     readLlm,
     readDefaultModel,
+    readFolioLlm,
     getSortedResolvers,
   }
   const scanHelpers = createScanHelpers(baseDeps)
@@ -215,6 +221,7 @@ export function apply(ctx: Context): void {
       native: ctx.folioNative,
       thumbs: ctx.folioThumbs,
       fs: ctx.folioFs,
+      getFolioLlm: () => ctx.get('folioLlm'),
       getLlm: () =>
         (ctx as unknown as { get?: (k: string) => unknown }).get?.('llm') as
           | DshLlmLike

@@ -1,3 +1,4 @@
+import type { ImageDimensions } from './image-dimensions.js'
 import type { MediaCategory } from './media-formats.js'
 
 /** 文件系统分类 = 媒体分类 + `folder`，避免与注册表的分类枚举各写一遍。 */
@@ -12,10 +13,7 @@ export interface FsFileClassification {
   readonly isTextPreviewable: boolean
 }
 
-export interface FsImageDimensions {
-  readonly width: number
-  readonly height: number
-}
+export type FsImageDimensions = ImageDimensions
 
 export interface FsBreadcrumbItem {
   readonly name: string
@@ -101,6 +99,24 @@ export interface FsPruneCacheResult {
   readonly remainingBytes: number
 }
 
+export interface FsWatchChangeEvent {
+  readonly dirPath: string
+  readonly changedPaths: readonly string[]
+}
+
+export interface FsWatchDirectoryOptions {
+  readonly debounceMs?: number
+  readonly selfWriteSuppressMs?: number
+  readonly maxPendingNames?: number
+  readonly onChanged: (event: FsWatchChangeEvent) => void
+}
+
+export interface FsWatchHandle {
+  setWatchedDirs(paths: readonly string[]): Promise<void>
+  markSelfWrite(filePath: string): void
+  dispose(): void
+}
+
 /**
  * Host Cordis service (`ctx.folioFs`) provided by `@folio/base-fs-host`.
  * Centralizes path normalization/containment, file classification, image dimension
@@ -139,4 +155,5 @@ export interface FolioFsService {
   ): Promise<Response>
   pruneCacheDir(dirPath: string, options: FsPruneCacheOptions): Promise<FsPruneCacheResult>
   writeAtomicFile(targetPath: string, data: string | Buffer): Promise<void>
+  watchDirectory?(options: FsWatchDirectoryOptions): FsWatchHandle
 }

@@ -345,6 +345,7 @@ const ProjectsDataProvider = React.memo(function ProjectsDataProvider({
     trackTask,
     interactions,
     extensions,
+    projectsUiService,
   })
 
   const {

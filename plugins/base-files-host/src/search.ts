@@ -1,10 +1,132 @@
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { FolioError } from '@folio/base-contract'
 import { buildFileEntry } from './fs-ops.js'
 import { isHiddenName, normalizeBrowsePath } from './classify.js'
 import type { FileEntry } from './types.js'
+
+let cachedRipgrepPath: string | null | undefined
+
+async function resolveDshRipgrepPath(): Promise<string | null> {
+  if (cachedRipgrepPath !== undefined) return cachedRipgrepPath
+  try {
+    const req = createRequire(import.meta.url)
+    const mod = req('@deepseek-ai/dsh-util-ripgrep') as {
+      resolveRgPath?: () => Promise<string>
+    }
+    if (typeof mod?.resolveRgPath === 'function') {
+      const resolved = await mod.resolveRgPath()
+      cachedRipgrepPath = resolved || null
+      return cachedRipgrepPath
+    }
+  } catch {
+    // Running standalone outside DSH host: fall back to Node directory traversal.
+  }
+  cachedRipgrepPath = null
+  return null
+}
+
+async function trySearchWithRipgrep(params: {
+  readonly rgPath: string
+  readonly rootPath: string
+  readonly matcher: Matcher
+  readonly showHidden: boolean
+  readonly maxDepth: number
+  readonly maxResults: number
+  readonly maxMs: number
+}): Promise<{ readonly entries: FileEntry[]; readonly scanned: number; readonly truncated: boolean; readonly reason: SearchFilesResult['reason'] } | null> {
+  const args = ['--files', '--no-config', '--no-ignore', '--max-depth', String(params.maxDepth)]
+  if (params.showHidden) args.push('--hidden')
+  args.push('--glob', '!**/$RECYCLE.BIN/**', '--glob', '!**/System Volume Information/**')
+  args.push(params.rootPath)
+
+  const lines = await new Promise<string[] | null>(resolve => {
+    const child = spawn(params.rgPath, args, {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
+    let stdout = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      child.kill()
+      resolve(stdout ? stdout.split(/\r?\n/).filter(Boolean) : null)
+    }, params.maxMs)
+
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', chunk => {
+      stdout += chunk
+    })
+    child.on('error', () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(null)
+    })
+    child.on('close', code => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (code !== 0 && code !== 1 && !stdout) {
+        resolve(null)
+        return
+      }
+      resolve(stdout.split(/\r?\n/).filter(Boolean))
+    })
+  })
+
+  if (!lines) return null
+  const entries: FileEntry[] = []
+  const seenDirs = new Set<string>()
+  let truncated = false
+  let reason: SearchFilesResult['reason'] = null
+
+  for (const fullRaw of lines) {
+    const fullPath = normalizeBrowsePath(fullRaw)
+    const rel = path.relative(params.rootPath, fullPath)
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      const parts = rel.split(/[\\/]+/)
+      let acc = params.rootPath
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const dirName = parts[i]!
+        acc = normalizeBrowsePath(path.join(acc, dirName))
+        const dirKey = acc.toLowerCase()
+        if (seenDirs.has(dirKey)) continue
+        seenDirs.add(dirKey)
+        if (!params.showHidden && isHiddenName(dirName)) break
+        if (matchesName(dirName, params.matcher)) {
+          const dirEntry = await buildFileEntry(acc, dirName)
+          if (dirEntry) {
+            entries.push(dirEntry)
+            if (entries.length >= params.maxResults) {
+              truncated = true
+              reason = 'results'
+              break
+            }
+          }
+        }
+      }
+      if (truncated) break
+    }
+    const name = path.basename(fullPath)
+    if (!params.showHidden && isHiddenName(name)) continue
+    if (!matchesName(name, params.matcher)) continue
+    const entry = await buildFileEntry(fullPath, name)
+    if (entry) {
+      entries.push(entry)
+      if (entries.length >= params.maxResults) {
+        truncated = true
+        reason = 'results'
+        break
+      }
+    }
+  }
+  return { entries, scanned: lines.length, truncated, reason }
+}
 
 export interface SearchFilesOptions {
   readonly rootPath: string
@@ -82,6 +204,33 @@ export async function searchFiles(options: SearchFilesOptions): Promise<SearchFi
   }
 
   const matcher = compileNameMatcher(query)
+  const rgPath = await resolveDshRipgrepPath()
+  if (rgPath) {
+    const rgResult = await trySearchWithRipgrep({
+      rgPath,
+      rootPath,
+      matcher,
+      showHidden,
+      maxDepth,
+      maxResults,
+      maxMs,
+    })
+    if (rgResult && rgResult.entries.length > 0) {
+      rgResult.entries.sort((a, b) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+        return a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' })
+      })
+      return {
+        rootPath,
+        query,
+        entries: rgResult.entries,
+        scanned: rgResult.scanned,
+        truncated: rgResult.truncated,
+        reason: rgResult.reason,
+      }
+    }
+  }
+
   const startedAt = Date.now()
   const entries: FileEntry[] = []
   const queue: Array<{ dirPath: string; depth: number }> = [{ dirPath: rootPath, depth: 0 }]

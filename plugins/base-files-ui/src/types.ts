@@ -29,6 +29,10 @@ export interface FileEntry {
   readonly projectThumbKey?: string
   /** 磁盘上没有实体、只能从归档包里按需提取。 */
   readonly archiveOnly?: boolean
+  /** 虚拟条目的缩略图 URL 覆盖（优先于按路径/归档路由拼装）。 */
+  readonly virtualThumbUrl?: string
+  /** 虚拟条目的媒体预览 URL 覆盖（优先于按路径/归档路由拼装）。 */
+  readonly virtualMediaUrl?: string
 }
 
 /** 当前目录落在哪个项目库项目里。 */

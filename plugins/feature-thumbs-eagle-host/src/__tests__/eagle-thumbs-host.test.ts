@@ -7,6 +7,7 @@ import { createFolioRuntimeService } from '../../../base-runtime-host/src/host.j
 import { createFolioStorageService } from '../../../base-storage-host/src/host.js'
 import { registerBaseTasksHost } from '../../../base-tasks-host/src/host.js'
 import { registerBaseThumbsHost } from '../../../base-thumbs-host/src/host.js'
+import { createFolioEagleService } from '../../../bridge-eagle-host/src/host.js'
 import { registerFeatureThumbsEagleHost, type FetchLike } from '../host.js'
 import { computeDynamicPollTimeoutMs, decodeEagleThumbPath } from '../eagle-client.js'
 
@@ -138,7 +139,7 @@ describe('@folio/feature-thumbs-eagle-host', () => {
       storage,
       tasks: tasksHost.service,
       thumbs: thumbsHost.service,
-      fetchImpl: mockFetch,
+      eagle: createFolioEagleService({ fetchImpl: mockFetch }),
       pollIntervalMs: 10,
     })
 

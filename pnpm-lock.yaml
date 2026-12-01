@@ -48,6 +48,9 @@ importers:
 
   bundles/test-suite:
     dependencies:
+      '@folio/bridge-frame-test-ui':
+        specifier: link:../../plugins/bridge-frame-test-ui
+        version: link:../../plugins/bridge-frame-test-ui
       '@folio/test-gallery-ui':
         specifier: link:../../plugins/test-gallery-ui
         version: link:../../plugins/test-gallery-ui
@@ -72,9 +75,6 @@ importers:
       '@folio/base-collection-ui':
         specifier: link:../../plugins/base-collection-ui
         version: link:../../plugins/base-collection-ui
-      '@folio/base-eagle-host':
-        specifier: link:../../plugins/base-eagle-host
-        version: link:../../plugins/base-eagle-host
       '@folio/base-env-check-host':
         specifier: link:../../plugins/base-env-check-host
         version: link:../../plugins/base-env-check-host
@@ -93,9 +93,9 @@ importers:
       '@folio/base-fs-host':
         specifier: link:../../plugins/base-fs-host
         version: link:../../plugins/base-fs-host
-      '@folio/base-metadata-ui':
-        specifier: link:../../plugins/base-metadata-ui
-        version: link:../../plugins/base-metadata-ui
+      '@folio/base-llm-host':
+        specifier: link:../../plugins/base-llm-host
+        version: link:../../plugins/base-llm-host
       '@folio/base-native-host':
         specifier: link:../../plugins/base-native-host
         version: link:../../plugins/base-native-host
@@ -126,9 +126,9 @@ importers:
       '@folio/bridge-dsh-interactions-ui':
         specifier: link:../../plugins/bridge-dsh-interactions-ui
         version: link:../../plugins/bridge-dsh-interactions-ui
-      '@folio/bridge-frame-test-ui':
-        specifier: link:../../plugins/bridge-frame-test-ui
-        version: link:../../plugins/bridge-frame-test-ui
+      '@folio/bridge-eagle-host':
+        specifier: link:../../plugins/bridge-eagle-host
+        version: link:../../plugins/bridge-eagle-host
       '@folio/feature-archive-host':
         specifier: link:../../plugins/feature-archive-host
         version: link:../../plugins/feature-archive-host
@@ -141,12 +141,6 @@ importers:
       '@folio/feature-canvas-eagle-ui':
         specifier: link:../../plugins/feature-canvas-eagle-ui
         version: link:../../plugins/feature-canvas-eagle-ui
-      '@folio/feature-search-host':
-        specifier: link:../../plugins/feature-search-host
-        version: link:../../plugins/feature-search-host
-      '@folio/feature-search-ui':
-        specifier: link:../../plugins/feature-search-ui
-        version: link:../../plugins/feature-search-ui
       '@folio/feature-thumbs-eagle-host':
         specifier: link:../../plugins/feature-thumbs-eagle-host
         version: link:../../plugins/feature-thumbs-eagle-host
@@ -183,6 +177,12 @@ importers:
       '@folio/workspace-projects-ui':
         specifier: link:../../plugins/workspace-projects-ui
         version: link:../../plugins/workspace-projects-ui
+      '@folio/workspace-search-host':
+        specifier: link:../../plugins/workspace-search-host
+        version: link:../../plugins/workspace-search-host
+      '@folio/workspace-search-ui':
+        specifier: link:../../plugins/workspace-search-ui
+        version: link:../../plugins/workspace-search-ui
 
   libs/base-contract:
     dependencies:
@@ -214,19 +214,6 @@ importers:
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@18.3.1)
-
-  plugins/base-eagle-host:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: ^4.0.0
-        version: 4.1.0
-    devDependencies:
-      '@folio/base-contract':
-        specifier: workspace:*
-        version: link:../../libs/base-contract
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
 
   plugins/base-env-check-host:
     dependencies:
@@ -291,9 +278,6 @@ importers:
       '@folio/base-contract':
         specifier: workspace:*
         version: link:../../libs/base-contract
-      '@folio/base-metadata-ui':
-        specifier: workspace:*
-        version: link:../base-metadata-ui
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
@@ -327,21 +311,15 @@ importers:
         specifier: workspace:*
         version: link:../../libs/base-contract
 
-  plugins/base-metadata-ui:
+  plugins/base-llm-host:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: ^4.0.0
         version: 4.1.0
-      react:
-        specifier: 18.3.1
-        version: 18.3.1
     devDependencies:
-      '@folio/base-ui-kit':
+      '@folio/base-contract':
         specifier: workspace:*
-        version: link:../base-ui-kit
-      lucide-react:
-        specifier: ^0.511.0
-        version: 0.511.0(react@18.3.1)
+        version: link:../../libs/base-contract
 
   plugins/base-native-host:
     dependencies:
@@ -542,6 +520,19 @@ importers:
         specifier: workspace:*
         version: link:../base-ui-kit
 
+  plugins/bridge-eagle-host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   plugins/bridge-frame-test-ui:
     dependencies:
       '@deepseek-ai/cordis':
@@ -615,44 +606,12 @@ importers:
       '@folio/base-contract':
         specifier: workspace:*
         version: link:../../libs/base-contract
-      '@folio/base-metadata-ui':
-        specifier: workspace:*
-        version: link:../base-metadata-ui
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@18.3.1)
-
-  plugins/feature-search-host:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: ^4.0.0
-        version: 4.1.0
-    devDependencies:
-      '@folio/base-contract':
-        specifier: workspace:*
-        version: link:../../libs/base-contract
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
-  plugins/feature-search-ui:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: ^4.0.0
-        version: 4.1.0
-      react:
-        specifier: 18.3.1
-        version: 18.3.1
-    devDependencies:
-      '@folio/base-contract':
-        specifier: workspace:*
-        version: link:../../libs/base-contract
-      '@folio/base-ui-kit':
-        specifier: workspace:*
-        version: link:../base-ui-kit
 
   plugins/feature-thumbs-eagle-host:
     dependencies:
@@ -819,9 +778,6 @@ importers:
       '@folio/base-files-ui':
         specifier: workspace:*
         version: link:../base-files-ui
-      '@folio/base-metadata-ui':
-        specifier: workspace:*
-        version: link:../base-metadata-ui
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
@@ -894,9 +850,6 @@ importers:
       '@folio/base-frame-ui':
         specifier: workspace:*
         version: link:../base-frame-ui
-      '@folio/base-metadata-ui':
-        specifier: workspace:*
-        version: link:../base-metadata-ui
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
@@ -929,6 +882,9 @@ importers:
       '@folio/base-contract':
         specifier: workspace:*
         version: link:../../libs/base-contract
+      '@folio/base-tasks-ui':
+        specifier: workspace:*
+        version: link:../base-tasks-ui
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
@@ -986,9 +942,6 @@ importers:
       '@folio/base-contract':
         specifier: workspace:*
         version: link:../../libs/base-contract
-      '@folio/base-metadata-ui':
-        specifier: workspace:*
-        version: link:../base-metadata-ui
       '@folio/base-tasks-ui':
         specifier: workspace:*
         version: link:../base-tasks-ui
@@ -998,6 +951,35 @@ importers:
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@18.3.1)
+
+  plugins/workspace-search-host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  plugins/workspace-search-ui:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      '@folio/base-ui-kit':
+        specifier: workspace:*
+        version: link:../base-ui-kit
 
 packages:
 

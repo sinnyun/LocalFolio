@@ -5,6 +5,8 @@
 # 前置条件：同一 profile 里已装好 @folio/workbench-suite（提供 folioStorage /
 # folioRuntime / folioUi / folioShell / folioFrame）；缺任何一个，对应插件会保持 pending。
 - insert:
+    - id: bridge-frame-test-ui
+      name: '@folio/bridge-frame-test-ui'
     - id: test-overview-host
       name: '@folio/test-overview-host'
     - id: test-overview-ui

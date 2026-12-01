@@ -33,7 +33,7 @@ export function apply(ctx: Context): void {
     const disposeWorkspace = shell.registerWorkspace({
       id: 'monitor',
       title: '任务监控',
-      order: 6,
+      order: 8,
       pluginId: '@folio/workspace-monitor-ui',
       icon: MonitorIcon,
       MainView: ctx.folioFrame.WorkspaceHost,

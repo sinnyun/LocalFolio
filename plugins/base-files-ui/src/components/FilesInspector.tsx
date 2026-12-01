@@ -2,12 +2,6 @@ import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
 import { rpcCall } from '@folio/base-contract/rpc'
 import {
-  AutoSaveNoteField,
-  ColoredTagChipsEditor,
-  StarRatingInput,
-  copyTextToClipboard,
-} from '@folio/base-metadata-ui/client'
-import {
   Check,
   Copy,
   CopyPlus,
@@ -19,8 +13,10 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
+  AutoSaveNoteField,
   Badge,
   Button,
+  ColoredTagChipsEditor,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -28,7 +24,9 @@ import {
   EmptyTitle,
   Separator,
   Skeleton,
+  StarRatingInput,
   cn,
+  copyTextToClipboard,
   toast,
 } from '@folio/base-ui-kit/client'
 import {
@@ -49,6 +47,7 @@ import {
 } from '../format.js'
 import type { FileInspectResult } from '../types.js'
 import { FileCategoryIcon } from './FileIcon.js'
+import { FilesExtensionSlot } from './FilesExtensionSlot.js'
 
 export const FilesInspector = React.memo(function FilesInspector(_props: FrameViewProps): React.ReactElement {
   const { tags } = useFilesTags()
@@ -266,6 +265,8 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
         >
           取消选择
         </Button>
+
+        <FilesExtensionSlot point="inspector" />
       </div>
     )
   }
@@ -313,6 +314,8 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
             </div>
           </div>
         ) : null}
+
+        <FilesExtensionSlot point="inspector" />
       </div>
     )
   }
@@ -617,6 +620,8 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
           {entry.isSymlink ? <Badge variant="secondary">符号链接</Badge> : null}
         </dd>
       </dl>
+
+      <FilesExtensionSlot point="inspector" />
     </div>
   )
 })

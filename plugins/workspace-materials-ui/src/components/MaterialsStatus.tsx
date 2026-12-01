@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { TaskStatusBar, useFolioTasks } from '@folio/base-tasks-ui/client'
 import { CheckCircle2, Radio, TriangleAlert } from 'lucide-react'
 import { useMaterials } from '../context.js'
 
@@ -13,6 +14,17 @@ export function MaterialsStatus(): React.ReactElement {
     openDependencyCheck,
   } = useMaterials()
 
+  const {
+    tasks,
+    activeTask,
+    recentFinishedTask,
+    pauseTask,
+    resumeTask,
+    stopTask,
+    cancelTask,
+    clearFinishedTasks,
+  } = useFolioTasks({ scopes: ['materials'] })
+
   const layerLabel =
     viewLayer === 'pages'
       ? '第一层：页面管理与导出'
@@ -20,11 +32,8 @@ export function MaterialsStatus(): React.ReactElement {
         ? '第二层：幻灯片式编辑'
         : '物料数据表格管理'
 
-  return (
-    <div
-      data-lf-materials-status=""
-      className="flex min-w-0 items-center gap-2.5 text-[11px] text-muted-foreground"
-    >
+  const idleContent = (
+    <>
       <span className="max-w-44 truncate font-medium text-foreground">
         {activeProject?.name ?? '物料工作区'}
       </span>
@@ -74,6 +83,25 @@ export function MaterialsStatus(): React.ReactElement {
           )}
         </span>
       )}
+    </>
+  )
+
+  return (
+    <div
+      data-lf-materials-status=""
+      className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-[11px] text-muted-foreground"
+    >
+      <TaskStatusBar
+        tasks={tasks}
+        activeTask={activeTask}
+        recentFinishedTask={recentFinishedTask}
+        onPause={pauseTask}
+        onResume={resumeTask}
+        onStop={stopTask}
+        onCancel={cancelTask}
+        onClearFinished={clearFinishedTasks}
+        idleContent={idleContent}
+      />
     </div>
   )
 }

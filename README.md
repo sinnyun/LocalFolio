@@ -14,6 +14,7 @@
 | 文档 | 内容 |
 |---|---|
 | [`GLOSSARY.md`](GLOSSARY.md) | 术语表，本书所有专有名词以它为准 |
+| [`docs/DSH-PLUGIN-REFERENCE.md`](docs/DSH-PLUGIN-REFERENCE.md) | DSH 插件与能力参考手册（Seam 全景 §4、任务导向索引 §5、全量包目录 §7；开发前优先查表） |
 | [`docs/local-development.md`](docs/local-development.md) | 本地构建、链接挂载与启动报错对照（改完代码跑不起来先看这里） |
 | [`docs/adr/`](docs/adr/) | 架构决策记录：为什么这样切分外壳、框架、工作区 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本演进与能力新增记录 |
@@ -60,7 +61,7 @@
 | **物料** | 形态 A（四区） | 关联 A3 横版 `.vectorcraft` 文件；页面多选导出单图/多页 PDF；幻灯片式拖拽排序；物料信息头与 VectorCraft 前台双向同步；默认/项目两套物料数据表（[DETAIL](plugins/workspace-materials-ui/docs/DETAIL.md)） |
 | **项目库** | 形态 A（四区） | 多归档根目录管理、Worker 线程非阻塞扫描、`.folio-meta` 就地元数据与按需双尺寸缩略图缓存、`size+mtimeMs` 增量变更检测、DSH `ctx.llm` 目录采样与 AI 标签/摘要提取（系统指令与附加要求可编辑）、多选批量管理、项目卡片总览（全部库/单库切换）→ 项目文件分组卡片网格的两级浏览与左侧栏随层级切换；项目内文件区与文件浏览器共用统一集合视图（筛选/分组/排序 + 四视图），文件卡片与项目封面可直接把**归档内的原文件**拖出到系统（[DETAIL](plugins/workspace-projects-ui/docs/DETAIL.md)） |
 | **任务监控** | 形态 A（中心视图）与跨工作区浮窗 | 按工作区、项目与状态查看后台任务、子项进度和失败详情；任务账本持久化，重启后保留历史与中断任务；支持暂停 / 停止 / 继续 / 取消，失败缩略图等子项可单选或批量重试。标题栏入口使用可拖动、可缩放悬浮面板（[DETAIL](plugins/workspace-monitor-ui/docs/DETAIL.md)）。 |
-| **全盘搜索** | 形态 B | 输入关键词即通过 Everything 索引全盘查找；文件/文件夹筛选、`↑↓` 选择、`Enter` 定位、复制路径；HTTP Server 与 `es.exe` 双通道自动探测与降级，通道可配（[DETAIL](plugins/feature-search-ui/docs/DETAIL.md)） |
+| **全盘搜索** | 形态 B | 输入关键词即通过 Everything 索引全盘查找；文件/文件夹筛选、`↑↓` 选择、`Enter` 定位、复制路径；HTTP Server 与 `es.exe` 双通道自动探测与降级，通道可配（[DETAIL](plugins/workspace-search-ui/docs/DETAIL.md)） |
 
 ### 跨工作区悬浮面板
 
@@ -94,11 +95,12 @@ LocalFolio/
 │   ├── base-tasks-host/            @folio/base-tasks-host     基础后台任务：ctx.folioTasks（有界并发队列、Worker 线程、暂停/停止/继续、子项重试、持久化账本、SSE 进度）
 │   ├── base-native-host/           @folio/base-native-host    基础桌面能力：ctx.folioNative（共享 Shell/WIC 缩略图池、原生弹窗/打开、Quick Look 预览）
 │   ├── base-fs-host/               @folio/base-fs-host        基础文件系统：ctx.folioFs（路径规范化、分类、驱动器/目录枚举、Range 媒体流、缓存清理、原子写）
-│   ├── base-eagle-host/            @folio/base-eagle-host     基础 Eagle 集成：ctx.folioEagle（本地 Web API 客户端、缩略图查询、eagle:// 深链接）
-│   ├── base-ui-kit/                @folio/base-ui-kit         基础 UI 组件库：ctx.folioUi、Radix/lucide、.lf-* 样式、Portal/Toast
+│   ├── bridge-eagle-host/          @folio/bridge-eagle-host   Eagle 本地桥接：ctx.folioEagle（本地 Web API 客户端、缩略图查询、eagle:// 深链接）
+│   ├── base-thumbs-host/           @folio/base-thumbs-host    基础缩略图引擎：ctx.folioThumbs（可扩展多级生成器注册、队列编排与缓存）
+│   ├── base-llm-host/              @folio/base-llm-host       基础 LLM 能力：ctx.folioLlm（DSH 模型枚举、路由与流式文本聚合）
+│   ├── base-ui-kit/                @folio/base-ui-kit         基础 UI 组件库：ctx.folioUi、Radix/lucide、.lf-* 样式、Portal/Toast/元数据编辑原语
 │   ├── base-collection-ui/         @folio/base-collection-ui  基础集合视图：虚拟列表、吸顶分组卡片网格、本地文件选择弹窗
 │   ├── base-tasks-ui/              @folio/base-tasks-ui       基础后台任务 UI：多 scope SSE 进度订阅、子项明细 Hook 与通用状态栏进度条
-│   ├── base-metadata-ui/           @folio/base-metadata-ui    基础元数据编辑 UI：剪贴板复制、星级评分、标签芯片、自动保存备注
 │   ├── base-shell-ui/              @folio/base-shell-ui       基础外壳：ctx.folioShell（两层工作台 + 工作区栏 + 悬浮面板）
 │   ├── base-frame-ui/              @folio/base-frame-ui       基础布局框架：ctx.folioFrame（四区布局，自身不画界面）
 │   ├── base-settings-ui/           @folio/base-settings-ui    基础设置页：DSH 设置「我的插件」
@@ -106,8 +108,8 @@ LocalFolio/
 │   ├── base-env-check-ui/          @folio/base-env-check-ui   环境依赖检测面板：统一悬浮面板（状态 / 版本门槛 / 一键安装 / 自定义项）
 │   │  ── 桥接 ──
 │   ├── bridge-dsh-interactions-ui/ @folio/bridge-dsh-interactions-ui  DSH 交互桥接：ctx.folioInteractions（右键菜单/拖拽/下载）
-│   ├── bridge-frame-test-ui/       @folio/bridge-frame-test-ui       测试框架工作区（把布局框架挂进工作区栏）
-│   │  ── 工作区 ──
+│   ├── bridge-frame-test-ui/       @folio/bridge-frame-test-ui       测试框架工作区（已迁至 test-suite）
+│   │  ── 工作区与功能插件 ──
 │   ├── base-files-host/            @folio/base-files-host            通用文件能力后端（目录/缩略图/媒体流/写操作/搜索）
 │   ├── base-files-ui/              @folio/base-files-ui              通用文件浏览面（四区装配工厂 + 卡片/检查器/操作对话框）
 │   ├── workspace-files-ui/         @folio/workspace-files-ui          文件浏览器工作区（薄壳：装配 + 注册）
@@ -115,13 +117,19 @@ LocalFolio/
 │   ├── workspace-active-ui/        @folio/workspace-active-ui         进行中项目工作区（项目下拉 + 钉住的项目树）
 │   ├── workspace-canvas-host/      @folio/workspace-canvas-host       画板后端（LOD 代理、图片导入、tldraw 资源）
 │   ├── workspace-canvas-ui/        @folio/workspace-canvas-ui         画板工作区（内置 tldraw）
+│   ├── feature-canvas-eagle-host/  @folio/feature-canvas-eagle-host   画板 Eagle 链接后端（.info 原图与 eagle:// 解析）
+│   ├── feature-canvas-eagle-ui/    @folio/feature-canvas-eagle-ui     画板 Eagle 链接扩展（来源解析与链接面板扩展）
 │   ├── workspace-materials-host/   @folio/workspace-materials-host    物料后端（VectorCraft 桥接、导出、文件监听）
 │   ├── workspace-materials-ui/     @folio/workspace-materials-ui      物料工作区
 │   ├── workspace-projects-host/    @folio/workspace-projects-host     项目库后端（Worker 扫描、.folio-meta、按需缩略图、变更检测）
 │   ├── workspace-projects-ui/      @folio/workspace-projects-ui       项目库工作区（项目卡片总览 + 项目内虚拟化文件网格）
 │   ├── workspace-monitor-ui/       @folio/workspace-monitor-ui        任务监控工作区（持久化账本、子项重试、暂停/停止/继续）
-│   ├── feature-search-host/        @folio/feature-search-host         全盘搜索后端（Everything HTTP / es.exe 双通道 + search.* 动作）
-│   ├── feature-search-ui/          @folio/feature-search-ui           全盘搜索工作区（形态 B，结果列表 + 定位）
+│   ├── feature-archive-host/       @folio/feature-archive-host        ZPAQ 归档备份后端（打包校验、单文件提取、分卷归档）
+│   ├── feature-archive-ui/         @folio/feature-archive-ui          ZPAQ 归档管理扩展（项目库归档界面扩展）
+│   ├── feature-thumbs-eagle-host/  @folio/feature-thumbs-eagle-host   Eagle 缩略图手动补全后端（L3 缩略图通道）
+│   ├── feature-thumbs-eagle-ui/    @folio/feature-thumbs-eagle-ui     无缩略图待办与 Eagle 补全扩展
+│   ├── workspace-search-host/      @folio/workspace-search-host       全盘搜索后端（Everything HTTP / es.exe 双通道 + search.* 动作）
+│   ├── workspace-search-ui/        @folio/workspace-search-ui         全盘搜索工作区（形态 B，结果列表 + 定位）
 │   │  ── 测试界面（只进 test-suite）──
 │   ├── test-overview-host/         @folio/test-overview-host  测试概览后端                      ┐
 │   ├── test-overview-ui/           @folio/test-overview-ui    测试概览 UI（形态 A + 悬浮面板）  │

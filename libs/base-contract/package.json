@@ -5,7 +5,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./rpc": "./src/rpc-client.ts"
+    "./rpc": "./src/rpc-client.ts",
+    "./llm": "./src/llm.ts",
+    "./projects": "./src/projects.ts",
+    "./project-schema": "./src/project-schema.ts",
+    "./canvas": "./src/canvas.ts",
+    "./materials": "./src/materials.ts",
+    "./eagle": "./src/eagle.ts",
+    "./files": "./src/files.ts",
+    "./search": "./src/search.ts",
+    "./env-check": "./src/env-check.ts"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.0",

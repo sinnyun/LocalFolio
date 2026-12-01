@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import type { FolioFsService } from '@folio/base-contract'
 import { normalizeBrowsePath } from './classify.js'
 
 export interface FilesChangePayload {
@@ -17,7 +18,18 @@ const WATCH_DEBOUNCE_MS = 220
 
 export function createFilesDirectoryWatcher(
   onChanged: (payload: FilesChangePayload) => void,
+  fsService?: FolioFsService,
 ): FilesDirectoryWatcher {
+  if (fsService?.watchDirectory) {
+    const handle = fsService.watchDirectory({
+      debounceMs: WATCH_DEBOUNCE_MS,
+      onChanged,
+    })
+    return {
+      setWatchedDirs: paths => handle.setWatchedDirs(paths),
+      dispose: () => handle.dispose(),
+    }
+  }
   const watchers = new Map<string, { readonly dirPath: string; readonly watcher: fs.FSWatcher }>()
   const pendingNames = new Map<string, { dirPath: string; names: Set<string>; overflow: boolean }>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()

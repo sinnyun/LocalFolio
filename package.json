@@ -19,7 +19,7 @@
     "test:changed": "vitest run --changed",
     "typecheck:plugin": "node scripts/scope.mjs typecheck",
     "test:watch": "vitest",
-    "verify": "pnpm run typecheck && pnpm run build && pnpm run check:artifacts && pnpm run test"
+    "verify": "pnpm run typecheck && pnpm run build && pnpm run check:artifacts && pnpm run pack:workbench && pnpm run test"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",

@@ -174,7 +174,7 @@ pnpm run verify
 [`docs/local-development.md`](docs/local-development.md)：那里按症状列了 TS2307 成片缺模块、
 `pnpm install` 卡死、工作台入口不出现等常见故障的成因与修复命令。
 
-`verify` 依次运行类型检查、构建、产物语法检查和单元测试。日常调试用独立的 `lfdev` profile。把下面的 `$dshRoot` 换成自己的 DSH 安装目录，确保端口 `3081` 可用，也可给每条命令统一传 `-Port <空闲端口>`。
+`verify` 依次运行类型检查、构建、产物语法检查、打包归档和单元测试。日常调试用独立的 `lfdev` profile。把下面的 `$dshRoot` 换成自己的 DSH 安装目录，确保端口 `3081` 可用，也可给每条命令统一传 `-Port <空闲端口>`。
 
 ```powershell
 $dshRoot = 'D:\DSH'
@@ -197,8 +197,9 @@ pwsh -File scripts/lfdev.ps1 verify
 
 ```powershell
 pnpm run verify
-pnpm run pack:workbench
 ```
+
+`verify` 的最后一步就是打包，跑完 `dist/localfolio-workbench.tgz` 已就位；只重打不跑门禁时用 `pnpm run pack:workbench`。
 
 打包使用系统的 `tar`。生成的 `dist/localfolio-workbench.tgz` 可直接在 DSH 中按绝对路径试装。它包含产品工作台、子插件、Worker 和画板静态资源。`@folio/test-suite` 通过开发链接单独安装。归档随附 [tldraw 5.6.2 许可证](bundles/workbench-suite/docs/licenses/tldraw-5.6.2.md)。面向最终用户部署画板前，请确认你的 tldraw 授权覆盖该场景。
 

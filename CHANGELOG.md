@@ -6,6 +6,12 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ---
 
+## Unreleased
+
+- **门禁**：`pnpm run verify` 增加打包归档一步（typecheck → build → check-artifacts → pack:workbench → vitest）。打包链路过去只在 CI 里跑，本地永远看不到它的失败；现在 verify 绿了，`dist/localfolio-workbench.tgz` 也就绪，代价约 5 秒。
+
+---
+
 ## 0.3.0-alpha.25
 
 这版加的是**进行中项目**：标记你正在做的几个文件夹，打开就落在昨天那个项目里——左栏是该项目的完整文件夹树，中区是完整的文件操作面。它和项目库是两回事：项目库管归档与历史，进行中项目管「我现在在做什么」。

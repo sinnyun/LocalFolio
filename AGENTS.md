@@ -43,7 +43,7 @@
   | `pnpm test:changed` | 与 git 改动相关的测试 | 视改动量 |
   | `pnpm test:server` / `pnpm test:ui` | node 层 / happy-dom 层 | ~8s / ~17s |
   | `pnpm test` | 全部测试 | ~25–50s |
-  | `pnpm run verify` | typecheck + build + 产物语法 + 全部测试 | ~50s |
+  | `pnpm run verify` | typecheck + build + 产物语法 + 打包归档 + 全部测试 | ~55s |
 
   `<名>` 可写 `base-thumbs-host` 或 `@folio/base-thumbs-host`，`libs/` 下的库同样适用；`node scripts/scope.mjs list` 列出全部可用名字。`test:changed` 是 vitest 的 git 比对模式，**不能再接路径过滤**（会和 `git diff` 参数冲突），要按插件收窄就用 `test:plugin`。
 

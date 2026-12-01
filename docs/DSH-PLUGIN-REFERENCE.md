@@ -1314,7 +1314,7 @@ export function apply(ctx: Context): void {
 - `scripts/build.mjs` 的 `DSH_CLIENT_EXTERNALS` 与 master `packages/client/web/src/platform.ts` 的 11 个模块对齐（含 `react/jsx-runtime`），并把 `dsh.client.external` 合并进来；每次构建自动跑 `scripts/sync-ui-kit.mjs` 同步 `@folio/base-ui-kit` 的通用组件导出表，并仅对含 `src/tailwind.css` 的 `@folio/base-ui-kit` 编译一份无 Preflight 的 Tailwind v4 样式（`@source "../../";` 自动覆盖所有独立 UI 插件、`@layer base` 严格限定在 `[data-lf-*]` 作用域，`--watch` 下任意 UI 插件重编自动联动刷新）；新增通用 shadcn 原语直接用 `pnpm run ui:add <组件>`；插件专属图标可直接按需 import `lucide-react`（无状态 SVG，零跨插件单例问题）。实测 `@folio/base-ui-kit` 仅 require `react` / `react-dom` / `react/jsx-runtime`，其余 UI 插件额外仅 require `@folio/base-ui-kit/client`（均不再 import 任何 `@deepseek-ai/dsh-*`）。
 - `react`、`cordis` 在 `peerDependencies`；需要与宿主共享实例的 DSH 包 peer+dev 双声明。
 - 每个包都声明 `engines.dsh`（当前 `^0.2.2-rc.5`），`locale/{zh,en}.json` 提供 `meta.title/description`，`icon.svg` 为原创图标。
-- 校验：`pnpm run verify`（typecheck → build → check-artifacts → vitest）。
+- 校验：`pnpm run verify`（typecheck → build → check-artifacts → pack:workbench → vitest）。
 
 ### 11.5 运行时数据
 

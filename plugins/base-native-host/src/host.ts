@@ -70,7 +70,7 @@ export function createFolioNativeService(
     pickFiles: opts => pickNativeFiles(opts),
     pickSaveFile: opts => pickNativeSaveFile(opts),
     revealPath: targetPath => revealLocalPath(targetPath),
-    openPath: targetPath => openLocalPath(targetPath),
+    openPath: (targetPath, options) => openLocalPath(targetPath, options),
     openTerminalAt: dirPath => openTerminalAt(dirPath),
     runSubprocess: opts => runManagedSubprocess(opts, options.getDshSubprocess?.()),
     previewPath: targetPath => previewer.preview(targetPath),

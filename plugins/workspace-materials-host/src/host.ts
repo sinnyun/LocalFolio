@@ -4,6 +4,7 @@ import {
   FolioError,
   registerEnvCheckItems,
   type FolioFsService,
+  type FolioMaterialCatalogService,
   type FolioNativeService,
   type FolioRuntimeService,
   type FolioStorageService,
@@ -42,6 +43,7 @@ import {
 import { createMaterialsSyncManager } from './watcher.js'
 
 export interface RegisterWorkspaceMaterialsHostOptions {
+  readonly catalog: FolioMaterialCatalogService
   readonly runtime: FolioRuntimeService
   readonly storage: FolioStorageService
   readonly native?: FolioNativeService
@@ -62,7 +64,7 @@ export function registerWorkspaceMaterialsHost(
 ): () => void {
   const { runtime, storage, native, fs } = options
   const pluginStorage = storage.forPlugin('workspace-materials-host')
-  const store = createMaterialsStore(pluginStorage)
+  const store = createMaterialsStore(pluginStorage, options.catalog.forWorkspace('materials'))
   const dialogProvider = options.dialogProvider ?? createWindowsMaterialsDialogProvider(native)
 
   let syncManager: ReturnType<typeof createMaterialsSyncManager> | null = null
@@ -294,12 +296,13 @@ export function registerWorkspaceMaterialsHost(
 }
 
 export const name = 'workspace-materials-host'
-export const inject = ['folioRuntime', 'folioStorage', 'folioNative', 'folioFs', 'folioTasks'] as const
+export const inject = ['folioRuntime', 'folioStorage', 'folioNative', 'folioFs', 'folioTasks', 'folioMaterialCatalog'] as const
 
 export function apply(ctx: Context): void {
   ctx.effect(
     () =>
       registerWorkspaceMaterialsHost({
+        catalog: ctx.folioMaterialCatalog,
         runtime: ctx.folioRuntime,
         storage: ctx.folioStorage,
         native: ctx.folioNative,
@@ -389,7 +392,6 @@ export function apply(ctx: Context): void {
 export default { name, inject, apply }
 
 export * from './types.js'
-export { createDefaultCatalog } from './defaults.js'
 export { createMaterialsStore } from './store.js'
 export {
   buildEnsureHeaderLayerCommands,

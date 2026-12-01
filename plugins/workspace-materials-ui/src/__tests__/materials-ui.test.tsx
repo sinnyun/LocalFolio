@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import * as React from 'react'
+import { createMaterialFormsService } from '../../../base-material-forms-ui/src/client.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { FolioUiHost, SidebarProvider } from '@folio/base-ui-kit/client'
@@ -332,7 +333,7 @@ describe('@folio/workspace-materials-ui', () => {
     return render(
       <div data-lf-shell="">
         <FolioUiHost />
-        <MaterialsProvider>
+        <MaterialsProvider forms={createMaterialFormsService()}>
           <SidebarProvider>
             <MaterialsSidebar appId="materials.workbench" frame={dummyFrame} />
             <MaterialsMain appId="materials.workbench" frame={dummyFrame} />

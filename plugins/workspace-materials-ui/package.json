@@ -20,7 +20,8 @@
         "@folio/base-ui-kit",
         "@folio/base-tasks-ui",
         "@folio/base-shell-ui",
-        "@folio/base-frame-ui"
+        "@folio/base-frame-ui",
+        "@folio/base-material-forms-ui"
       ],
       "external": [
         "@folio/base-ui-kit",

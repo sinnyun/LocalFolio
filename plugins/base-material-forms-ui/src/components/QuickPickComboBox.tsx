@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { BookmarkPlus, Check, ChevronDown, Plus, X } from 'lucide-react'
-import { Button, Input, cn } from '@folio/base-ui-kit/client'
-import type { MaterialOptionItem } from '../types.js'
+import { Button, Input, cn, toast } from '@folio/base-ui-kit/client'
+import type { MaterialOptionItem } from '@folio/base-contract/materials'
 
 export interface QuickPickComboBoxProps {
   readonly id?: string
@@ -28,6 +28,7 @@ export function QuickPickComboBox({
   onCommit,
   onSaveToProject,
 }: QuickPickComboBoxProps): React.ReactElement {
+  const inputId = `${React.useId()}-${id ?? 'material-field'}`
   const [open, setOpen] = React.useState(false)
   const [filterActive, setFilterActive] = React.useState(false)
   const containerRef = React.useRef<HTMLDivElement | null>(null)
@@ -84,14 +85,18 @@ export function QuickPickComboBox({
   return (
     <div ref={containerRef} className="relative space-y-1" data-lf-quick-pick={id}>
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-xs font-medium text-foreground">
+        <label htmlFor={inputId} className="text-xs font-medium text-foreground">
           {label}
         </label>
         {!exactExists && onSaveToProject ? (
           <button
             type="button"
             data-lf-quick-pick-save={id}
-            onClick={() => void onSaveToProject(value.trim())}
+            onClick={() => {
+              void Promise.resolve().then(() => onSaveToProject(value.trim())).catch(error => {
+                toast({ title: '保存失败', description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+              })
+            }}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10"
             title="将当前内容存入当前项目常用数据"
           >
@@ -103,7 +108,7 @@ export function QuickPickComboBox({
 
       <div className="relative flex items-center">
         <Input
-          id={id}
+          id={inputId}
           value={value}
           placeholder={placeholder}
           onFocus={() => {

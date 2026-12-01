@@ -1,6 +1,6 @@
 # @folio/workspace-materials-host · 物料工作区后端
 
-物料工作区的 Host 侧能力。它**不画任何界面**：`@folio/workspace-materials-ui` 负责项目栏、页面管理、幻灯片式编辑与数据表格，本插件负责与本地 VectorCraft 双通道通信（后台 CLI + 前台 `vectorcraft --control`）、`.vectorcraft` 解析与写回、A3 横版物料信息头的双向同步、单图 / 多页 PDF 导出、文件监听、预览渲染以及默认 / 项目物料数据的持久化。
+物料工作区的 Host 侧能力。它**不画任何界面**：`@folio/workspace-materials-ui` 负责项目栏、页面管理、幻灯片式编辑与数据表格，本插件负责与本地 VectorCraft 双通道通信（后台 CLI + 前台 `vectorcraft --control`）、`.vectorcraft` 解析与写回、A3 横版物料信息头的双向同步、单图 / 多页 PDF 导出、文件监听、预览渲染以及通过共享目录服务管理全局 / 项目物料数据。
 
 ## 1. 它做什么
 
@@ -13,15 +13,15 @@
 | 文件监听与前台轮询 | `watcher.ts` | 只发 `emitInvalidate('materials', …)` |
 | 画板 PNG 预览与缓存 | `preview-route.ts` | `GET /lf/materials/preview` |
 | 原生对话框、资源管理器定位 | `dialogs.ts` | `materials.dialog.*`、`materials.files.reveal` |
-| 默认物料种子数据 | `defaults.ts` | `createDefaultCatalog()` |
+| 全局 / 项目物料目录与种子 | `folioMaterialCatalog.forWorkspace('materials')` | 委托 `base-material-forms-host` |
 
 ## 2. 注册
 
 ```ts
-export const inject = ['folioRuntime', 'folioStorage'] as const
+export const inject = ['folioRuntime', 'folioStorage', 'folioNative', 'folioFs', 'folioTasks', 'folioMaterialCatalog'] as const
 ```
 
-`registerWorkspaceMaterialsHost({ runtime, storage, bridge?, dialogProvider?, disableAutoSync? })` 返回总 disposer：先 `syncManager.dispose()`，再逆序注销 33 个动作与 1 条路由，最后在自己创建 bridge 时 `dispose()`。
+`registerWorkspaceMaterialsHost({ runtime, storage, catalog, bridge?, dialogProvider?, disableAutoSync? })` 返回总 disposer：先 `syncManager.dispose()`，再逆序注销 33 个动作与 1 条路由，最后在自己创建 bridge 时 `dispose()`。
 
 bridge 构造时传入 `onBeforeWrite` 钩子，每次写文件前调 `syncManager.markSelfWrite(path)`，让文件监听忽略自己造成的变更；`disableAutoSync` 为真时只创建监听器而不 `start()`（测试用）。
 
@@ -174,7 +174,7 @@ document.layers[]     { id, name, kind{ type, children[] } }
 |---|---|---|
 | `data/settings.json` | `MaterialsSettingsSchema` | `cliPath` / `appPath` / `controlPort`（默认 7979）/ `autoWatchFiles` / `autoPollLiveControl` / `defaultExportDir` |
 | `data/projects.json` | `ProjectsStateSchema` | `{ version: 1, activeProjectId, projects[] }`，每个项目含 `files[{ id, path, name, addedAt }]` |
-| `data/catalog.json` | `CatalogStateSchema` | `defaultOptions[]` / `defaultTemplates[]` / `projectData: Record<projectId, { options, templates }>` |
+| 共享物料目录 | `folioMaterialCatalog` | `base-material-forms-host/data/catalog.json`；全局共用，项目归属 `materials`；旧 `data/catalog.json` 保留并备份迁移 |
 | `data/page-meta.json` | `PageMetaStateSchema` | `files: Record<小写路径, Record<artboardKey, PageSidecarEntry>>` |
 | `cache/previews/` | — | 画板预览 PNG 缓存 |
 

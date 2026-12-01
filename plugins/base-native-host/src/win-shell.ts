@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import {
   FolioError,
+  type NativeOpenPathOptions,
   type NativePickFilesOptions,
   type NativePickFilesResult,
   type NativePickFolderOptions,
@@ -311,8 +312,18 @@ export async function revealLocalPath(
 
 export async function openLocalPath(
   targetRawPath: string,
+  options: NativeOpenPathOptions = {},
 ): Promise<{ readonly openedPath: string }> {
   const { normalized } = await assertExistingPath(targetRawPath)
+
+  if (options.executable !== undefined) {
+    const application = await assertExistingPath(options.executable)
+    if (!application.stats.isFile()) {
+      throw new FolioError('invalid_application', '所选程序不是可执行文件', 400)
+    }
+    await launchDetached(application.normalized, [normalized], 'open_failed', '无法启动指定程序打开文件')
+    return { openedPath: normalized }
+  }
 
   if (process.platform === 'win32') {
     const pathB64 = Buffer.from(normalized, 'utf8').toString('base64')

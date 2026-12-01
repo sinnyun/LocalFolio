@@ -50,6 +50,15 @@ describe('@folio/base-shell-ui (native DSH DOM + floating panels)', () => {
 
     const provided = new Map<string, unknown>()
     const recordingCalls: boolean[] = []
+    const registerShortcut = vi.fn(command => {
+      expect(command.label()).toBe('打开或收起 LocalFolio 工作台')
+      expect(command.defaults['desktop:macos']).toBeUndefined()
+      expect(command.aliases).toEqual([])
+      expect(command.regions).toEqual(['page'])
+      expect(command.modals).toEqual([])
+      expect(command.resolve().status).toBe('handled')
+      return () => {}
+    })
     const controller = createShellController(false)
     const plugin = createShellOverlayPlugin({ enableEvents: false, controller })
 
@@ -65,6 +74,7 @@ describe('@folio/base-shell-ui (native DSH DOM + floating panels)', () => {
       get(key: string) {
         if (key === 'shortcuts') {
           return {
+            register: registerShortcut,
             recording: (flag: boolean) => {
               recordingCalls.push(flag)
             },
@@ -78,6 +88,7 @@ describe('@folio/base-shell-ui (native DSH DOM + floating panels)', () => {
     } as unknown as Context
 
     plugin.apply(fakeCtx)
+    expect(registerShortcut).toHaveBeenCalledOnce()
     expect(provided.get('folioShell')).toBe(controller)
 
     const Entry = registeredSlots.get('conversation.header.leading')![0]!.Component

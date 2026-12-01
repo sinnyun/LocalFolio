@@ -61,7 +61,11 @@
     "@folio/feature-thumbs-eagle-host": "link:../../plugins/feature-thumbs-eagle-host",
     "@folio/feature-thumbs-eagle-ui": "link:../../plugins/feature-thumbs-eagle-ui",
     "@folio/workspace-search-host": "link:../../plugins/workspace-search-host",
-    "@folio/workspace-search-ui": "link:../../plugins/workspace-search-ui"
+    "@folio/workspace-search-ui": "link:../../plugins/workspace-search-ui",
+    "@folio/base-material-forms-host": "link:../../plugins/base-material-forms-host",
+    "@folio/base-material-forms-ui": "link:../../plugins/base-material-forms-ui",
+    "@folio/workspace-tracedraw-host": "link:../../plugins/workspace-tracedraw-host",
+    "@folio/workspace-tracedraw-ui": "link:../../plugins/workspace-tracedraw-ui"
   },
   "engines": {
     "dsh": "^0.2.2-rc.5"

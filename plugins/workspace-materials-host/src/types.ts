@@ -1,3 +1,4 @@
+import { MaterialFieldsSchema } from '@folio/base-contract/material-forms'
 import { z } from 'zod'
 
 export type {
@@ -25,71 +26,8 @@ export const DEFAULT_CONTROL_PORT = 7979
 export const HEADER_LAYER_NAME = 'LF Material Header'
 export const LEGACY_HEADER_LAYER_NAME = 'WorkCrate header'
 
-export const MaterialFieldsSchema = z.object({
-  title: z.string().default(''),
-  showProjectName: z.boolean().default(false),
-  projectNameOverride: z.string().default(''),
-  material: z.string().default(''),
-  craft: z.string().default(''),
-  size: z.string().default(''),
-  quantity: z.string().default(''),
-  note: z.string().default(''),
-})
-
-export const MaterialFieldCategorySchema = z.enum([
-  'title',
-  'material',
-  'craft',
-  'size',
-  'quantity',
-  'note',
-])
-
-export const MaterialDataScopeSchema = z.enum(['default', 'project'])
-
-export const MaterialOptionItemSchema = z.object({
-  id: z.string().min(1),
-  category: MaterialFieldCategorySchema,
-  label: z.string().min(1),
-  value: z.string().min(1),
-  description: z.string().default(''),
-  sortOrder: z.number().int().default(0),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-
-export const MaterialTemplateItemSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  title: z.string().default(''),
-  material: z.string().default(''),
-  craft: z.string().default(''),
-  size: z.string().default(''),
-  quantity: z.string().default(''),
-  note: z.string().default(''),
-  showProjectName: z.boolean().default(false),
-  sortOrder: z.number().int().default(0),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-
-export const ProjectCatalogBucketSchema = z.object({
-  options: z.array(MaterialOptionItemSchema).default([]),
-  templates: z.array(MaterialTemplateItemSchema).default([]),
-})
-
-export type ProjectCatalogBucket = z.infer<typeof ProjectCatalogBucketSchema>
-
-export const CatalogStateSchema = z.object({
-  version: z.literal(1).default(1),
-  defaultOptions: z.array(MaterialOptionItemSchema).default([]),
-  defaultTemplates: z.array(MaterialTemplateItemSchema).default([]),
-  projectData: z
-    .record(z.string(), ProjectCatalogBucketSchema)
-    .default((): Record<string, z.infer<typeof ProjectCatalogBucketSchema>> => ({})),
-})
-
-export type CatalogState = z.infer<typeof CatalogStateSchema>
+export { MaterialFieldsSchema, MaterialFieldCategorySchema, MaterialDataScopeSchema, MaterialOptionItemSchema, MaterialTemplateItemSchema, ProjectCatalogBucketSchema, CatalogStateSchema } from '@folio/base-contract/material-forms'
+export type { CatalogState, ProjectCatalogBucket } from '@folio/base-contract/material-forms'
 
 export const MaterialFileRefSchema = z.object({
   id: z.string().min(1),

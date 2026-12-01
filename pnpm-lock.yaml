@@ -72,6 +72,18 @@ importers:
 
   bundles/workbench-suite:
     dependencies:
+      '@folio/base-material-forms-host':
+        specifier: link:../../plugins/base-material-forms-host
+        version: link:../../plugins/base-material-forms-host
+      '@folio/base-material-forms-ui':
+        specifier: link:../../plugins/base-material-forms-ui
+        version: link:../../plugins/base-material-forms-ui
+      '@folio/workspace-tracedraw-host':
+        specifier: link:../../plugins/workspace-tracedraw-host
+        version: link:../../plugins/workspace-tracedraw-host
+      '@folio/workspace-tracedraw-ui':
+        specifier: link:../../plugins/workspace-tracedraw-ui
+        version: link:../../plugins/workspace-tracedraw-ui
       '@folio/base-collection-ui':
         specifier: link:../../plugins/base-collection-ui
         version: link:../../plugins/base-collection-ui
@@ -980,6 +992,80 @@ importers:
       '@folio/base-ui-kit':
         specifier: workspace:*
         version: link:../base-ui-kit
+
+  plugins/base-material-forms-host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+
+  plugins/base-material-forms-ui:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      '@folio/base-tasks-ui':
+        specifier: workspace:*
+        version: link:../base-tasks-ui
+      '@folio/base-ui-kit':
+        specifier: workspace:*
+        version: link:../base-ui-kit
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@18.3.1)
+
+
+  plugins/workspace-tracedraw-host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+
+  plugins/workspace-tracedraw-ui:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.0
+        version: 4.1.0
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@folio/base-contract':
+        specifier: workspace:*
+        version: link:../../libs/base-contract
+      '@folio/base-tasks-ui':
+        specifier: workspace:*
+        version: link:../base-tasks-ui
+      '@folio/base-ui-kit':
+        specifier: workspace:*
+        version: link:../base-ui-kit
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@18.3.1)
+
 
 packages:
 

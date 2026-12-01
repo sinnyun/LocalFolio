@@ -1,3 +1,4 @@
+import { createMaterialCatalogService } from '../../../base-material-forms-host/src/catalog.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -235,6 +236,7 @@ describe('@folio/workspace-materials-host RPC & VectorCraft E2E', () => {
     })
 
     disposeMaterials = registerWorkspaceMaterialsHost({
+      catalog: createMaterialCatalogService(storage),
       runtime,
       storage,
       dialogProvider: stubDialog,

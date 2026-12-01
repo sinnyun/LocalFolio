@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "TraceDraw adapter",
+    "description": "MCP document generation, A3 drawing and backed-up file updates.",
+    "detail": "./docs/DETAIL.md"
+  }
+}

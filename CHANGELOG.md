@@ -8,6 +8,10 @@ LocalFolio 的能力演进记录。可安装的归档与发布说明见 [GitHub 
 
 ## Unreleased
 
+- **共享物料能力**：新增 `base-material-forms-host/ui`，共用物料选项、模板、管理表格与 React 填写表单。VectorCraft 与 TraceDraw 共用全局数据，项目数据按工作区和项目 ID 隔离；首次读取备份并迁移旧物料目录，保留源文件。
+- **TraceDraw 工作区**：新增 `workspace-tracedraw-host/ui`，通过 DSH 管理的独立 MCP 进程创建 A3 横向图稿、顶部栏与信息栏。生成时创建独立文件夹，保存 `material.tdraw` 和 `material.json`；再次打开文件夹后更新原文件并在同目录备份。未加入独立 CLI 绘图分支。
+- **DSH 接口兼容**：外壳快捷键注册使用当前描述符字段，子进程桥接补齐必需的工作目录，修复工作台启动与程序路径检测失败。
+
 - **门禁**：`pnpm run verify` 增加打包归档一步（typecheck → build → check-artifacts → pack:workbench → vitest）。打包链路过去只在 CI 里跑，本地永远看不到它的失败；现在 verify 绿了，`dist/localfolio-workbench.tgz` 也就绪，代价约 5 秒。
 
 ---

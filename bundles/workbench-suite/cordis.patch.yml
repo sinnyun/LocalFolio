@@ -78,3 +78,11 @@
       name: '@folio/workspace-search-host'
     - id: workspace-search-ui
       name: '@folio/workspace-search-ui'
+    - id: base-material-forms-host
+      name: '@folio/base-material-forms-host'
+    - id: base-material-forms-ui
+      name: '@folio/base-material-forms-ui'
+    - id: workspace-tracedraw-host
+      name: '@folio/workspace-tracedraw-host'
+    - id: workspace-tracedraw-ui
+      name: '@folio/workspace-tracedraw-ui'

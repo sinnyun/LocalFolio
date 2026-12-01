@@ -1,4 +1,5 @@
-import type { CatalogState, MaterialOptionItem, MaterialTemplateItem } from './types.js'
+import type { CatalogState } from '@folio/base-contract/material-forms'
+import type { MaterialOptionItem, MaterialTemplateItem } from '@folio/base-contract/materials'
 
 const SEED_TS = 1760000000000
 

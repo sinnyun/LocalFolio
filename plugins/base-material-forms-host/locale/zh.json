@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "共享物料数据",
+    "description": "全局选项与模板共用，工作区项目数据隔离。",
+    "detail": "./docs/DETAIL.md"
+  }
+}

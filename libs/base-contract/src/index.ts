@@ -24,6 +24,8 @@ export * from './env-check.js'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    folioMaterialCatalog: import('./material-forms.js').FolioMaterialCatalogService
+    folioMaterialForms: import('./material-forms.js').FolioMaterialFormsService
     folioStorage: import('./storage.js').FolioStorageService
     folioRuntime: import('./runtime.js').FolioRuntimeService
     folioTasks: import('./tasks.js').FolioTasksService
@@ -57,3 +59,5 @@ declare module '@deepseek-ai/cordis' {
     get(name: string, strict?: boolean): unknown
   }
 }
+
+export * from './material-forms.js'

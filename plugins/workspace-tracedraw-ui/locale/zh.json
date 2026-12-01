@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "TraceDraw",
+    "description": "物料填写、生成独立文件与保存原文件修改。",
+    "detail": "./docs/DETAIL.md"
+  }
+}

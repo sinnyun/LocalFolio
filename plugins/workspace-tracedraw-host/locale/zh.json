@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "TraceDraw 接入",
+    "description": "MCP 文件生成、A3 绘图与原文件备份更新。",
+    "detail": "./docs/DETAIL.md"
+  }
+}

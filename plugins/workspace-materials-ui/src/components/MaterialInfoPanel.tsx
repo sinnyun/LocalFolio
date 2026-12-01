@@ -22,7 +22,6 @@ import {
   type MaterialPageSummary,
   type MaterialTemplateItem,
 } from '../types.js'
-import { QuickPickComboBox } from './QuickPickComboBox.js'
 
 export interface MaterialInfoPanelProps {
   readonly page: MaterialPageSummary
@@ -35,6 +34,7 @@ export function MaterialInfoPanel({
 }: MaterialInfoPanelProps): React.ReactElement {
   const {
     activeProject,
+    forms,
     catalog,
     mutating,
     updatePageHeader,
@@ -97,20 +97,6 @@ export function MaterialInfoPanel({
     [commitWrite],
   )
 
-  const updateField = <K extends keyof MaterialFields>(
-    key: K,
-    value: MaterialFields[K],
-    immediate = false,
-  ) => {
-    const next: MaterialFields = { ...draftRef.current, [key]: value }
-    setDraft(next)
-    if (immediate) {
-      void commitWrite(next)
-    } else {
-      scheduleDebouncedWrite(next)
-    }
-  }
-
   const applyTemplate = (tpl: MaterialTemplateItem) => {
     const next: MaterialFields = {
       title: tpl.title || draftRef.current.title,
@@ -155,11 +141,6 @@ export function MaterialInfoPanel({
     })
     toast({ title: `已存为项目物料模板「${tplName}」`, tone: "success" })
   }
-
-  const byCat = (cat: MaterialFieldCategory) => ({
-    projectOptions: catalog.projectOptions.filter(o => o.category === cat),
-    defaultOptions: catalog.defaultOptions.filter(o => o.category === cat),
-  })
 
   const projectDisplayName =
     draft.projectNameOverride.trim() || activeProject?.name || ''
@@ -265,121 +246,9 @@ export function MaterialInfoPanel({
           </DropdownMenu>
         </div>
 
-        {/* 左侧序号 + 标题 + 可选项目名称 */}
-        <div className="space-y-2.5 rounded-md border p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-muted-foreground">画板顶部左侧</span>
-            <Badge variant="secondary" className="font-mono text-[11px]">
-              序号 {page.pageNumber}（自动）
-            </Badge>
-          </div>
-
-          <QuickPickComboBox
-            id="field-title"
-            label="物料标题"
-            value={draft.title}
-            placeholder="例如：主舞台背景板 / 签到区"
-            {...byCat('title')}
-            onChange={v => updateField('title', v, false)}
-            onCommit={v => updateField('title', v, true)}
-            onSaveToProject={v => saveFieldToProject('title', v)}
-          />
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="min-w-0">
-              <div className="text-xs font-medium">显示项目名称</div>
-              <div className="truncate text-[10px] text-muted-foreground">
-                在标题右侧附加「- {projectDisplayName || '项目名'}」
-              </div>
-            </div>
-            <FolioSwitch
-              checked={draft.showProjectName}
-              aria-label="显示项目名称"
-              onCheckedChange={checked => updateField('showProjectName', Boolean(checked), true)}
-            />
-          </div>
-
-          {draft.showProjectName ? (
-            <Input
-              value={draft.projectNameOverride}
-              placeholder={activeProject ? `默认：${activeProject.name}` : '自定义显示项目名称'}
-              onChange={e => updateField('projectNameOverride', e.target.value, false)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void commitWrite(draftRef.current)
-                }
-              }}
-              className="h-7 text-xs"
-            />
-          ) : null}
-        </div>
-
-        <Separator />
-
-        {/* 右侧：材质 | 工艺 | 尺寸 | 数量 | 备注 */}
-        <div className="space-y-2.5 rounded-md border p-2.5">
-          <div className="text-[11px] font-semibold text-muted-foreground">
-            画板顶部右侧（材质 | 工艺 | 尺寸 | 数量 | 备注）
-          </div>
-
-          <QuickPickComboBox
-            id="field-material"
-            label="材质"
-            value={draft.material}
-            placeholder="选择或输入材质（如 10mm 安迪板）"
-            {...byCat('material')}
-            onChange={v => updateField('material', v, false)}
-            onCommit={v => updateField('material', v, true)}
-            onSaveToProject={v => saveFieldToProject('material', v)}
-          />
-
-          <QuickPickComboBox
-            id="field-craft"
-            label="工艺"
-            value={draft.craft}
-            placeholder="选择或输入工艺（如 高清UV直喷）"
-            allowAppend
-            {...byCat('craft')}
-            onChange={v => updateField('craft', v, false)}
-            onCommit={v => updateField('craft', v, true)}
-            onSaveToProject={v => saveFieldToProject('craft', v)}
-          />
-
-          <QuickPickComboBox
-            id="field-size"
-            label="尺寸"
-            value={draft.size}
-            placeholder="选择或输入尺寸（如 400×300cm）"
-            {...byCat('size')}
-            onChange={v => updateField('size', v, false)}
-            onCommit={v => updateField('size', v, true)}
-            onSaveToProject={v => saveFieldToProject('size', v)}
-          />
-
-          <QuickPickComboBox
-            id="field-quantity"
-            label="数量"
-            value={draft.quantity}
-            placeholder="选择或输入数量（如 2 块）"
-            {...byCat('quantity')}
-            onChange={v => updateField('quantity', v, false)}
-            onCommit={v => updateField('quantity', v, true)}
-            onSaveToProject={v => saveFieldToProject('quantity', v)}
-          />
-
-          <QuickPickComboBox
-            id="field-note"
-            label="备注"
-            value={draft.note}
-            placeholder="选择或输入备注（如 需现场安装）"
-            allowAppend
-            {...byCat('note')}
-            onChange={v => updateField('note', v, false)}
-            onCommit={v => updateField('note', v, true)}
-            onSaveToProject={v => saveFieldToProject('note', v)}
-          />
-        </div>
+        {forms ? <forms.Form fields={draft} catalog={catalog} projectName={activeProject?.name}
+          onChange={next=>{setDraft(next);scheduleDebouncedWrite(next)}} onCommit={next=>void commitWrite(next)}
+          onSaveOption={activeProject ? saveFieldToProject : undefined}/> : <p role="alert">共享物料表单能力未加载</p>}
       </div>
 
       {/* 顶部栏实时预览条 */}

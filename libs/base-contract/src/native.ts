@@ -141,6 +141,11 @@ export interface NativeSubprocessResult {
   readonly backend: 'dsh-subprocess' | 'node-spawn'
 }
 
+export interface NativeOpenPathOptions {
+  /** 使用指定程序打开文件，无需系统文件关联。 */
+  readonly executable?: string
+}
+
 /**
  * Host Cordis service (`ctx.folioNative`) provided by `@folio/base-native-host`.
  * Centralizes Windows native Shell/WIC thumbnail & proxy worker pools,
@@ -172,7 +177,7 @@ export interface FolioNativeService {
   pickFiles(options?: NativePickFilesOptions): Promise<NativePickFilesResult>
   pickSaveFile?(options?: NativePickSaveFileOptions): Promise<NativePickSaveFileResult>
   revealPath(targetPath: string): Promise<{ readonly revealedPath: string }>
-  openPath(targetPath: string): Promise<{ readonly openedPath: string }>
+  openPath(targetPath: string, options?: NativeOpenPathOptions): Promise<{ readonly openedPath: string }>
   openTerminalAt?(dirPath: string): Promise<{ readonly cwd: string }>
   runSubprocess?(options: NativeSubprocessOptions): Promise<NativeSubprocessResult>
   /**

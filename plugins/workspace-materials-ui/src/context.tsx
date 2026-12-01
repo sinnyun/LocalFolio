@@ -1,3 +1,4 @@
+import type { FolioMaterialFormsService } from '@folio/base-contract/material-forms'
 import * as React from 'react'
 import { rpcCall } from '@folio/base-contract/rpc'
 import { toast } from '@folio/base-ui-kit/client'
@@ -19,6 +20,7 @@ import {
 import { useMaterialsActions } from './context/use-materials-actions.js'
 
 export interface MaterialsContextValue {
+  readonly forms?: FolioMaterialFormsService
   readonly status: VectorCraftStatus | null
   readonly projectsState: ProjectsState
   readonly activeProject: MaterialProject | null
@@ -142,6 +144,7 @@ const EMPTY_PROJECTS: ProjectsState = {
 const MaterialsContext = React.createContext<MaterialsContextValue | null>(null)
 
 export interface MaterialsProviderProps {
+  readonly forms?: FolioMaterialFormsService
   readonly children: React.ReactNode
   readonly pendingTarget?: unknown
   readonly consumePendingTarget?: () => unknown
@@ -153,6 +156,7 @@ export function MaterialsProvider({
   pendingTarget,
   consumePendingTarget,
   openDependencyCheck = null,
+  forms,
 }: MaterialsProviderProps): React.ReactElement {
   const [status, setStatus] = React.useState<VectorCraftStatus | null>(null)
   const [projectsState, setProjectsState] = React.useState<ProjectsState>(EMPTY_PROJECTS)
@@ -230,7 +234,7 @@ export function MaterialsProvider({
     const onInvalidate = (ev: Event) => {
       const detail = (ev as CustomEvent<{ scope?: string }>).detail
       if (!detail) return
-      if (detail.scope === 'materials' || detail.scope === '*' || detail.scope === 'all') {
+      if (detail.scope === 'material-forms' || detail.scope === 'materials' || detail.scope === '*' || detail.scope === 'all') {
         void refreshAll()
       }
     }
@@ -347,6 +351,7 @@ export function MaterialsProvider({
     settingsOpen,
     dataScopeDefault,
     openDependencyCheck,
+    forms,
     setViewLayer,
     setActiveFileFilter,
     setNewProjectOpen,

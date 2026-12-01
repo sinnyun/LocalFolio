@@ -51,10 +51,13 @@
 | **业务新能力** | — | `@folio/base-files-ui`（通用文件浏览面：双栏、集合视图卡片、检查器、操作对话框）+ `@folio/workspace-files-ui`（文件浏览器工作区薄壳）、`@folio/workspace-active-ui`（进行中项目工作区）、`@folio/workspace-canvas-ui`（tldraw 画板 + 分层 LOD 代理）、`@folio/workspace-materials-ui`（VectorCraft 物料排版） |
 | **外部软件依赖** | 各功能插件已注册的状态动作（`archive.tool.status`、`search.status`、`thumbs.tools.status`、`materials.status`）与 `ctx.folioNative` 原生能力 | `@folio/base-env-check-host`（`ctx.folioEnvCheck`）：聚合上述状态并补齐路径探测，给出安装状态、版本与最低版本结论；`@folio/base-env-check-ui`：把结论放进一个统一悬浮面板，可托管软件一键下载落位并写回依赖插件配置 |
 
+物料选项、模板和填写表单由 `base-material-forms-host/ui` 提供，VectorCraft 与 TraceDraw 共用全局数据，项目数据按工作区和项目隔离。TraceDraw 使用 DSH 管理的 MCP 引擎生成独立文件夹，每份物料包含图稿与 JSON，后续在原文件夹保存修改。详见 [ADR-0014](docs/adr/0014-shared-material-forms-and-tracedraw-files.md)。
+
 ### 现有工作区
 
 | 工作区 | 形态 | 能力概述 |
 |---|---|---|
+| **TraceDraw** | 形态 A（表单主区） | 共用物料表单与数据管理，通过 MCP 创建 A3 图稿及 JSON；打开物料文件夹后在原文件内更新并保留备份，无画板和缩略图（[DETAIL](plugins/workspace-tracedraw-ui/docs/DETAIL.md)） |
 | **文件浏览器** | 形态 A（四区） | 快捷文件夹、驱动器容量、懒加载文件树、双栏浏览与可编辑面包屑、Windows 系统缩略图、音视频与文本预览、文件检查器；**多选与键盘导航、新建 / 重命名 / 副本 / 回收站 / 永久删除 / 批量重命名、复制与移动到剪贴板或任选目录（后台任务 + 冲突策略 + 失败重试）、递归搜索、属性与文件夹用量 / SHA-256、默认程序打开与终端**；中区与项目库共用统一集合视图（筛选/分组/排序 + 网格/瀑布/等高/列表四视图）；**浏览到项目库项目时自动并入归档内条目——缩略图走项目侧缓存，双击 / 打开 / 拖出 / 复制按需从归档提取原文件，写操作在归档条目上保持只读**。界面实现来自 `@folio/base-files-ui`（[DETAIL](plugins/workspace-files-ui/docs/DETAIL.md) / [基础能力](plugins/base-files-ui/docs/DETAIL.md)） |
 | **进行中项目** | 形态 A（四区） | 手动标记几个正在做的项目文件夹，打开就落在上次那个项目里。左栏 = 项目下拉（切换 / 添加 / 重命名显示名 / 重新选择文件夹 / 从列表移除）+ 钉住当前项目的完整文件树（默认展开 2 层、更深懒加载、带 2000 目录上限的「全部展开」）；中区 / 右区 / 底区与文件浏览器**共用同一份实现**，含双栏；切换项目只动左栏，右栏留给你随手浏览别处；文件夹失效时标红并提示重选，移除只删记录不碰磁盘（[DETAIL](plugins/workspace-active-ui/docs/DETAIL.md)） |
 | **画板** | 形态 A（四区） | tldraw 无限画布；图片只存本地文件链接，分层 LOD 代理渲染（256/512/1024/2048），浏览器拖入图片自动导入托管目录，断链检测与批量重定位（[DETAIL](plugins/workspace-canvas-ui/docs/DETAIL.md)） |
@@ -103,6 +106,8 @@ LocalFolio/
 │   ├── base-tasks-ui/              @folio/base-tasks-ui       基础后台任务 UI：多 scope SSE 进度订阅、子项明细 Hook 与通用状态栏进度条
 │   ├── base-shell-ui/              @folio/base-shell-ui       基础外壳：ctx.folioShell（两层工作台 + 工作区栏 + 悬浮面板）
 │   ├── base-frame-ui/              @folio/base-frame-ui       基础布局框架：ctx.folioFrame（四区布局，自身不画界面）
+│   ├── base-material-forms-host/  @folio/base-material-forms-host  共享物料目录：全局共用、工作区项目隔离、旧目录迁移
+│   ├── base-material-forms-ui/    @folio/base-material-forms-ui    共用物料数据表格、模板管理与受控表单
 │   ├── base-settings-ui/           @folio/base-settings-ui    基础设置页：DSH 设置「我的插件」
 │   ├── base-env-check-host/        @folio/base-env-check-host 环境依赖检测后端：ctx.folioEnvCheck（聚合各插件状态 + 路径探测 + 托管下载落位）
 │   ├── base-env-check-ui/          @folio/base-env-check-ui   环境依赖检测面板：统一悬浮面板（状态 / 版本门槛 / 一键安装 / 自定义项）
@@ -119,6 +124,8 @@ LocalFolio/
 │   ├── workspace-canvas-ui/        @folio/workspace-canvas-ui         画板工作区（内置 tldraw）
 │   ├── feature-canvas-eagle-host/  @folio/feature-canvas-eagle-host   画板 Eagle 链接后端（.info 原图与 eagle:// 解析）
 │   ├── feature-canvas-eagle-ui/    @folio/feature-canvas-eagle-ui     画板 Eagle 链接扩展（来源解析与链接面板扩展）
+│   ├── workspace-tracedraw-host/  @folio/workspace-tracedraw-host  MCP 适配、A3 脚本、物料文件生成与备份更新
+│   ├── workspace-tracedraw-ui/    @folio/workspace-tracedraw-ui    TraceDraw 物料文件工作区
 │   ├── workspace-materials-host/   @folio/workspace-materials-host    物料后端（VectorCraft 桥接、导出、文件监听）
 │   ├── workspace-materials-ui/     @folio/workspace-materials-ui      物料工作区
 │   ├── workspace-projects-host/    @folio/workspace-projects-host     项目库后端（Worker 扫描、.folio-meta、按需缩略图、变更检测）

@@ -1,3 +1,4 @@
+import type { FolioMaterialFormsService } from '@folio/base-contract/material-forms'
 import * as React from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { openDependencyCheckPanel } from '@folio/base-contract'
@@ -22,9 +23,10 @@ function MaterialsWorkspaceIcon({ size = 14 }: { readonly size?: number }): Reac
 
 export function createMaterialsApp(
   openDependencyCheck: (() => void) | null = null,
+  forms?: FolioMaterialFormsService,
 ): FrameAppDefinition {
   const Provider = ({ children }: FrameProviderProps) => (
-    <MaterialsProvider openDependencyCheck={openDependencyCheck}>{children}</MaterialsProvider>
+    <MaterialsProvider forms={forms} openDependencyCheck={openDependencyCheck}>{children}</MaterialsProvider>
   )
 
   return {
@@ -60,14 +62,14 @@ export function createMaterialsWorkspace(frame: FolioFrameService): WorkspaceUiC
 }
 
 export const name = 'workspace-materials-ui'
-export const inject = ['folioFrame', 'folioShell'] as const
+export const inject = ['folioFrame', 'folioShell', 'folioMaterialForms'] as const
 
 export function apply(ctx: Context): void {
   ctx.effect(() => {
     const frame: FolioFrameService = ctx.folioFrame
     // VectorCraft 的检测、安装与路径配置归「本地依赖检测」面板，工作区只保留跳转。
     const disposeApp = frame.registerApp(
-      createMaterialsApp(() => void openDependencyCheckPanel(ctx.folioShell)),
+      createMaterialsApp(() => void openDependencyCheckPanel(ctx.folioShell), ctx.folioMaterialForms),
     )
     const disposeWorkspace = ctx.folioShell.registerWorkspace(createMaterialsWorkspace(frame))
     return () => {
@@ -88,7 +90,6 @@ export { MaterialDataManagerView } from './components/MaterialDataManagerView.js
 export { SlidePageRail } from './components/SlidePageRail.js'
 export { PagePreviewStage } from './components/PagePreviewStage.js'
 export { MaterialInfoPanel } from './components/MaterialInfoPanel.js'
-export { QuickPickComboBox } from './components/QuickPickComboBox.js'
 export { ExportDialog } from './components/ExportDialog.js'
 export { ProjectDialogs } from './components/ProjectDialogs.js'
 export * from './types.js'

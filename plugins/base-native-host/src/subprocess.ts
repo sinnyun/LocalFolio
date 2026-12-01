@@ -12,7 +12,7 @@ export interface DshSubprocessHandle {
 export interface DshSubprocessServiceLike {
   spawn(spec: {
     readonly argv: readonly [string, ...string[]]
-    readonly cwd?: string
+    readonly cwd: string
     readonly env?: Readonly<Record<string, string | undefined>>
     readonly graceMs: number
     readonly signal?: AbortSignal
@@ -71,7 +71,7 @@ export async function runManagedSubprocess(
     if (dshSubprocess?.spawn) {
       const handle = await dshSubprocess.spawn({
         argv: [options.command, ...args],
-        cwd: options.cwd,
+        cwd: options.cwd ?? process.cwd(),
         env: options.env,
         graceMs: 3_000,
         signal: controller.signal,

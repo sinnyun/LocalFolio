@@ -41,6 +41,8 @@ $OutLog = Join-Path $StateDir "dsh-$Stamp.out.log"
 $ErrLog = Join-Path $StateDir "dsh-$Stamp.err.log"
 
 $ExpectedClientPlugins = @(
+  '@folio/base-material-forms-ui',
+  '@folio/workspace-tracedraw-ui',
   '@folio/base-ui-kit',
   '@folio/base-collection-ui',
   '@folio/base-tasks-ui',

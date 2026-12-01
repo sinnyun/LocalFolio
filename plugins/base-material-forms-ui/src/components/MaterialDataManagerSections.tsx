@@ -20,16 +20,19 @@ import {
   TableHeader,
   TableRow,
   Tabs,
+  toast,
   TabsList,
   TabsTrigger,
 } from '@folio/base-ui-kit/client'
-import type { MaterialsContextValue } from '../../context.js'
+import type { MaterialCatalogBinding } from '@folio/base-contract/material-forms'
 import type {
   MaterialDataScope,
   MaterialFieldCategory,
   MaterialOptionItem,
   MaterialTemplateItem,
-} from '../../types.js'
+} from '@folio/base-contract/materials'
+
+function reportError(error: unknown) { toast({title:'操作失败',description:error instanceof Error?error.message:String(error),tone:'danger'}) }
 
 export const CATEGORY_LABELS: Record<MaterialFieldCategory, string> = {
   title: '常用标题',
@@ -145,7 +148,7 @@ export function MaterialDataToolbar({
                 variant="destructive"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => void onBatchDeleteOptions()}
+                onClick={() => void onBatchDeleteOptions().catch(reportError)}
               >
                 <Trash2 size={12} className="mr-1" />
                 批量删除 ({selectedOptionCount})
@@ -171,7 +174,7 @@ export function MaterialDataToolbar({
                 variant="destructive"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => void onBatchDeleteTemplates()}
+                onClick={() => void onBatchDeleteTemplates().catch(reportError)}
               >
                 <Trash2 size={12} className="mr-1" />
                 批量删除 ({selectedTemplateCount})
@@ -200,9 +203,9 @@ export interface MaterialOptionTableProps {
   selectedIds: Set<string>
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>
   scope: MaterialDataScope
-  activeProject: MaterialsContextValue['activeProject']
-  copyOption: MaterialsContextValue['copyOption']
-  deleteOptions: MaterialsContextValue['deleteOptions']
+  activeProject: MaterialCatalogBinding['activeProject']
+  copyOption: MaterialCatalogBinding['copyOption']
+  deleteOptions: MaterialCatalogBinding['deleteOptions']
   openEditOption: (item: MaterialOptionItem) => void
   toggleOptionSelect: (id: string) => void
 }
@@ -298,7 +301,7 @@ export function MaterialOptionTable({
                             item.id,
                             scope,
                             scope === 'default' ? 'project' : 'default',
-                          )
+                          ).catch(reportError)
                         }
                       >
                         <ArrowRightLeft size={11} className="mr-1" />
@@ -321,7 +324,7 @@ export function MaterialOptionTable({
                       size="icon-sm"
                       className="h-6 w-6 text-destructive hover:text-destructive"
                       title="删除"
-                      onClick={() => void deleteOptions(scope, [item.id])}
+                      onClick={() => void deleteOptions(scope, [item.id]).catch(reportError)}
                     >
                       <Trash2 size={12} />
                     </Button>
@@ -341,13 +344,14 @@ export interface MaterialTemplateTableProps {
   selectedIds: Set<string>
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>
   scope: MaterialDataScope
-  activeProject: MaterialsContextValue['activeProject']
-  projectFileCount: number
-  copyTemplate: MaterialsContextValue['copyTemplate']
-  deleteTemplates: MaterialsContextValue['deleteTemplates']
+  activeProject: MaterialCatalogBinding['activeProject']
+  templateActionEnabled: boolean
+  templateActionLabel: string
+  copyTemplate: MaterialCatalogBinding['copyTemplate']
+  deleteTemplates: MaterialCatalogBinding['deleteTemplates']
   openEditTemplate: (tpl: MaterialTemplateItem) => void
   toggleTemplateSelect: (id: string) => void
-  onQuickAddPageWithTemplate: (tpl: MaterialTemplateItem) => Promise<void>
+  onApplyTemplate: (tpl: MaterialTemplateItem) => Promise<void>
 }
 
 export function MaterialTemplateTable({
@@ -356,12 +360,13 @@ export function MaterialTemplateTable({
   setSelectedIds,
   scope,
   activeProject,
-  projectFileCount,
+  templateActionEnabled,
+  templateActionLabel,
   copyTemplate,
   deleteTemplates,
   openEditTemplate,
   toggleTemplateSelect,
-  onQuickAddPageWithTemplate,
+  onApplyTemplate,
 }: MaterialTemplateTableProps): React.ReactElement {
   return (
     <div className="rounded-md border bg-card">
@@ -435,17 +440,17 @@ export function MaterialTemplateTable({
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="inline-flex items-center justify-end gap-1">
-                    {projectFileCount > 0 ? (
+                    {templateActionEnabled ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         className="h-6 px-1.5 text-[11px]"
-                        title="用此模板在项目首个文件新建一页"
-                        onClick={() => void onQuickAddPageWithTemplate(tpl)}
+                        title={templateActionLabel}
+                        onClick={() => void onApplyTemplate(tpl).catch(reportError)}
                       >
                         <FilePlus2 size={11} className="mr-1" />
-                        加页
+                        应用
                       </Button>
                     ) : null}
                     {activeProject ? (
@@ -459,7 +464,7 @@ export function MaterialTemplateTable({
                             tpl.id,
                             scope,
                             scope === 'default' ? 'project' : 'default',
-                          )
+                          ).catch(reportError)
                         }
                       >
                         {scope === 'default' ? '复制到项目' : '设为默认'}
@@ -479,7 +484,7 @@ export function MaterialTemplateTable({
                       variant="ghost"
                       size="icon-sm"
                       className="h-6 w-6 text-destructive hover:text-destructive"
-                      onClick={() => void deleteTemplates(scope, [tpl.id])}
+                      onClick={() => void deleteTemplates(scope, [tpl.id]).catch(reportError)}
                     >
                       <Trash2 size={12} />
                     </Button>

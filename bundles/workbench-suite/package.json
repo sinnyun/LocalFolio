@@ -64,6 +64,7 @@
     "@folio/workspace-search-ui": "link:../../plugins/workspace-search-ui",
     "@folio/base-material-forms-host": "link:../../plugins/base-material-forms-host",
     "@folio/base-material-forms-ui": "link:../../plugins/base-material-forms-ui",
+    "@folio/base-table-editor-ui": "link:../../plugins/base-table-editor-ui",
     "@folio/workspace-tracedraw-host": "link:../../plugins/workspace-tracedraw-host",
     "@folio/workspace-tracedraw-ui": "link:../../plugins/workspace-tracedraw-ui"
   },

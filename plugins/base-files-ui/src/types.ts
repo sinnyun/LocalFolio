@@ -81,6 +81,7 @@ export interface ListDirectoryResult {
   readonly breadcrumbs: readonly BreadcrumbItem[]
   readonly entries: readonly FileEntry[]
   readonly childGroups: readonly DirChildGroup[]
+  readonly partial?: boolean
   readonly totalEntries: number
   readonly truncated: boolean
   /** 目录本身只存在于归档清单里。 */
@@ -235,6 +236,7 @@ export interface PaneState {
   readonly activeTagId: string | null
   readonly searchRoot: string | null
   readonly searchQuery: string | null
+  readonly searchTruncation?: SearchResult['reason']
   readonly missingPaths: readonly string[]
   readonly path: string
   readonly parentPath: string | null

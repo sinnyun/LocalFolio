@@ -9,6 +9,8 @@ import { isHiddenName, normalizeBrowsePath } from './classify.js'
 import type { FileEntry } from './types.js'
 
 let cachedRipgrepPath: string | null | undefined
+const nameCollator = new Intl.Collator(undefined, { numeric: true })
+const resultCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 async function resolveDshRipgrepPath(): Promise<string | null> {
   if (cachedRipgrepPath !== undefined) return cachedRipgrepPath
@@ -36,30 +38,45 @@ async function trySearchWithRipgrep(params: {
   readonly showHidden: boolean
   readonly maxDepth: number
   readonly maxResults: number
+  readonly maxScanned: number
   readonly maxMs: number
+  readonly signal?: AbortSignal
 }): Promise<{ readonly entries: FileEntry[]; readonly scanned: number; readonly truncated: boolean; readonly reason: SearchFilesResult['reason'] } | null> {
   const args = ['--files', '--no-config', '--no-ignore', '--max-depth', String(params.maxDepth)]
   if (params.showHidden) args.push('--hidden')
   args.push('--glob', '!**/$RECYCLE.BIN/**', '--glob', '!**/System Volume Information/**')
   args.push(params.rootPath)
 
+  params.signal?.throwIfAborted()
+  let stopReason: SearchFilesResult['reason'] = null
   const lines = await new Promise<string[] | null>(resolve => {
     const child = spawn(params.rgPath, args, {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
+      signal: params.signal,
     })
     let stdout = ''
+    let lineCount = 0
     let settled = false
     const timer = setTimeout(() => {
       if (settled) return
       settled = true
+      stopReason = 'time'
       child.kill()
-      resolve(stdout ? stdout.split(/\r?\n/).filter(Boolean) : null)
+      resolve(stdout.split(/\r?\n/).slice(0, -1).filter(Boolean))
     }, params.maxMs)
 
     child.stdout.setEncoding('utf8')
-    child.stdout.on('data', chunk => {
+    child.stdout.on('data', (chunk: string) => {
+      if (settled) return
       stdout += chunk
+      lineCount += chunk.split('\n').length - 1
+      if (lineCount <= params.maxScanned) return
+      settled = true
+      stopReason = 'scanned'
+      clearTimeout(timer)
+      child.kill()
+      resolve(stdout.split(/\r?\n/).slice(0, params.maxScanned).filter(Boolean))
     })
     child.on('error', () => {
       if (settled) return
@@ -79,6 +96,7 @@ async function trySearchWithRipgrep(params: {
     })
   })
 
+  params.signal?.throwIfAborted()
   if (!lines) return null
   const entries: FileEntry[] = []
   const seenDirs = new Set<string>()
@@ -86,6 +104,7 @@ async function trySearchWithRipgrep(params: {
   let reason: SearchFilesResult['reason'] = null
 
   for (const fullRaw of lines) {
+    params.signal?.throwIfAborted()
     const fullPath = normalizeBrowsePath(fullRaw)
     const rel = path.relative(params.rootPath, fullPath)
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
@@ -125,7 +144,7 @@ async function trySearchWithRipgrep(params: {
       }
     }
   }
-  return { entries, scanned: lines.length, truncated, reason }
+  return { entries, scanned: lines.length, truncated: truncated || Boolean(stopReason), reason: reason ?? stopReason }
 }
 
 export interface SearchFilesOptions {
@@ -136,6 +155,7 @@ export interface SearchFilesOptions {
   readonly maxResults?: number
   readonly maxScanned?: number
   readonly maxMs?: number
+  readonly signal?: AbortSignal
 }
 
 export interface SearchFilesResult {
@@ -203,6 +223,7 @@ export async function searchFiles(options: SearchFilesOptions): Promise<SearchFi
     throw new FolioError('not_a_directory', `搜索起点不是文件夹: ${rootPath}`, 400)
   }
 
+  options.signal?.throwIfAborted()
   const matcher = compileNameMatcher(query)
   const rgPath = await resolveDshRipgrepPath()
   if (rgPath) {
@@ -213,12 +234,14 @@ export async function searchFiles(options: SearchFilesOptions): Promise<SearchFi
       showHidden,
       maxDepth,
       maxResults,
+      maxScanned,
       maxMs,
+      signal: options.signal,
     })
-    if (rgResult && rgResult.entries.length > 0) {
+    if (rgResult && (rgResult.entries.length > 0 || rgResult.truncated)) {
       rgResult.entries.sort((a, b) => {
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
-        return a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' })
+        return resultCollator.compare(a.path, b.path)
       })
       return {
         rootPath,
@@ -247,22 +270,29 @@ export async function searchFiles(options: SearchFilesOptions): Promise<SearchFi
     reason,
   })
 
-  while (queue.length > 0) {
+  for (let cursor = 0; cursor < queue.length; cursor += 1) {
+    options.signal?.throwIfAborted()
     if (Date.now() - startedAt > maxMs) {
       truncated = true
       reason = 'time'
       break
     }
-    const current = queue.shift()!
+    const current = queue[cursor]!
     let dirents: fs.Dirent[]
     try {
       dirents = await fsp.readdir(current.dirPath, { withFileTypes: true })
     } catch {
       continue
     }
-    dirents.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+    dirents.sort((a, b) => nameCollator.compare(a.name, b.name))
 
     for (const dirent of dirents) {
+      options.signal?.throwIfAborted()
+      if (Date.now() - startedAt > maxMs) {
+        truncated = true
+        reason = 'time'
+        break
+      }
       scanned += 1
       if (scanned > maxScanned) {
         truncated = true
@@ -295,12 +325,12 @@ export async function searchFiles(options: SearchFilesOptions): Promise<SearchFi
       queue.push({ dirPath: fullPath, depth: current.depth + 1 })
     }
 
-    if (reason === 'scanned' || reason === 'results') break
+    if (reason === 'scanned' || reason === 'results' || reason === 'time') break
   }
 
   entries.sort((a, b) => {
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
-    return a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' })
+    return resultCollator.compare(a.path, b.path)
   })
 
   return finish()

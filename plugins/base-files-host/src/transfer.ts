@@ -41,13 +41,16 @@ export interface TransferPlan {
 const MEASURE_MAX_ENTRIES = 20_000
 const MEASURE_MAX_MS = 2500
 
-async function measureSource(sourcePath: string): Promise<{
+async function measureSource(
+  sourcePath: string,
+  stat: fs.Stats,
+  checkpoint?: () => Promise<void>,
+): Promise<{
   bytes: number
   files: number
   folders: number
   complete: boolean
 }> {
-  const stat = await fsp.lstat(sourcePath)
   if (stat.isSymbolicLink() || stat.isFile()) {
     return { bytes: stat.size, files: 1, folders: 0, complete: true }
   }
@@ -62,6 +65,7 @@ async function measureSource(sourcePath: string): Promise<{
   let scanned = 0
   let complete = true
   while (stack.length > 0) {
+    await checkpoint?.()
     if (Date.now() - startedAt > MEASURE_MAX_MS || scanned > MEASURE_MAX_ENTRIES) {
       complete = false
       break
@@ -76,6 +80,7 @@ async function measureSource(sourcePath: string): Promise<{
     }
     for (const dirent of dirents) {
       scanned += 1
+      if (scanned % 32 === 0) await checkpoint?.()
       if (scanned > MEASURE_MAX_ENTRIES) {
         complete = false
         break
@@ -116,6 +121,10 @@ export async function planTransfer(input: {
   readonly sources: readonly string[]
   readonly destDir: string
   readonly mode: TransferMode
+  readonly measureDirectories?: boolean
+  readonly fastSameDeviceMove?: boolean
+  readonly onMeasured?: (done: number, total: number) => void
+  readonly checkpoint?: () => Promise<void>
 }): Promise<TransferPlan> {
   const destDir = normalizeBrowsePath(input.destDir)
   const destStat = await fsp.stat(destDir).catch(() => null)
@@ -132,6 +141,7 @@ export async function planTransfer(input: {
   let complete = true
 
   for (const raw of input.sources) {
+    await input.checkpoint?.()
     const sourcePath = normalizeBrowsePath(raw)
     const stat = await fsp.lstat(sourcePath).catch(() => null)
     if (!stat) {
@@ -160,7 +170,11 @@ export async function planTransfer(input: {
     if (sameTarget || (await fsp.lstat(targetPath).catch(() => null))) {
       collisions.push({ sourcePath, targetPath, isDir })
     }
-    const measured = await measureSource(sourcePath)
+    const skipDirectorySize = input.measureDirectories === false ||
+      (input.fastSameDeviceMove && input.mode === 'move' && stat.dev === destStat.dev)
+    const measured = isDir && skipDirectorySize
+      ? { bytes: 0, files: 0, folders: 0, complete: false }
+      : await measureSource(sourcePath, stat, input.checkpoint)
     if (!measured.complete) complete = false
     totalBytes += measured.bytes
     totalFiles += measured.files
@@ -174,6 +188,7 @@ export async function planTransfer(input: {
       folders: measured.folders,
       measuredComplete: measured.complete,
     })
+    input.onMeasured?.(items.length + blocked.length, input.sources.length)
   }
 
   return {

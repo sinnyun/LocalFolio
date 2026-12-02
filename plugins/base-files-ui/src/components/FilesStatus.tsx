@@ -116,7 +116,11 @@ export const FilesStatus = React.memo(function FilesStatus(_props: FrameViewProp
         {hasFilter
           ? `筛选 ${visibleCount} / ${pane.totalEntries} 项`
           : `共 ${pane.totalEntries} 项`}
-        {pane.truncated ? '（已截断）' : ''}
+        {pane.loading ? '（加载中）' : pane.truncated ? (
+          pane.mode === 'search' && pane.searchTruncation
+            ? { results: '（达到结果上限）', scanned: '（达到扫描上限）', time: '（达到时间上限）', depth: '（达到目录深度上限）' }[pane.searchTruncation]
+            : '（已截断）'
+        ) : ''}
       </span>
       {selectionSummary ? (
         <>

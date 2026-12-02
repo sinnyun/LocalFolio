@@ -14,7 +14,7 @@ import { registerWorkspaceFilesHost } from '../host.js'
 import { copyEntry } from '../copy.js'
 import { executeTransfer, planTransfer } from '../transfer.js'
 import { searchFiles } from '../search.js'
-import type { FileEntry } from '../types.js'
+import type { FileEntry, ListDirectoryResult } from '../types.js'
 
 function createNativeStub(recycled: string[]): FolioNativeService {
   return {
@@ -191,6 +191,33 @@ describe('@folio/base-files-host file operations', () => {
 
     const negative = await searchFiles({ rootPath: sampleRoot, query: 'b -alpha' })
     expect(negative.entries.some(entry => entry.name === 'beta.md')).toBe(true)
+  })
+
+  it('reports the full count with a partial name-sorted snapshot and propagates cancellation', async () => {
+    const first = await runtime.executeAction<ListDirectoryResult>('files.list', {
+      path: sampleRoot,
+      entryLimit: 1,
+      nameSortDir: 'asc',
+    })
+    expect(first.entries.map(entry => entry.name)).toEqual(['docs'])
+    expect(first).toMatchObject({ partial: true, totalEntries: 2, truncated: false })
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(runtime.executeAction('files.list', { path: sampleRoot }, {
+      signal: controller.signal,
+    })).rejects.toThrow()
+  })
+
+  it('checks transfer collisions before recursively counting directory contents', async () => {
+    const destDir = path.join(tmpDir, 'destination')
+    await fsp.mkdir(path.join(destDir, 'docs'), { recursive: true })
+    const sources = [path.join(sampleRoot, 'docs')]
+    const plan = await planTransfer({ sources, destDir, mode: 'copy', measureDirectories: false })
+    expect(plan.collisions).toHaveLength(1)
+    expect(plan).toMatchObject({ complete: false, totalFiles: 0 })
+    const measured = await planTransfer({ sources, destDir, mode: 'copy' })
+    expect(measured).toMatchObject({ complete: true, totalFiles: 1 })
   })
 
   it('plans and executes copy/move transfers with conflict policies', async () => {

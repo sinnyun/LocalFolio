@@ -59,6 +59,7 @@ import type {
   TagDef,
 } from '../types.js'
 import { FileEntryCard, useFileEntryInteractions } from './FileEntryRow.js'
+import { FileQuickPreview } from './FileQuickPreview.js'
 import { FilePaneToolbar } from './FilePaneToolbar.js'
 import { FilesExtensionSlot } from './FilesExtensionSlot.js'
 
@@ -140,7 +141,17 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
 
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
   const [editPathSignal, setEditPathSignal] = React.useState(0)
+  const [previewPath, setPreviewPath] = React.useState<string | null>(null)
   const paneSectionRef = React.useRef<HTMLElement | null>(null)
+  const scrollPositions = React.useRef(new WeakMap<object, number>())
+  const location = pane.history[pane.historyIndex]
+  const rememberScroll = React.useCallback((top: number) => {
+    if (location) scrollPositions.current.set(location, top)
+  }, [location])
+  const restoredScroll = React.useCallback(
+    () => location ? scrollPositions.current.get(location) ?? 0 : 0,
+    [location],
+  )
 
   const groups = React.useMemo(
     () =>
@@ -172,10 +183,25 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
   )
 
   const orderedEntries = React.useMemo(
-    () => groups.flatMap(group => group.entries),
-    [groups],
+    () => groups.flatMap(group => collapsedGroups.has(group.key) ? [] : group.entries),
+    [collapsedGroups, groups],
   )
-  const cutPaths = ops.clipboard?.mode === 'cut' ? new Set(ops.clipboard.paths) : null
+  const previewIndex = previewPath ? orderedEntries.findIndex(entry => entry.path === previewPath) : -1
+  const preview = orderedEntries[previewIndex]
+  const stepPreview = (offset: number): void => {
+    for (let index = previewIndex + offset; index >= 0 && index < orderedEntries.length; index += offset) {
+      const entry = orderedEntries[index]!
+      if (entry.isDir) continue
+      setPreviewPath(entry.path)
+      selectEntry(paneId, entry)
+      break
+    }
+  }
+  const cutPaths = React.useMemo(
+    () => ops.clipboard?.mode === 'cut' ? new Set(ops.clipboard.paths) : null,
+    [ops.clipboard],
+  )
+  const selectedPaths = React.useMemo(() => new Set(pane.selectedPaths), [pane.selectedPaths])
   const isAggregateMode = pane.mode !== 'directory'
 
   const canGoBack = pane.historyIndex > 0
@@ -221,6 +247,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
     ops,
     navigatePane,
     previewEntry,
+    openQuickPreview: entry => setPreviewPath(entry.path),
     selectEntry,
     selectAll,
     clearSelection,
@@ -250,7 +277,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       <FileEntryCard
         entry={entry}
         layout={layout}
-        selected={pane.selectedPaths.includes(entry.path)}
+        selected={selectedPaths.has(entry.path)}
         cut={Boolean(cutPaths?.has(entry.path))}
         isTagMode={isAggregateMode}
         tagById={tagById}
@@ -266,7 +293,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
       />
     ),
     [
-      pane.selectedPaths,
+      selectedPaths,
       cutPaths,
       isAggregateMode,
       tagById,
@@ -327,7 +354,9 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
           { x: event.clientX, y: event.clientY },
         )
       }}
-      onKeyDown={handlePaneKeyDown}
+      onKeyDown={event => {
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)) handlePaneKeyDown(event)
+      }}
       className={cn(
         'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none',
         marquee.rect && 'select-none',
@@ -356,9 +385,23 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
         }
         onManageTags={() => setTagManagerOpen(true)}
         onSearch={() =>
-          ops.requestSearch(pane.searchRoot ?? undefined, pane.searchQuery ?? undefined)
+          ops.requestSearch(
+            pane.searchRoot ?? undefined,
+            pane.searchQuery ?? (pane.filterQuery || undefined),
+            paneId,
+          )
         }
       />
+
+      {preview ? (
+        <FileQuickPreview
+          entry={preview}
+          onClose={() => setPreviewPath(null)}
+          onStep={stepPreview}
+          onSystemPreview={() => void previewEntry(preview)}
+          returnFocus={() => paneSectionRef.current?.focus()}
+        />
+      ) : null}
 
       {marquee.rect ? (
         <div
@@ -411,7 +454,7 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
         filter={{
           value: pane.filterQuery,
           onChange: value => updatePane(paneId, { filterQuery: value }),
-          placeholder: '筛选文件名… (Ctrl+F)',
+          placeholder: '筛选本目录… (Ctrl+F)',
           ariaLabel: '筛选文件名',
           dataAttr: { 'data-lf-files-filter': paneId },
         }}
@@ -492,10 +535,14 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
               type="button"
               size="icon-xs"
               variant="ghost"
-              title="搜索当前文件夹"
-              aria-label="搜索当前文件夹"
+              title="搜索文件 · 可选含子目录"
+              aria-label="搜索文件"
               data-lf-files-search={paneId}
-              onClick={() => ops.requestSearch()}
+              onClick={() => ops.requestSearch(
+                pane.searchRoot ?? undefined,
+                pane.searchQuery ?? (pane.filterQuery || undefined),
+                paneId,
+              )}
             >
               <Search size={14} />
             </Button>
@@ -595,7 +642,9 @@ export const FilePane = React.memo(function FilePane({ paneId }: FilePaneProps):
         scrollDataAttr={{ 'data-lf-files-viewport': paneId }}
         scrollToItemKey={pane.selectedPath}
         metaHeight={56}
-        resetKey={`${pane.path}:${pane.mode}:${pane.groupBy}:${pane.viewMode}`}
+        getRestoredScrollTop={restoredScroll}
+        onViewportScroll={rememberScroll}
+        resetKey={`${pane.path}:${pane.mode}:${pane.historyIndex}:${pane.groupBy}:${pane.viewMode}`}
       />
     </section>
   )

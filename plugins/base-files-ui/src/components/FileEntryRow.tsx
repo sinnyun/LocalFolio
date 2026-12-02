@@ -234,6 +234,7 @@ export interface FileEntryInteractionsOptions {
   readonly ops: FilesOpsValue
   readonly navigatePane: FilesActionsValue['navigatePane']
   readonly previewEntry: FilesActionsValue['previewEntry']
+  readonly openQuickPreview: (entry: FileEntry) => void
   readonly selectEntry: FilesActionsValue['selectEntry']
   readonly selectAll: FilesActionsValue['selectAll']
   readonly clearSelection: FilesActionsValue['clearSelection']
@@ -259,7 +260,42 @@ export interface FileEntryInteractions {
     entry: FileEntry,
     event: React.MouseEvent<HTMLButtonElement>,
   ) => void
-  handlePaneKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
+  handlePaneKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void
+}
+
+function findGridNeighbor(
+  pane: HTMLElement | null,
+  path: string,
+  key: string,
+): string | undefined {
+  const items = Array.from(pane?.querySelectorAll<HTMLElement>('[data-lf-collection-item]') ?? [])
+  const current = items.find(item => item.dataset.lfCollectionItem === path)
+  if (!current) return undefined
+  const rect = current.getBoundingClientRect()
+  const x = rect.left + rect.width / 2
+  const y = rect.top + rect.height / 2
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight'
+  const sign = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1
+  let nearest: string | undefined
+  let minScore = Infinity
+  for (const item of items) {
+    if (item === current) continue
+    const candidate = item.getBoundingClientRect()
+    const dx = candidate.left + candidate.width / 2 - x
+    const dy = candidate.top + candidate.height / 2 - y
+    const forward = sign * (horizontal ? dx : dy)
+    if (forward < 1) continue
+    const sideways = Math.abs(horizontal ? dy : dx)
+    const overlaps = horizontal
+      ? candidate.top < rect.bottom && candidate.bottom > rect.top
+      : candidate.left < rect.right && candidate.right > rect.left
+    const score = forward + sideways * 2 + (overlaps ? 0 : 10000)
+    if (score < minScore) {
+      minScore = score
+      nearest = item.dataset.lfCollectionItem
+    }
+  }
+  return nearest
 }
 
 export function useFileEntryInteractions({
@@ -270,6 +306,7 @@ export function useFileEntryInteractions({
   ops,
   navigatePane,
   previewEntry,
+  openQuickPreview,
   selectEntry,
   selectAll,
   clearSelection,
@@ -282,13 +319,14 @@ export function useFileEntryInteractions({
   const handleEntryOpen = React.useCallback(
     (entry: FileEntry): void => {
       if (entry.isDir) {
+        paneSectionRef.current?.focus({ preventScroll: true })
         void navigatePane(paneId, entry.path)
       } else {
         // 所有文件都交给系统 Quick Look 预览，不再区分图片与文档。
         void previewEntry(entry)
       }
     },
-    [navigatePane, previewEntry, paneId],
+    [navigatePane, previewEntry, paneId, paneSectionRef],
   )
 
   const handleEntrySelect = React.useCallback(
@@ -418,7 +456,8 @@ export function useFileEntryInteractions({
     [interactions, orderedEntries, pane.selectedPaths, paneId, selectEntry],
   )
 
-  const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+  const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
       event.preventDefault()
       startPathEdit()
@@ -501,6 +540,14 @@ export function useFileEntryInteractions({
       if (selectedPaths.length > 0) ops.requestDelete(selectedPaths, event.shiftKey)
       return
     }
+    const fromFileSurface = event.target === paneSectionRef.current ||
+      (event.target instanceof HTMLElement && event.target.closest('[data-lf-file-item]'))
+    if (event.key === ' ' && fromFileSurface && !event.altKey && !event.ctrlKey &&
+      !event.metaKey && primary && !primary.isDir) {
+      event.preventDefault()
+      if (!event.repeat) openQuickPreview(primary)
+      return
+    }
     if (event.key === 'Enter') {
       event.preventDefault()
       if (primary) handleEntryOpen(primary)
@@ -523,18 +570,24 @@ export function useFileEntryInteractions({
     if (event.key === 'Home') nextIndex = 0
     else if (event.key === 'End') nextIndex = orderedEntries.length - 1
     else if (currentIndex < 0) nextIndex = 0
-    else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+    else if (pane.viewMode !== 'list' && primaryPath) {
+      const neighbor = findGridNeighbor(paneSectionRef.current, primaryPath, event.key)
+      const index = orderedEntries.findIndex(item => item.path === neighbor)
+      if (index < 0) return
+      nextIndex = index
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
       nextIndex = Math.min(orderedEntries.length - 1, currentIndex + 1)
     } else {
       nextIndex = Math.max(0, currentIndex - 1)
     }
     const next = orderedEntries[nextIndex]
     if (!next) return
+    paneSectionRef.current?.focus({ preventScroll: true })
     selectEntry(
       paneId,
       next,
-      'replace',
-      orderedEntries.map(item => item.path),
+      event.shiftKey ? 'range' : 'replace',
+      event.shiftKey ? orderedEntries.map(item => item.path) : undefined,
     )
   }
 

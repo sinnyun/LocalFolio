@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MaterialFieldsSchema } from '@folio/base-contract/material-forms'
 import { SidebarProvider } from '@folio/base-ui-kit/client'
 import { createMaterialFormsService } from '../../../base-material-forms-ui/src/client.js'
+import { TableEditor } from '../../../base-table-editor-ui/src/TableEditor.js'
 import { TraceDrawMain } from '../components/TraceDrawMain.js'
 import { TraceDrawRightPanel } from '../components/TraceDrawRightPanel.js'
 import { TraceDrawSidebar } from '../components/TraceDrawSidebar.js'
@@ -161,6 +162,10 @@ function fixture(initialConnected = false) {
         projectTemplates: [],
       }
     }
+    if (action === 'tracedraw.batch.preview') {
+      return { revision: 'a'.repeat(64), width: 100, height: 50, frameWidth: 90, frameHeight: 40, positions: [{ x: 5, y: 5 }] }
+    }
+    if (action === 'tracedraw.batch.generate') return { id: 'task-1' }
     if (action === 'tracedraw.template.write') {
       connState = 'connected'
       const mode = input.mode as 'new' | 'update'
@@ -208,7 +213,7 @@ function fixture(initialConnected = false) {
 
   return render(
     <SidebarProvider>
-      <TraceDrawProvider forms={createMaterialFormsService()}>
+      <TraceDrawProvider forms={createMaterialFormsService()} tableEditor={{ Editor: TableEditor }}>
         <div className="flex">
           <TraceDrawSidebar appId="tracedraw.workbench" frame={dummyFrame} />
           <TraceDrawMain appId="tracedraw.workbench" frame={dummyFrame} />
@@ -221,6 +226,26 @@ function fixture(initialConnected = false) {
 }
 
 describe('TraceDraw variable-driven lossless workspace', () => {
+  it('pastes a table, matches columns, and sends only selected rows to generation', async () => {
+    const view = fixture(true)
+    fireEvent.click(await view.findByRole('button', { name: '批量生成' }))
+    fireEvent.paste(view.getByLabelText('粘贴表格'), {
+      clipboardData: { getData: () => '标题\t序号\n甲\t001\n乙\t002' },
+    })
+    fireEvent.click(view.getByLabelText('选择第 1 行'))
+    fireEvent.change(view.getByLabelText('第 2 行 标题'), { target: { value: '编辑后的标题' } })
+    const generate = view.getByRole('button', { name: '生成单页图稿' }) as HTMLButtonElement
+    await waitFor(() => expect(generate.disabled).toBe(false))
+    fireEvent.click(generate)
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith(
+      'tracedraw.batch.generate',
+      expect.objectContaining({
+        records: [{ rowNumber: 2, values: { $标题: '编辑后的标题', $序号: '002', $规格: '材质 | 工艺' } }],
+      }),
+      expect.anything(),
+    ))
+  })
+
   it('renders dynamic variable form, supports catalog picking, visibility toggle, and lossless template writes', async () => {
     const view = fixture(false)
     await waitFor(() => expect(view.getByRole('radio', { name: /醒目红/ })).toBeTruthy())

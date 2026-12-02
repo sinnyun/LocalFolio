@@ -77,7 +77,7 @@ export async function startWorkspace(workspace: string) {
       await root.fiber.dispose()
     } finally {
       vi.unstubAllEnvs()
-      await fsp.rm(dir, { recursive: true, force: true })
+      await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
     }
   })
   vi.stubEnv('LOCALFOLIO_DATA_DIR', path.join(dir, 'storage'))

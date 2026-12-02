@@ -68,7 +68,8 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
     setTagManagerOpen,
   } = useFilesActions()
 
-  const [inspect, setInspect] = React.useState<FileInspectResult | null>(null)
+  const [lastInspect, setInspect] = React.useState<FileInspectResult | null>(null)
+  const inspect = lastInspect?.entry.path === selectedEntry?.path ? lastInspect : null
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [copied, setCopied] = React.useState(false)
@@ -95,21 +96,24 @@ export const FilesInspector = React.memo(function FilesInspector(_props: FrameVi
     const controller = new AbortController()
     setLoading(prev => (inspect?.entry.path === targetPath ? prev : true))
     setError(null)
-    void rpcCall<FileInspectResult>('files.inspect', { path: targetPath }, { signal: controller.signal })
-      .then(res => {
-        if (!controller.signal.aborted) {
-          setInspect(res)
-          setLoading(false)
-        }
-      })
-      .catch(err => {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : String(err))
-          setLoading(false)
-        }
-      })
+    const timer = setTimeout(() => {
+      void rpcCall<FileInspectResult>('files.inspect', { path: targetPath }, { signal: controller.signal })
+        .then(res => {
+          if (!controller.signal.aborted) {
+            setInspect(res)
+            setLoading(false)
+          }
+        })
+        .catch(err => {
+          if (!controller.signal.aborted) {
+            setError(err instanceof Error ? err.message : String(err))
+            setLoading(false)
+          }
+        })
+    }, 100)
 
     return () => {
+      clearTimeout(timer)
       controller.abort()
     }
   }, [targetPath, entryRev])

@@ -81,6 +81,7 @@ export interface ListDirectoryResult {
   readonly breadcrumbs: readonly BreadcrumbItem[]
   readonly entries: readonly FileEntry[]
   readonly childGroups: readonly DirChildGroup[]
+  readonly partial?: boolean
   readonly totalEntries: number
   readonly truncated: boolean
   /** 目录本身只存在于归档清单里（磁盘上没有这个文件夹）。 */
@@ -127,7 +128,21 @@ export const QuickFolderOverrideSchema = z.object({
   path: z.string().optional(),
 })
 
+export const DirectoryViewSchema = z.object({
+  viewMode: z.enum(['list', 'grid', 'waterfall', 'equal']),
+  cardSize: z.number().int().min(96).max(320),
+  sortBy: z.enum(['name', 'mtime', 'size', 'type', 'rating']),
+  sortDir: z.enum(['asc', 'desc']),
+})
+export type DirectoryView = z.infer<typeof DirectoryViewSchema>
+
 export const FilesPrefsSchema = z.object({
+  pinnedDirectories: z.array(z.object({ workspaceId: z.string(), path: z.string() })).optional(),
+  directoryViews: z.array(z.object({
+    workspaceId: z.string(),
+    path: z.string(),
+    view: DirectoryViewSchema,
+  })).optional(),
   pinnedFolders: z.array(z.string()).default([]),
   /** 系统快捷文件夹（主目录 / 桌面…）的改名与换路径覆盖，键是快捷文件夹 id。 */
   quickFolderOverrides: z.record(z.string(), QuickFolderOverrideSchema).default({}),

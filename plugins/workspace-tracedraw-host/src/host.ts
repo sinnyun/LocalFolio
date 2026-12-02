@@ -14,6 +14,7 @@ import { MaterialDataScopeSchema, MaterialFieldCategorySchema, MaterialFieldsSch
 import { createTraceDrawAdapter, type McpManagerLike, type ToolDispatcher } from './mcp-adapter.js'
 import { ensureDefaultStyleLibrary, listStyleGroups, STYLE_PREFIX_ALL, writeDefaultStyleLibrary } from './style-library.js'
 import { createTraceDrawWindowService } from './window-session.js'
+import { registerBatchActions } from './batch-actions.js'
 
 export interface TraceDrawHostOptions {
   runtime: FolioRuntimeService
@@ -57,7 +58,13 @@ export function registerTraceDrawHost(o: TraceDrawHostOptions): () => void {
     return { libraryPath, isCustomPath, groups }
   }
 
-  const disposers: Array<() => void> = []
+  const disposers = registerBatchActions({
+    runtime: o.runtime,
+    tasks: o.tasks,
+    namespace,
+    resolveStyleLibraryPath,
+    open: windowSession.openBatchDocument,
+  })
   const projectId = z.string().min(1).optional()
   const scope = { scope: MaterialDataScopeSchema, projectId }
 

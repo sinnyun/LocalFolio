@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { rpcCall, rpcCallWithConfirmation } from '@folio/base-contract/rpc'
 import { toast } from '@folio/base-ui-kit/client'
-import { isArchiveEntry } from '../format.js'
+import { isArchiveEntry, toPathKey } from '../format.js'
 import type { FilesState } from '../state/files-state.js'
 import type { FilesNavigation } from './use-files-navigation.js'
 import type {
@@ -31,7 +31,12 @@ export type FilesOpsDialog =
   | { readonly kind: 'transfer'; readonly plan: TransferPlan }
   | { readonly kind: 'batch-rename'; readonly paths: readonly string[] }
   | { readonly kind: 'properties'; readonly path: string }
-  | { readonly kind: 'search'; readonly rootPath: string; readonly initialQuery?: string }
+  | {
+      readonly kind: 'search'
+      readonly rootPath: string
+      readonly paneId: PaneId
+      readonly initialQuery?: string
+    }
 
 export interface FilesOpsValue {
   readonly clipboard: FilesClipboard | null
@@ -43,17 +48,18 @@ export interface FilesOpsValue {
   requestDelete: (paths: readonly string[], permanent?: boolean) => void
   requestBatchRename: (paths: readonly string[]) => void
   requestProperties: (targetPath: string) => void
-  requestSearch: (rootPath?: string, initialQuery?: string) => void
+  requestSearch: (rootPath?: string, initialQuery?: string, paneId?: PaneId) => void
   submitName: (name: string) => Promise<void>
   confirmDelete: () => Promise<void>
   submitTransfer: (policy: ConflictPolicy) => Promise<void>
   submitBatchRename: (pattern: string, startIndex: number) => Promise<void>
-  submitSearch: (query: string) => Promise<void>
+  submitSearch: (query: string, scope?: 'directory' | 'recursive') => Promise<void>
   copySelection: (paneId: PaneId) => void
   cutSelection: (paneId: PaneId) => void
   pasteInto: (paneId: PaneId, destDir?: string) => Promise<void>
   duplicateSelection: (paneId: PaneId) => Promise<void>
   transferSelectionTo: (paneId: PaneId, destDir: string, mode: TransferMode) => Promise<void>
+  transferEntriesTo: (entries: readonly FileEntry[], destDir: string, mode: TransferMode) => Promise<void>
   transferSelectionViaPicker: (paneId: PaneId, mode: TransferMode) => Promise<void>
   openWithDefault: (targetPath: string) => Promise<void>
   openTerminal: (targetPath: string) => Promise<void>
@@ -85,7 +91,7 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
     setSelectedEntry,
     setPanes,
   } = state
-  const { refreshPane, clearSelection, openSearch, selectEntry } = navigation
+  const { refreshPane, clearSelection, openSearch, selectEntry, navigatePane, updatePane } = navigation
 
   const [clipboard, setClipboard] = React.useState<FilesClipboard | null>(null)
   const [dialog, setDialog] = React.useState<FilesOpsDialog | null>(null)
@@ -261,11 +267,12 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
   )
 
   const requestSearch = React.useCallback(
-    (rootPath?: string, initialQuery?: string) => {
-      const base = (rootPath ?? currentDirectory(activePaneIdRef.current)) || homeDir
+    (rootPath?: string, initialQuery?: string, paneId = activePaneIdRef.current) => {
+      const base = (rootPath ?? currentDirectory(paneId)) || homeDir
       setDialog({
         kind: 'search',
         rootPath: base,
+        paneId,
         ...(initialQuery ? { initialQuery } : {}),
       })
     },
@@ -411,6 +418,7 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
           sources,
           destDir,
           mode,
+          measureDirectories: false,
         })
       } catch (error) {
         toast({
@@ -481,16 +489,24 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
   )
 
   const submitSearch = React.useCallback(
-    async (query: string) => {
+    async (query: string, scope: 'directory' | 'recursive' = 'recursive') => {
       const current = dialog
       if (!current || current.kind !== 'search') return
       const trimmed = query.trim()
       if (!trimmed) return
-      const paneId = activePaneIdRef.current
+      const { paneId, rootPath } = current
       setDialog(null)
-      await openSearch(paneId, current.rootPath, trimmed)
+      if (scope === 'directory') {
+        const pane = panesRef.current[paneId]
+        if (pane.mode !== 'directory' || toPathKey(pane.path) !== toPathKey(rootPath)) {
+          await navigatePane(paneId, rootPath)
+        }
+        updatePane(paneId, { filterQuery: trimmed })
+        return
+      }
+      await openSearch(paneId, rootPath, trimmed)
     },
-    [activePaneIdRef, dialog, openSearch],
+    [dialog, navigatePane, openSearch, panesRef, updatePane],
   )
 
   const copySelection = React.useCallback(
@@ -601,6 +617,26 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
     [guardArchivePaths, materializePaths, panesRef, runTransfer, selectionEntries],
   )
 
+  const transferEntriesTo = React.useCallback(
+    async (entries: readonly FileEntry[], destDir: string, mode: TransferMode) => {
+      if (mode === 'move' && entries.some(isArchiveEntry)) {
+        toast({ title: '归档中的文件仅可复制', tone: 'neutral' })
+        return
+      }
+      try {
+        const paths = entries.map(entry => entry.path)
+        await runTransfer(await materializePaths(entries, paths), destDir, mode)
+      } catch (error) {
+        toast({
+          title: '无法提取归档内文件',
+          description: error instanceof Error ? error.message : String(error),
+          tone: 'danger',
+        })
+      }
+    },
+    [materializePaths, runTransfer],
+  )
+
   const transferSelectionViaPicker = React.useCallback(
     async (paneId: PaneId, mode: TransferMode) => {
       const paths = panesRef.current[paneId].selectedPaths
@@ -701,6 +737,7 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
       pasteInto,
       duplicateSelection,
       transferSelectionTo,
+      transferEntriesTo,
       transferSelectionViaPicker,
       openWithDefault,
       openTerminal,
@@ -728,6 +765,7 @@ export function useFilesOps(state: FilesState, navigation: FilesNavigation): Fil
       pasteInto,
       duplicateSelection,
       transferSelectionTo,
+      transferEntriesTo,
       transferSelectionViaPicker,
       openWithDefault,
       openTerminal,

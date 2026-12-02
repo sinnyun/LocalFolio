@@ -519,8 +519,17 @@ export function createTraceDrawWindowService(options: {
     })
   }
 
+  async function openBatchDocument(buffer: Buffer, signal?: AbortSignal): Promise<void> {
+    await exclusive(async () => {
+      signal?.throwIfAborted()
+      await ensureConnected(signal)
+      await writeStagingAndOpen(buffer, signal)
+    })
+  }
+
   return {
     getStatus,
+    openBatchDocument,
     writeTemplate,
     writeStyleTemplate,
     writeMaterial,

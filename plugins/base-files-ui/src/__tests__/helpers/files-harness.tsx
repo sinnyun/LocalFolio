@@ -254,6 +254,14 @@ export function installFilesHarness(options: { readonly archiveEntry?: boolean }
         return okJson({})
       }
 
+      if (actionId === 'files.prefs.tabs.get' || actionId === 'files.prefs.views.get') {
+        return okJson([])
+      }
+
+      if (actionId === 'files.prefs.tabs.set' || actionId === 'files.prefs.views.set') {
+        return okJson({ saved: true })
+      }
+
       if (actionId === 'files.prefs.quick.remove') {
         const id = String(body.id)
         quickFoldersState = quickFoldersState.filter(folder => folder.id !== id)

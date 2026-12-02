@@ -342,10 +342,11 @@ export function createFileOpsActionDisposers(options: FileOpsActionOptions): Arr
           maxScanned: z.number().int().min(100).max(200_000).optional(),
           maxMs: z.number().int().min(200).max(15_000).optional(),
         }),
-        run: async input =>
+        run: async (input, context) =>
           mapped(
             () =>
               searchFiles({
+                signal: context.signal,
                 rootPath: input.rootPath,
                 query: input.query,
                 showHidden: input.showHidden,

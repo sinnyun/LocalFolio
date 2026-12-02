@@ -1,4 +1,5 @@
 import * as React from 'react'
+import type { FolioTableEditorService } from '@folio/base-contract'
 import { rpcCall } from '@folio/base-contract/rpc'
 import { MaterialFieldsSchema, type FolioMaterialFormsService, type MaterialCatalogBinding, type MaterialCatalogData } from '@folio/base-contract/material-forms'
 import {
@@ -38,6 +39,7 @@ const emptyStyles: StyleLibraryState = {
 
 export interface TraceDrawContextValue {
   readonly forms: FolioMaterialFormsService
+  readonly tableEditor?: FolioTableEditorService
   readonly activeTab: string
   readonly setActiveTab: (id: string) => void
   readonly categories: readonly SidebarCategoryItem[]
@@ -94,9 +96,11 @@ const TraceDrawContext = React.createContext<TraceDrawContextValue | null>(null)
 
 export function TraceDrawProvider({
   forms,
+  tableEditor,
   children,
 }: {
   readonly forms: FolioMaterialFormsService
+  readonly tableEditor?: FolioTableEditorService
   readonly children: React.ReactNode
 }): React.ReactElement {
   const [activeTab, setActiveTabState] = React.useState<string>('material')
@@ -297,6 +301,7 @@ export function TraceDrawProvider({
 
   const value: TraceDrawContextValue = {
     forms,
+    tableEditor,
     activeTab,
     setActiveTab: id => {
       setActiveTabState(id)

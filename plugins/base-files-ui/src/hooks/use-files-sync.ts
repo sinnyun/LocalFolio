@@ -312,6 +312,7 @@ export function useFilesSync(
         const selectionEntries = selectionOf(pane, entry)
         const selectedPaths = selectionEntries.map(item => item.path)
         const batch = selectedPaths.length > 1
+        const containingDirectory = getParentDirLabel(entry.path).parentPath
         /** 选中项里有归档内条目时，所有会改动磁盘的菜单项统一禁用。 */
         const hasArchiveOnly = selectionEntries.some(isArchiveEntry)
         const meta = metadataRef.current.files[toPathKey(entry.path)]
@@ -478,6 +479,14 @@ export function useFilesSync(
           label: '标签',
           children: tagChildren,
         })
+
+        if (pane.mode === 'search' && containingDirectory) {
+          actions.unshift({
+            id: 'files.locate-containing-directory',
+            label: '定位所在文件夹',
+            run: () => void navigatePane(paneId, containingDirectory, { revealPath: entry.path }),
+          })
+        }
 
         const hiddenPaths = selectedPaths
         actions.push({

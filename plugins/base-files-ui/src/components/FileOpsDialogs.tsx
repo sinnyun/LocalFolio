@@ -310,7 +310,7 @@ function TransferDialog({
       <div className="space-y-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{plan.items.length} 项</Badge>
-          <Badge variant="secondary">{formatBytes(plan.totalBytes)}</Badge>
+          <Badge variant="secondary">{plan.complete ? formatBytes(plan.totalBytes) : '大小将在任务中统计'}</Badge>
           <Badge variant="secondary">{plan.totalFiles} 个文件</Badge>
           <Badge variant="secondary">目标：{plan.destDir}</Badge>
         </div>
@@ -605,6 +605,7 @@ function SearchDialog({
 }): React.ReactElement {
   const ops = useFilesOps()
   const [query, setQuery] = React.useState(initialQuery ?? '')
+  const [scope, setScope] = React.useState<'directory' | 'recursive'>('recursive')
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
 
@@ -612,7 +613,7 @@ function SearchDialog({
     setBusy(true)
     setError(null)
     try {
-      await ops.submitSearch(query)
+      await ops.submitSearch(query, scope)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -625,7 +626,7 @@ function SearchDialog({
       open
       onClose={onClose}
       title="在文件夹中搜索"
-      description={`范围：${rootPath}（含子文件夹）`}
+      description={rootPath}
       marker="search"
       footer={
         <>
@@ -649,12 +650,23 @@ function SearchDialog({
           void submit()
         }}
       >
+        <label className="flex items-center gap-2 text-sm">
+          搜索范围
+          <select
+            className="rounded-md border border-border bg-background px-2 py-1"
+            value={scope}
+            onChange={event => setScope(event.target.value === 'directory' ? 'directory' : 'recursive')}
+          >
+            <option value="directory">本目录</option>
+            <option value="recursive">含子目录</option>
+          </select>
+        </label>
         <Input
           data-lf-ops-search-input=""
           autoFocus
           value={query}
           onChange={event => setQuery(event.target.value)}
-          placeholder="文件名关键词；支持 * 与 ?，-词 表示排除"
+          placeholder={scope === 'recursive' ? '文件名关键词；支持 * 与 ?，-词 表示排除' : '输入文件名关键词'}
           aria-label="搜索关键词"
         />
         <p className="text-[11px] text-muted-foreground">

@@ -69,6 +69,8 @@ export interface CollectionBrowserProps<TGroup, TItem> extends CollectionToolbar
   readonly scrollDataAttr?: Record<string, string>
   /** 选中项变化时把它滚进视口，供键盘导航与外部定位使用。 */
   readonly scrollToItemKey?: string | null
+  readonly getRestoredScrollTop?: () => number
+  readonly onViewportScroll?: (top: number) => void
   readonly fallbackViewportWidth?: number
   readonly fallbackViewportHeight?: number
 }
@@ -100,6 +102,8 @@ export function CollectionBrowser<TGroup, TItem>({
   resetKey,
   scrollDataAttr,
   scrollToItemKey,
+  getRestoredScrollTop,
+  onViewportScroll,
   fallbackViewportWidth = 960,
   fallbackViewportHeight = 680,
   viewMode,
@@ -126,7 +130,10 @@ export function CollectionBrowser<TGroup, TItem>({
       if (scrollEl.clientWidth > 0) setViewportWidth(scrollEl.clientWidth)
       if (scrollEl.clientHeight > 0) setViewportHeight(scrollEl.clientHeight)
     }
-    const onScroll = (): void => setScrollTop(scrollEl.scrollTop)
+    const onScroll = (): void => {
+      setScrollTop(scrollEl.scrollTop)
+      onViewportScroll?.(scrollEl.scrollTop)
+    }
     updateSize()
     setScrollTop(scrollEl.scrollTop)
     scrollEl.addEventListener('scroll', onScroll, { passive: true })
@@ -139,13 +146,13 @@ export function CollectionBrowser<TGroup, TItem>({
       scrollEl.removeEventListener('scroll', onScroll)
       observer?.disconnect()
     }
-  }, [scrollEl])
+  }, [scrollEl, onViewportScroll])
 
-  React.useEffect(() => {
-    if (resetKey === undefined) return
-    if (scrollEl) scrollEl.scrollTop = 0
-    setScrollTop(0)
-  }, [resetKey, scrollEl])
+  React.useLayoutEffect(() => {
+    if (resetKey === undefined || !scrollEl) return
+    scrollEl.scrollTop = getRestoredScrollTop?.() ?? 0
+    setScrollTop(scrollEl.scrollTop)
+  }, [resetKey, scrollEl, getRestoredScrollTop])
 
   const reportAspectRatio = React.useCallback(
     (key: string, naturalWidth: number, naturalHeight: number) => {

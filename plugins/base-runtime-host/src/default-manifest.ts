@@ -631,6 +631,17 @@ export function createDefaultPluginManifest(): PluginManifest {
         dependsOn: ['@folio/base-ui-kit'],
       },
       {
+        id: 'base-table-editor-ui',
+        name: '通用表格编辑器',
+        loaderId: '@folio/base-table-editor-ui',
+        category: 'base',
+        slots: [],
+        services: ['folioTableEditor'],
+        description: '表格粘贴、CSV 导入和数据编辑。',
+        enabled: true,
+        dependsOn: ['@folio/base-ui-kit'],
+      },
+      {
         id: 'workspace-tracedraw-host',
         name: 'TraceDraw 接入',
         loaderId: '@folio/workspace-tracedraw-host',
@@ -655,7 +666,7 @@ export function createDefaultPluginManifest(): PluginManifest {
         description: 'TraceDraw 插件集合面板：左侧插件库切换、中间插件功能（物料模板、右键添加文本）与自定义样式库、右侧插件信息。',
         enabled: true,
         dependsOn: [
-          '@folio/base-ui-kit', '@folio/base-material-forms-ui',
+          '@folio/base-ui-kit', '@folio/base-material-forms-ui', '@folio/base-table-editor-ui',
           '@folio/base-shell-ui', '@folio/base-frame-ui', '@folio/workspace-tracedraw-host',
         ],
       },

@@ -66,7 +66,19 @@ export function enqueueTransferTask(
     ...(input.retryOf ? { retryOf: input.retryOf } : {}),
     run: async helpers => {
       helpers.throwIfAborted()
-      const plan = await planTransfer({ sources, destDir, mode: input.mode })
+      helpers.reportProgress({ current: 0, total: null, message: '准备中 · 检查文件与统计大小' })
+      const plan = await planTransfer({
+        sources,
+        destDir,
+        mode: input.mode,
+        fastSameDeviceMove: true,
+        checkpoint: () => helpers.items.checkpoint(),
+        onMeasured: (done, total) => helpers.reportProgress({
+          current: done,
+          total,
+          message: '准备中 · 已检查 ' + done + ' / ' + total + ' 项',
+        }),
+      })
       const valid = plan.items.map(item => item.path)
       const blocked = [...plan.blocked]
 
@@ -174,12 +186,15 @@ export function createTransferActionDisposers(options: TransferActionOptions): A
           sources: z.array(z.string().min(1)).min(1).max(200),
           destDir: z.string().min(1),
           mode: z.enum(['copy', 'move']),
+          measureDirectories: z.boolean().optional(),
         }),
-        run: async input =>
+        run: async (input, context) =>
           planTransfer({
+            checkpoint: async () => context.signal?.throwIfAborted(),
             sources: input.sources,
             destDir: input.destDir,
             mode: input.mode,
+            measureDirectories: input.measureDirectories,
           }),
       }),
     ),

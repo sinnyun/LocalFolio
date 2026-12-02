@@ -152,9 +152,11 @@ export function registerWorkspaceFilesHost(options: RegisterWorkspaceFilesHostOp
             path: z.string().optional(),
             showHidden: z.boolean().optional().default(false),
             includeSubdirChildren: z.boolean().optional().default(false),
+            entryLimit: z.number().int().min(1).max(5000).optional(),
+            nameSortDir: z.enum(['asc', 'desc']).optional(),
           })
           .default({ showHidden: false, includeSubdirChildren: false }),
-        run: async input => listDirectory({ ...input, projects: projects() }),
+        run: async (input, context) => listDirectory({ ...input, projects: projects(), signal: context.signal }),
       }),
     ),
 

@@ -184,6 +184,71 @@ describe('@folio/workspace-files-ui sidebar & pane browsing', () => {
     })
   })
 
+  it('restores a selection on back and reveals the child on going up', async () => {
+    mountWorkspace()
+    const heroPath = 'C:\\Data\\hero.png'
+    const childPath = 'C:\\Data\\SubFolder'
+    const hero = await waitFor(() => {
+      const item = findByDataAttr('data-lf-file-item', heroPath)
+      expect(item).not.toBeNull()
+      return item!
+    })
+    fireEvent.click(hero)
+    fireEvent.doubleClick(findByDataAttr('data-lf-file-item', childPath)!)
+    await waitFor(() => {
+      expect(findByDataAttr('data-lf-file-item', heroPath)).toBeNull()
+    })
+
+    fireEvent.keyDown(paneSection(), { key: 'ArrowLeft', altKey: true })
+    await waitFor(() => {
+      expect(findByDataAttr('data-lf-file-item', heroPath)?.getAttribute('data-selected')).toBe('true')
+    })
+
+    fireEvent.doubleClick(findByDataAttr('data-lf-file-item', childPath)!)
+    await waitFor(() => expect(findByDataAttr('data-lf-file-item', heroPath)).toBeNull())
+    fireEvent.keyDown(paneSection(), { key: 'ArrowUp', altKey: true })
+    await waitFor(() => {
+      expect(findByDataAttr('data-lf-file-item', childPath)?.getAttribute('data-selected')).toBe('true')
+    })
+  })
+
+  it('previews a file with Space and steps to the next item from the dialog', async () => {
+    mountWorkspace()
+    const hero = await waitFor(() => {
+      const item = findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')
+      expect(item).not.toBeNull()
+      return item!
+    })
+    fireEvent.click(hero)
+    fireEvent.keyDown(hero, { key: ' ' })
+    const dialog = await screen.findByRole('dialog', { name: 'hero.png' })
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' })
+    await screen.findByRole('dialog', { name: 'readme.md' })
+  })
+
+  it('pins the current directory and keeps staged items after navigation', async () => {
+    mountWorkspace()
+    const hero = await waitFor(() => {
+      const item = findByDataAttr('data-lf-file-item', 'C:\\Data\\hero.png')
+      expect(item).not.toBeNull()
+      return item!
+    })
+    fireEvent.click(screen.getByRole('button', { name: '固定当前目录标签' }))
+    const tab = await screen.findByRole('button', { name: 'Data' })
+    expect(tab.getAttribute('aria-current')).toBe('location')
+
+    fireEvent.click(hero)
+    fireEvent.click(screen.getByRole('button', { name: '加入暂存' }))
+    fireEvent.doubleClick(findByDataAttr('data-lf-file-item', 'C:\\Data\\SubFolder')!)
+    await waitFor(() => {
+      expect(tab.getAttribute('aria-current')).toBeNull()
+      expect(screen.getByRole('button', { name: '移出暂存 hero.png' })).toBeTruthy()
+    })
+
+    fireEvent.click(tab)
+    await waitFor(() => expect(tab.getAttribute('aria-current')).toBe('location'))
+  })
+
   it('multi-selects visible entries with a marquee dragged on blank space', async () => {
     mountWorkspace()
     const folder = await waitFor(() => {

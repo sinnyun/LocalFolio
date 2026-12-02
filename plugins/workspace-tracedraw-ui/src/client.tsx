@@ -9,13 +9,13 @@ import { TraceDrawStatusBar } from './components/TraceDrawStatusBar.js'
 import { TraceDrawProvider } from './context.js'
 
 export const name = 'workspace-tracedraw-ui'
-export const inject = ['folioShell', 'folioFrame', 'folioMaterialForms'] as const
+export const inject = ['folioShell', 'folioFrame', 'folioMaterialForms', 'folioTableEditor'] as const
 
 export function apply(ctx: Context): void {
   ctx.effect(() => {
     const icon = ({ size = 16 }: { size?: number }) => <PanelsTopLeft size={size} />
     const Provider = ({ children }: FrameProviderProps) => (
-      <TraceDrawProvider forms={ctx.folioMaterialForms}>{children}</TraceDrawProvider>
+      <TraceDrawProvider forms={ctx.folioMaterialForms} tableEditor={ctx.folioTableEditor}>{children}</TraceDrawProvider>
     )
     const app = ctx.folioFrame.registerApp({
       id: 'tracedraw.workbench',

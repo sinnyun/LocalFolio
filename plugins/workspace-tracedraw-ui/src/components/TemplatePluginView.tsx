@@ -4,6 +4,7 @@ import { formatMaterialSpec } from '@folio/base-contract/material-forms'
 import type { MaterialTemplateItem } from '@folio/base-contract/materials'
 import { Badge, Button, Input } from '@folio/base-ui-kit/client'
 import { useTraceDrawContext } from '../context.js'
+import { BatchTemplateView } from './BatchTemplateView.js'
 import { StylePickerBar } from './StylePickerBar.js'
 
 type FilterKind = 'all' | 'catalog' | 'custom'
@@ -11,6 +12,8 @@ type FilterKind = 'all' | 'catalog' | 'custom'
 export function TemplatePluginView({ categoryId }: { readonly categoryId: string }): React.ReactElement {
   const {
     forms,
+    tableEditor,
+    status,
     executable,
     catalog,
     catalogActions,
@@ -28,6 +31,8 @@ export function TemplatePluginView({ categoryId }: { readonly categoryId: string
   const [query, setQuery] = React.useState('')
   const [filterKind, setFilterKind] = React.useState<FilterKind>('all')
   const [managing, setManaging] = React.useState(false)
+  const [batch, setBatch] = React.useState(false)
+  const [batchVisited, setBatchVisited] = React.useState(false)
 
   const variables = activeStyle?.variables ?? []
   const hasCatalogVars = React.useMemo(
@@ -122,7 +127,22 @@ export function TemplatePluginView({ categoryId }: { readonly categoryId: string
   return (
     <div className="space-y-4" data-lf-tracedraw-plugin={`template-${categoryId}`}>
       <StylePickerBar tabKey={categoryId} categoryId={categoryId} />
-
+      {tableEditor && activeStyle && (
+        <div className="flex gap-2" role="group" aria-label="生成方式">
+          <Button type="button" size="sm" aria-pressed={!batch} variant={batch ? 'outline' : 'default'} onClick={() => setBatch(false)}>单份填写</Button>
+          <Button type="button" size="sm" aria-pressed={batch} variant={batch ? 'default' : 'outline'} onClick={() => {
+            setBatch(true)
+            setBatchVisited(true)
+          }}>批量生成</Button>
+        </div>
+      )}
+      {batchVisited && tableEditor && activeStyle && (
+        <div hidden={!batch}>
+          <BatchTemplateView style={activeStyle} defaults={buildPayloadValues()} editor={tableEditor}
+            canGenerate={status.connection.state === 'connected'} />
+        </div>
+      )}
+      <div hidden={batch && Boolean(tableEditor && activeStyle)} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -322,6 +342,7 @@ export function TemplatePluginView({ categoryId }: { readonly categoryId: string
         >
           原地更新当前空白页文字
         </Button>
+      </div>
       </div>
     </div>
   )

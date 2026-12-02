@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { gunzipSync } from 'node:zlib'
+import { describe, expect, it, vi } from 'vitest'
 import workbench from '../../bundles/workbench-suite/package.json'
 import { startWorkspace } from './harness.js'
 
@@ -107,6 +108,47 @@ for (const workspace of ['materials', 'tracedraw'] as const) {
     })
   })
 }
+
+it('tracedraw loads the shared table editor, generates one page and retries a failed open', async () => {
+  const { ctx, enabled } = await startWorkspace('tracedraw')
+  expect(enabled()).toContain('base-table-editor-ui')
+  expect(ctx.folioTableEditor.Editor).toBeTypeOf('function')
+  const styleId = 'TPL_MATERIAL_经典蓝'
+  const layout = { columns: 2, gapX: 5, gapY: 7, margin: 10 }
+  const preview = await ctx.folioRuntime.executeAction('tracedraw.batch.preview', { styleId, count: 3, layout }) as { revision: string }
+  expect(preview).toMatchObject({
+    width: 865,
+    height: 621,
+    positions: [{ x: 10, y: 10 }, { x: 435, y: 10 }, { x: 10, y: 314 }],
+  })
+
+  Object.assign(ctx.get('mcpManager')!, { list: () => [{ name: 'folio-tracedraw', status: { state: 'connected' } }] })
+  let openedPath = ''
+  const execute = vi.fn().mockResolvedValueOnce({
+    results: [{ result: { isError: true, error: { message: '模拟首次打开失败' } } }],
+  }).mockImplementation(async ({ calls }) => {
+    expect(calls[0].name).toBe('mcp__folio-tracedraw__open')
+    openedPath = JSON.parse(calls[0].arguments).path
+    return { results: [{ result: { isError: false, value: { content: [] } } }] }
+  })
+  Object.assign(ctx.get('tools')!, { execute })
+
+  const task = await ctx.folioRuntime.executeAction('tracedraw.batch.generate', {
+    styleId, layout, revision: preview.revision,
+    records: [1, 2, 3].map(rowNumber => ({ rowNumber, values: { $标题: `物料 ${rowNumber}` } })),
+  }) as { id: string }
+  await vi.waitFor(() => expect(ctx.folioTasks.getTask(task.id)).toMatchObject({
+    status: 'failed',
+    error: '模拟首次打开失败',
+  }), { timeout: 5000 })
+  const retry = await ctx.folioTasks.retryTaskItems(task.id)
+  expect(retry.task?.retryOf).toBe(task.id)
+  await vi.waitFor(() => expect(ctx.folioTasks.getTask(retry.task!.id)).toMatchObject({ status: 'completed', error: null }), { timeout: 5000 })
+  expect(execute).toHaveBeenCalledTimes(2)
+  const document = JSON.parse(gunzipSync(await fsp.readFile(openedPath)).toString('utf8'))
+  expect(document.pages).toHaveLength(1)
+  expect(document.pages[0].layers[0].shapes).toHaveLength(3)
+})
 
 describe('projects optional extensions', () => {
   for (const [feature, extension, action] of [

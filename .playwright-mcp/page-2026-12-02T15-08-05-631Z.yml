@@ -1,0 +1,64 @@
+- generic [ref=f2e4]:
+  - generic [ref=f2e7]:
+    - generic [ref=f2e8]:
+      - button "新建会话" [ref=f2e9] [cursor=pointer]
+      - button "收起侧边栏" [ref=f2e38] [cursor=pointer]
+    - button "新建会话" [ref=f2e43] [cursor=pointer]:
+      - generic [ref=f2e44]: 新会话
+      - generic [aria-hidden]:
+        - generic:
+          - generic: Ctrl
+          - generic: +
+          - generic: Alt
+          - generic: +
+          - generic: "N"
+    - generic [ref=f2e50]:
+      - navigation "全局面板" [ref=f2e51]:
+        - button "插件" [ref=f2e53] [cursor=pointer]
+        - generic [ref=f2e59]:
+          - button "自动化任务" [ref=f2e60] [cursor=pointer]
+          - button "从侧边栏取消固定自动化任务" [ref=f2e66] [cursor=pointer]
+        - button "更多" [ref=f2e70] [cursor=pointer]
+      - generic [ref=f2e77]:
+        - generic [ref=f2e78]:
+          - generic [ref=f2e79]: 工作区
+          - generic [ref=f2e81]:
+            - button "搜索会话" [ref=f2e82] [cursor=pointer]
+            - textbox "搜索会话名称"
+          - generic [ref=f2e85]:
+            - button "视图选项" [ref=f2e87] [cursor=pointer]
+            - button "添加工作区" [ref=f2e90] [cursor=pointer]
+        - tree "会话" [ref=f2e95]:
+          - treeitem "LocalFolio" [expanded] [ref=f2e98] [cursor=pointer]
+          - treeitem "Mydsh" [ref=f2e106] [cursor=pointer]
+          - treeitem "medsh" [ref=f2e114] [cursor=pointer]
+          - treeitem "FileLoomNext" [ref=f2e122] [cursor=pointer]
+          - treeitem "lightcraft" [ref=f2e130] [cursor=pointer]
+          - treeitem "Ferail" [ref=f2e138] [cursor=pointer]
+          - treeitem "FileLoom" [ref=f2e146] [cursor=pointer]
+          - treeitem "dsh-space" [ref=f2e154] [cursor=pointer]
+          - treeitem "newworkbench" [ref=f2e162] [cursor=pointer]
+          - treeitem "windows-project-workbench" [ref=f2e170] [cursor=pointer]
+          - treeitem "newFavnyr" [ref=f2e178] [cursor=pointer]
+          - treeitem "dshtongyong" [ref=f2e186] [cursor=pointer]
+          - treeitem "newclustta" [ref=f2e194] [cursor=pointer]
+          - treeitem "tuku" [ref=f2e202] [cursor=pointer]
+          - treeitem "Serpent_meritta" [ref=f2e210] [cursor=pointer]
+    - button "账号菜单" [ref=f2e223] [cursor=pointer]
+  - generic [ref=f2e231]:
+    - banner [ref=f2e233]:
+      - button "LocalFolio" [ref=f2e236] [cursor=pointer]
+    - generic [ref=f2e250]:
+      - generic [ref=f2e258]:
+        - generic [ref=f2e259]: 探索未至之境
+        - generic [ref=f2e260]: 预览版
+      - button "选择工作区" [ref=f2e262] [cursor=pointer]
+      - generic [ref=f2e270] [cursor=pointer]:
+        - generic [ref=f2e272]:
+          - textbox "选择工作区" [ref=f2e273]
+          - generic [aria-hidden]: 选择一个工作区开始
+        - generic [ref=f2e274]:
+          - generic [ref=f2e275]:
+            - button "添加文件或调用指令" [disabled]
+          - generic [ref=f2e276]:
+            - button "发送消息" [disabled]

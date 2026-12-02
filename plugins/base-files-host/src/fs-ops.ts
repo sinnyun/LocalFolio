@@ -30,6 +30,7 @@ const MAX_DIR_ENTRIES = 5000
 const MAX_SUBDIR_GROUPS = 40
 const MAX_SUBDIR_CHILDREN = 100
 const STAT_BATCH_SIZE = 32
+const directoryNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const TEXT_PREVIEW_BYTES = 8192
 const INSPECT_DIR_SCAN_CAP = 10_000
 
@@ -100,10 +101,12 @@ async function statDirentsInBatches(
   dirPath: string,
   dirents: readonly fs.Dirent[],
   showHidden: boolean,
+  signal?: AbortSignal,
 ): Promise<FileEntry[]> {
   const filtered = dirents.filter(d => showHidden || !isHiddenName(d.name))
   const results: FileEntry[] = []
   for (let i = 0; i < filtered.length; i += STAT_BATCH_SIZE) {
+    signal?.throwIfAborted()
     const batch = filtered.slice(i, i + STAT_BATCH_SIZE)
     const entries = await Promise.all(
       batch.map(d => buildFileEntry(path.join(dirPath, d.name), d.name, d)),
@@ -135,6 +138,9 @@ export interface ListDirectoryOptions {
   readonly path?: string
   readonly showHidden?: boolean
   readonly includeSubdirChildren?: boolean
+  readonly entryLimit?: number
+  readonly nameSortDir?: 'asc' | 'desc'
+  readonly signal?: AbortSignal
   /** 提供后，落在项目库项目里的目录会合并清单条目（归档内的文件也能列出来）。 */
   readonly projects?: FilesProjectProvider
 }
@@ -146,7 +152,9 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
   const provider = options.projects
 
   const match = provider ? await provider.findProjectForPath(dirPath) : null
+  options.signal?.throwIfAborted()
   const projectListing = await loadProjectListing(provider, match)
+  options.signal?.throwIfAborted()
 
   let st: fs.Stats | null = null
   try {
@@ -171,9 +179,19 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
   }
 
   const visibleDirents = showHidden ? dirents : dirents.filter(d => !isHiddenName(d.name))
+  const maxEntries = match ? MAX_DIR_ENTRIES : options.entryLimit ?? MAX_DIR_ENTRIES
+  const limited = visibleDirents.length > maxEntries
+  const partial = limited && maxEntries < MAX_DIR_ENTRIES
   const truncated = visibleDirents.length > MAX_DIR_ENTRIES
-  const sliced = truncated ? visibleDirents.slice(0, MAX_DIR_ENTRIES) : visibleDirents
-  const realEntries = await statDirentsInBatches(dirPath, sliced, true)
+  const nameSortDir = options.nameSortDir
+  if (limited && nameSortDir) {
+    const direction = nameSortDir === 'asc' ? 1 : -1
+    visibleDirents.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) ||
+      direction * directoryNameCollator.compare(a.name, b.name))
+  }
+  const sliced = limited ? visibleDirents.slice(0, maxEntries) : visibleDirents
+  const realEntries = await statDirentsInBatches(dirPath, sliced, true, options.signal)
+  options.signal?.throwIfAborted()
   const entries = mergeProjectDirectoryEntries({
     dirPath,
     realEntries,
@@ -190,6 +208,7 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
       .slice(0, MAX_SUBDIR_GROUPS)
 
     for (const subdir of subdirs) {
+      options.signal?.throwIfAborted()
       const subListing =
         provider && subdir.projectId && subdir.projectRelPath
           ? await provider.listProjectDirectory(subdir.projectId, subdir.projectRelPath).catch(() => null)
@@ -221,7 +240,7 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
           : subDirents.filter(d => !isHiddenName(d.name))
         const subTruncated = visibleSub.length > MAX_SUBDIR_CHILDREN
         const subSliced = subTruncated ? visibleSub.slice(0, MAX_SUBDIR_CHILDREN) : visibleSub
-        const realSubEntries = await statDirentsInBatches(subdir.path, subSliced, true)
+        const realSubEntries = await statDirentsInBatches(subdir.path, subSliced, true, options.signal)
         const subEntries = mergeProjectDirectoryEntries({
           dirPath: subdir.path,
           realEntries: realSubEntries,
@@ -237,11 +256,13 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
           truncated: subTruncated,
         })
       } catch {
+        options.signal?.throwIfAborted()
         // Skip unreadable subdirectory
       }
     }
   }
 
+  options.signal?.throwIfAborted()
   const project = projectListing?.project ?? match?.project ?? null
 
   return {
@@ -250,7 +271,10 @@ export async function listDirectory(options: ListDirectoryOptions): Promise<List
     breadcrumbs: buildBreadcrumbs(dirPath),
     entries,
     childGroups,
-    totalEntries: entries.length,
+    totalEntries: limited
+      ? Math.max(entries.length, visibleDirents.length + entries.filter(entry => entry.archiveOnly).length)
+      : entries.length,
+    ...(partial ? { partial } : {}),
     truncated,
     archiveOnly: st === null,
     project: project

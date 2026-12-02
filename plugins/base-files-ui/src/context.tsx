@@ -30,7 +30,7 @@ export interface FilesActionsValue {
   setActivePane: (paneId: PaneId) => void
   toggleDualPane: () => void
   closeSecondaryPane: () => void
-  navigatePane: (paneId: PaneId, path: string, options?: { pushHistory?: boolean }) => Promise<void>
+  navigatePane: (paneId: PaneId, path: string, options?: { pushHistory?: boolean; revealPath?: string }) => Promise<void>
   navigateActivePane: (path: string) => Promise<void>
   openInOtherPane: (dirPath: string) => Promise<void>
   openTagView: (paneId: PaneId, tagId: string, options?: { pushHistory?: boolean }) => Promise<void>

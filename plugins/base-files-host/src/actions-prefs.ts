@@ -11,7 +11,7 @@ import {
 } from '@folio/base-contract'
 import { normalizeBrowsePath } from './classify.js'
 import { listQuickFolders } from './drives.js'
-import type { FilesPrefs } from './types.js'
+import { DirectoryViewSchema, type FilesPrefs } from './types.js'
 
 export interface PrefsActionOptions {
   readonly runtime: FolioRuntimeService
@@ -56,6 +56,78 @@ export function createPrefsActionDisposers(
     })
 
   return [
+    runtime.registerAction(
+      defineAction({
+        id: 'files.prefs.tabs.get',
+        title: '读取固定目录标签',
+        tier: 'read',
+        input: z.object({ workspaceId: z.string().min(1).max(128) }),
+        run: async ({ workspaceId }) => (await prefsStore.read()).pinnedDirectories
+          ?.filter(item => item.workspaceId === workspaceId)
+          .map(item => item.path) ?? [],
+      }),
+    ),
+    runtime.registerAction(
+      defineAction({
+        id: 'files.prefs.tabs.set',
+        title: '保存固定目录标签',
+        tier: 'modify',
+        input: z.object({
+          workspaceId: z.string().min(1).max(128),
+          paths: z.array(z.string().min(1).max(32767)).max(12),
+        }),
+        run: async ({ workspaceId, paths }) => {
+          const normalized = new Map(paths.map(raw => {
+            const path = normalizeBrowsePath(raw)
+            return [path.toLowerCase(), path]
+          }))
+          await prefsStore.update(current => ({
+            ...current,
+            pinnedDirectories: [
+              ...(current.pinnedDirectories ?? []).filter(item => item.workspaceId !== workspaceId),
+              ...Array.from(normalized.values(), path => ({ workspaceId, path })),
+            ],
+          }))
+          return Array.from(normalized.values())
+        },
+      }),
+    ),
+    runtime.registerAction(
+      defineAction({
+        id: 'files.prefs.views.get',
+        title: '读取文件夹视图偏好',
+        tier: 'read',
+        input: z.object({ workspaceId: z.string().min(1).max(128) }),
+        run: async ({ workspaceId }) => (await prefsStore.read()).directoryViews
+          ?.filter(item => item.workspaceId === workspaceId)
+          .map(({ path, view }) => ({ path, view })) ?? [],
+      }),
+    ),
+    runtime.registerAction(
+      defineAction({
+        id: 'files.prefs.views.set',
+        title: '保存文件夹视图偏好',
+        tier: 'modify',
+        input: z.object({
+          workspaceId: z.string().min(1).max(128),
+          path: z.string().min(1),
+          view: DirectoryViewSchema,
+        }),
+        run: async input => {
+          const path = normalizeBrowsePath(input.path).toLowerCase()
+          await prefsStore.update(current => ({
+            ...current,
+            directoryViews: [
+              ...(current.directoryViews ?? []).filter(
+                item => item.workspaceId !== input.workspaceId || item.path !== path,
+              ),
+              { ...input, path },
+            ].slice(-256),
+          }))
+          return { saved: true }
+        },
+      }),
+    ),
     runtime.registerAction(
       defineAction({
         id: 'files.prefs.quick.add',

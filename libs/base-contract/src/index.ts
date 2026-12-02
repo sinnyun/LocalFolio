@@ -7,6 +7,7 @@ export * from './manifest.js'
 export * from './ui-service.js'
 export * from './interactions.js'
 export * from './tasks.js'
+export type * from './table-editor.js'
 export * from './native.js'
 export * from './llm.js'
 export * from './fs.js'
@@ -26,6 +27,7 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     folioMaterialCatalog: import('./material-forms.js').FolioMaterialCatalogService
     folioMaterialForms: import('./material-forms.js').FolioMaterialFormsService
+    folioTableEditor: import('./table-editor.js').FolioTableEditorService
     folioStorage: import('./storage.js').FolioStorageService
     folioRuntime: import('./runtime.js').FolioRuntimeService
     folioTasks: import('./tasks.js').FolioTasksService

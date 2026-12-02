@@ -209,7 +209,7 @@ function rgbToHex(rgb: [number, number, number]): string {
   return '#' + rgb.map(n => n.toString(16).padStart(2, '0')).join('')
 }
 
-function makeUid(): string {
+export function makeUid(): string {
   return crypto.randomUUID().replace(/-/g, '')
 }
 
@@ -907,7 +907,7 @@ export function getStyleAnchor(group: TdrawShape): { x: number; y: number } {
   return scan(group, 0, 0) ?? firstRect ?? { x: 0, y: 0 }
 }
 
-function applyValuesToClonedGroup(
+export function applyValuesToClonedGroup(
   node: TdrawShape,
   values: Readonly<Record<string, string | null | undefined>>,
 ): TdrawShape | null {

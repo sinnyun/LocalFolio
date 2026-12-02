@@ -1,0 +1,53 @@
+- generic [ref=f1e4]:
+  - generic [ref=f1e7]:
+    - generic [ref=f1e8]:
+      - button "新建会话" [ref=f1e9] [cursor=pointer]
+      - button "收起侧边栏" [ref=f1e38] [cursor=pointer]
+    - button "新建会话" [ref=f1e43] [cursor=pointer]:
+      - generic [ref=f1e44]: 新会话
+      - generic [aria-hidden]:
+        - generic:
+          - generic: Ctrl
+          - generic: +
+          - generic: Alt
+          - generic: +
+          - generic: "N"
+    - generic [ref=f1e50]:
+      - navigation "全局面板" [ref=f1e51]:
+        - button "插件" [ref=f1e53] [cursor=pointer]
+        - generic [ref=f1e59]:
+          - button "自动化任务" [ref=f1e60] [cursor=pointer]
+          - button "从侧边栏取消固定自动化任务" [ref=f1e66] [cursor=pointer]
+        - button "更多" [ref=f1e70] [cursor=pointer]
+      - generic [ref=f1e77]:
+        - generic [ref=f1e78]:
+          - generic [ref=f1e79]: 工作区
+          - generic [ref=f1e81]:
+            - button "搜索会话" [ref=f1e82] [cursor=pointer]
+            - textbox "搜索会话名称"
+          - generic [ref=f1e85]:
+            - button "视图选项" [ref=f1e87] [cursor=pointer]
+            - button "添加工作区" [ref=f1e90] [cursor=pointer]
+        - tree "会话" [ref=f1e95]:
+          - generic [ref=f1e96]: 暂无会话
+    - button "账号菜单" [ref=f1e107] [cursor=pointer]:
+      - generic [ref=f1e110]: 更多
+  - generic [ref=f1e115]:
+    - banner [ref=f1e117]:
+      - button "LocalFolio" [ref=f1e120] [cursor=pointer]
+    - generic [ref=f1e134]:
+      - generic [ref=f1e142]:
+        - generic [ref=f1e143]: 探索未至之境
+        - generic [ref=f1e144]: 预览版
+      - generic [ref=f1e145]:
+        - button "选择工作区" [ref=f1e146] [cursor=pointer]
+        - button "标准模式" [ref=f1e154] [cursor=pointer]
+      - generic [ref=f1e162] [cursor=pointer]:
+        - generic [ref=f1e164]:
+          - textbox "选择工作区" [ref=f1e165]
+          - generic [aria-hidden]: 选择一个工作区开始
+        - generic [ref=f1e166]:
+          - generic [ref=f1e167]:
+            - button "添加文件或调用指令" [disabled]
+          - generic [ref=f1e168]:
+            - button "发送消息" [disabled]

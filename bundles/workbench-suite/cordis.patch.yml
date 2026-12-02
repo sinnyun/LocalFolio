@@ -82,6 +82,8 @@
       name: '@folio/base-material-forms-host'
     - id: base-material-forms-ui
       name: '@folio/base-material-forms-ui'
+    - id: base-table-editor-ui
+      name: '@folio/base-table-editor-ui'
     - id: workspace-tracedraw-host
       name: '@folio/workspace-tracedraw-host'
     - id: workspace-tracedraw-ui

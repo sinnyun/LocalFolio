@@ -1,0 +1,64 @@
+- generic [ref=e4]:
+  - generic [ref=e7]:
+    - generic [ref=e8]:
+      - button "新建会话" [ref=e9] [cursor=pointer]
+      - button "收起侧边栏" [ref=e38] [cursor=pointer]
+    - button "新建会话" [ref=e43] [cursor=pointer]:
+      - generic [ref=e44]: 新会话
+      - generic [aria-hidden]:
+        - generic:
+          - generic: Ctrl
+          - generic: +
+          - generic: Alt
+          - generic: +
+          - generic: "N"
+    - generic [ref=e50]:
+      - navigation "全局面板" [ref=e51]:
+        - button "插件" [ref=e53] [cursor=pointer]
+        - generic [ref=e59]:
+          - button "自动化任务" [ref=e60] [cursor=pointer]
+          - button "从侧边栏取消固定自动化任务" [ref=e66] [cursor=pointer]
+        - button "更多" [ref=e70] [cursor=pointer]
+      - generic [ref=e77]:
+        - generic [ref=e78]:
+          - generic [ref=e79]: 工作区
+          - generic [ref=e81]:
+            - button "搜索会话" [ref=e82] [cursor=pointer]
+            - textbox "搜索会话名称"
+          - generic [ref=e85]:
+            - button "视图选项" [ref=e87] [cursor=pointer]
+            - button "添加工作区" [ref=e90] [cursor=pointer]
+        - tree "会话" [ref=e95]:
+          - treeitem "LocalFolio" [ref=e98] [cursor=pointer]
+          - treeitem "Mydsh" [ref=e106] [cursor=pointer]
+          - treeitem "medsh" [ref=e114] [cursor=pointer]
+          - treeitem "FileLoomNext" [ref=e122] [cursor=pointer]
+          - treeitem "lightcraft" [ref=e130] [cursor=pointer]
+          - treeitem "Ferail" [ref=e138] [cursor=pointer]
+          - treeitem "FileLoom" [ref=e146] [cursor=pointer]
+          - treeitem "dsh-space" [ref=e154] [cursor=pointer]
+          - treeitem "newworkbench" [ref=e162] [cursor=pointer]
+          - treeitem "windows-project-workbench" [ref=e170] [cursor=pointer]
+          - treeitem "newFavnyr" [ref=e178] [cursor=pointer]
+          - treeitem "dshtongyong" [ref=e186] [cursor=pointer]
+          - treeitem "newclustta" [ref=e194] [cursor=pointer]
+          - treeitem "tuku" [ref=e202] [cursor=pointer]
+          - treeitem "Serpent_meritta" [ref=e210] [cursor=pointer]
+    - button "账号菜单" [ref=e223] [cursor=pointer]
+  - generic [ref=e231]:
+    - banner [ref=e233]:
+      - button "LocalFolio" [ref=e236] [cursor=pointer]
+    - generic [ref=e250]:
+      - generic [ref=e258]:
+        - generic [ref=e259]: 探索未至之境
+        - generic [ref=e260]: 预览版
+      - button "选择工作区" [ref=e262] [cursor=pointer]
+      - generic [ref=e270] [cursor=pointer]:
+        - generic [ref=e272]:
+          - textbox "选择工作区" [ref=e273]
+          - generic [aria-hidden]: 选择一个工作区开始
+        - generic [ref=e274]:
+          - generic [ref=e275]:
+            - button "添加文件或调用指令" [disabled]
+          - generic [ref=e276]:
+            - button "发送消息" [disabled]

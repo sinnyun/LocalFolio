@@ -4,6 +4,7 @@ import {
   type CollectionItemRenderLayout,
 } from '@folio/base-collection-ui/client'
 import type { FrameViewProps } from '@folio/base-contract'
+import { rpcCall } from '@folio/base-contract/rpc'
 import {
   AlertTriangle,
   ArrowDownAZ,
@@ -26,6 +27,8 @@ import {
   HardDrive,
   Layers,
   RefreshCw,
+  Bookmark,
+  Trash2,
   Shapes,
 } from 'lucide-react'
 import {
@@ -83,6 +86,7 @@ const SORT_OPTIONS = [
 interface ProjectFileCardProps {
   readonly project: ProjectSummary | null
   readonly file: ProjectFileEntry
+  readonly tags: readonly string[]
   readonly layout: CollectionItemRenderLayout
   readonly drag: FolioFileDragController
   readonly isSelected: boolean
@@ -94,6 +98,7 @@ interface ProjectFileCardProps {
 const ProjectFileCard = React.memo(function ProjectFileCard({
   project,
   file,
+  tags,
   layout,
   drag,
   isSelected,
@@ -164,6 +169,7 @@ const ProjectFileCard = React.memo(function ProjectFileCard({
             className="size-7 shrink-0"
           />
           <span className="truncate font-medium">{file.name}</span>
+          {tags.length ? <span className="truncate text-[10px] text-primary">{tags.map(tag => `#${tag}`).join(' ')}</span> : null}
         </div>
         <span className="truncate text-[11px] text-muted-foreground">
           {categoryLabel(file.category)}
@@ -203,6 +209,7 @@ const ProjectFileCard = React.memo(function ProjectFileCard({
         <div className="truncate text-xs font-medium" title={file.name}>
           {file.name}
         </div>
+        {tags.length ? <div className="mt-0.5 truncate text-[10px] text-primary">{tags.map(tag => `#${tag}`).join(' ')}</div> : null}
         <div className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
           <span>{categoryLabel(file.category)}</span>
           <span>{formatBytes(file.size)}</span>
@@ -254,6 +261,38 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
   } = useProjects()
   const { selectedFile, selectFile } = useProjectsSelection()
   const fileDrag = useFolioFileDrag(interactions)
+  const [fileTags, setFileTags] = React.useState<Record<string, string[]>>({})
+  const [savedSearches, setSavedSearches] = React.useState<Array<{
+    id: string; name: string; projectId: string; query: string; tag: string | null; category: string | null
+  }>>([])
+  const [activeSavedSearchId, setActiveSavedSearchId] = React.useState('')
+  const [fileTagFilter, setFileTagFilter] = React.useState<string | null>(null)
+  const [namingSearch, setNamingSearch] = React.useState(false)
+  const [searchNameDraft, setSearchNameDraft] = React.useState('')
+
+  React.useEffect(() => {
+    setActiveSavedSearchId('')
+    setFileTagFilter(null)
+    let cancelled = false
+    void rpcCall<{ fileTags: Record<string, Record<string, string[]>>; savedSearches: typeof savedSearches }>(
+      'projects.organization.get', {},
+    ).then(result => {
+      if (cancelled) return
+      setFileTags(result.fileTags[selectedProject?.id ?? ''] ?? {})
+      setSavedSearches(result.savedSearches)
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [selectedProject?.id])
+
+  React.useEffect(() => {
+    const onTagsUpdated = (event: Event): void => {
+      const detail = (event as CustomEvent<{ projectId: string; relPath: string; tags: string[] }>).detail
+      if (detail?.projectId !== selectedProject?.id) return
+      setFileTags(previous => ({ ...previous, [detail.relPath]: detail.tags }))
+    }
+    window.addEventListener('folio-project-file-tags-updated', onTagsUpdated)
+    return () => window.removeEventListener('folio-project-file-tags-updated', onTagsUpdated)
+  }, [selectedProject?.id])
 
   const filteredGroups = React.useMemo(
     () =>
@@ -264,10 +303,50 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
             categoryFilter,
             sortKey,
             sortDir,
+            fileTags,
+            tagFilter: fileTagFilter,
           })
         : [],
-    [projectManifest, fileSearchQuery, categoryFilter, groupBy, sortKey, sortDir],
+    [projectManifest, fileSearchQuery, categoryFilter, groupBy, sortKey, sortDir, fileTags, fileTagFilter],
   )
+
+  const availableFileTags = [...new Set(Object.values(fileTags).flat())].sort((a, b) => a.localeCompare(b))
+
+  const saveCurrentSearch = async (nameInput: string): Promise<void> => {
+    if (!selectedProject) return
+    const name = nameInput.trim()
+    if (!name) return
+    const next = [...savedSearches, {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name, projectId: selectedProject.id, query: fileSearchQuery,
+      tag: fileTagFilter, category: categoryFilter === 'all' ? null : categoryFilter,
+    }]
+    await rpcCall('projects.savedSearches.update', { searches: next })
+    setSavedSearches(next)
+    setActiveSavedSearchId(next[next.length - 1]!.id)
+    setNamingSearch(false)
+    setSearchNameDraft('')
+  }
+
+  const applySavedSearch = (id: string): void => {
+    if (!id) {
+      setActiveSavedSearchId('')
+      return
+    }
+    const saved = savedSearches.find(item => item.id === id)
+    if (!saved || saved.projectId !== selectedProject?.id) return
+    setActiveSavedSearchId(id)
+    setFileSearchQuery(saved.query)
+    setCategoryFilter((saved.category ?? 'all') as CategoryFilter)
+    setFileTagFilter(saved.tag)
+  }
+
+  const removeSavedSearch = async (): Promise<void> => {
+    const next = savedSearches.filter(item => item.id !== activeSavedSearchId)
+    await rpcCall('projects.savedSearches.update', { searches: next })
+    setSavedSearches(next)
+    setActiveSavedSearchId('')
+  }
 
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
 
@@ -310,6 +389,7 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
       <ProjectFileCard
         project={activeProject}
         file={file}
+        tags={fileTags[file.relPath] ?? []}
         layout={layout}
         drag={fileDrag}
         isSelected={selectedRelPath === file.relPath}
@@ -318,7 +398,7 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
         onContextMenu={openFileContextMenu}
       />
     ),
-    [activeProject, fileDrag, selectedRelPath, selectFile, handleCardDoubleClick, openFileContextMenu],
+    [activeProject, fileDrag, fileTags, selectedRelPath, selectFile, handleCardDoubleClick, openFileContextMenu],
   )
 
   if (libraries.length === 0) {
@@ -454,6 +534,35 @@ function ProjectFilesView(_props: FrameViewProps): React.ReactElement {
         }
         actions={
           <>
+            {namingSearch ? (
+              <form className="flex items-center gap-1" onSubmit={event => {
+                event.preventDefault()
+                void saveCurrentSearch(searchNameDraft)
+              }}>
+                <input autoFocus value={searchNameDraft} onChange={event => setSearchNameDraft(event.target.value)} placeholder="集合名称" className="h-7 w-28 rounded-md border border-input bg-background px-2 text-xs" />
+                <Button type="submit" size="sm" className="h-7" disabled={!searchNameDraft.trim()}>保存</Button>
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => { setNamingSearch(false); setSearchNameDraft('') }}>取消</Button>
+              </form>
+            ) : null}
+            <select
+              aria-label="智能集合"
+              className="h-7 max-w-40 rounded-md border border-input bg-background px-2 text-xs"
+              value={activeSavedSearchId}
+              onChange={event => applySavedSearch(event.target.value)}
+            >
+              <option value="">智能集合</option>
+              {savedSearches.filter(item => item.projectId === selectedProject.id).map(item => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            <select aria-label="按文件标签筛选" className="h-7 max-w-36 rounded-md border border-input bg-background px-2 text-xs" value={fileTagFilter ?? ''} onChange={event => setFileTagFilter(event.target.value || null)}>
+              <option value="">全部标签</option>
+              {availableFileTags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+            </select>
+            <Button type="button" size="icon-xs" variant="ghost" title="保存当前搜索为智能集合" aria-label="保存当前搜索为智能集合" onClick={() => setNamingSearch(true)}>
+              <Bookmark size={14} />
+            </Button>
+            {activeSavedSearchId ? <Button type="button" size="icon-xs" variant="ghost" title="删除智能集合" aria-label="删除智能集合" onClick={() => void removeSavedSearch()}><Trash2 size={14} /></Button> : null}
             <Button
               type="button"
               size="icon-xs"

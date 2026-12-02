@@ -16,6 +16,7 @@ import {
 } from '@folio/base-contract'
 import { registerLibraryActions, registerProjectFileActions } from './actions-library.js'
 import { registerProjectAiPromptActions } from './actions-ai-prompt.js'
+import { registerProjectOrganizationActions } from './actions-organization.js'
 import { registerProjectAiBatchActions, registerProjectMetaActions } from './actions-project.js'
 import type { DshDefaultModelLike, DshLlmLike } from './ai-extractor.js'
 import { createAiPromptStore } from './ai-prompt-store.js'
@@ -180,6 +181,7 @@ export function createWorkspaceProjectsHost(
     ...registerProjectMetaActions(deps),
     ...registerProjectFileActions(deps),
     ...registerProjectAiPromptActions(deps),
+    ...registerProjectOrganizationActions(runtime, storage),
     ...registerProjectAiBatchActions(deps),
     ...registerProjectsRoutes(deps),
   ]

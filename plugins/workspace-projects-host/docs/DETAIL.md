@@ -6,6 +6,7 @@
 
 - **就地元数据**（单一事实来源）：每个项目文件夹下的 `.folio-meta/manifest.json` 与 `.folio-meta/thumbs/`（若项目目录只读，则自动降级到插件 `cache/fallback-meta/`）。
 - **全局轻量索引**：`%LOCALAPPDATA%\LocalFolio\plugins\workspace-projects-host\data\index.json`，用于首屏毫秒级加载左侧项目列表。
+- **文件组织数据**：同一插件命名空间中的 `organization.json` 保存项目文件标签与智能集合条件，不改写归档文件或 DSH 工作区模型。
 - **数据形状归契约层**：清单、摘要、索引、AI 分层、归档元信息的 Zod schema 与类型都在 `@folio/base-contract` 的 `project-schema.ts`。本插件不再有自己的 `types.ts`（原先那个纯转发的壳会在运行时把整个契约 barrel 拉进每个 Host 模块），工作区界面也从同一处取类型。服务接口（`FolioProjectsHostService` / `FolioProjectsUiService`）仍在契约的 `projects.ts`。
 
 ### 给文件浏览器的三个查询接口

@@ -409,7 +409,7 @@ export const ProjectsOverview = React.memo(function ProjectsOverview(_props: Fra
             <Input
               value={overviewSearchQuery}
               onChange={e => setOverviewSearchQuery(e.target.value)}
-              placeholder="搜索项目名 / 类型 / 标签…"
+              placeholder="搜索项目名 / 文件名 / 类型 / 标签…"
               className="h-7 pl-7 pr-6 text-xs"
             />
             {overviewSearchQuery ? (

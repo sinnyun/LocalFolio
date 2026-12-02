@@ -147,7 +147,8 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
   const [sortDir, setSortDir] = React.useState<SortDir>(fileViewPrefs.sortDir)
   const [overviewShowAll, setOverviewShowAll] = React.useState(true)
   const [overviewSearchQuery, setOverviewSearchQuery] = React.useState('')
-  const [overviewTagFilter, setOverviewTagFilter] = React.useState<string | null>(null)
+  const [overviewFileNames, setOverviewFileNames] = React.useState<ReadonlyMap<string, readonly string[]>>(() => new Map())
+ const [overviewTagFilter, setOverviewTagFilter] = React.useState<string | null>(null)
   const [overviewOnlyChanged, setOverviewOnlyChanged] = React.useState(false)
   const [overviewCardZoom, setOverviewCardZoom] = React.useState<CardZoom>('md')
   const [overviewSortMode, setOverviewSortMode] = React.useState<SortMode>('name')
@@ -238,6 +239,29 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
     [overviewShowAll, indexData.projects, libraryProjects],
   )
 
+  // 总览索引只含项目摘要；按需读取各项目清单，缓存文件名供跨项目搜索使用。
+  React.useEffect(() => {
+    if (!overviewSearchQuery.trim()) return
+    let cancelled = false
+    const missing = overviewScopeProjects.filter(project => !overviewFileNames.has(project.id))
+    if (missing.length === 0) return
+    void Promise.allSettled(
+      missing.map(async project => {
+        const detail = await rpcCall<ProjectDetailResult>('projects.detail.get', { projectId: project.id })
+        return [project.id, detail.manifest.groups.flatMap(group => group.files.map(file => file.name))] as const
+      }),
+    ).then(results => {
+      if (cancelled) return
+      setOverviewFileNames(previous => {
+        const next = new Map(previous)
+        for (const result of results) {
+          if (result.status === 'fulfilled') next.set(result.value[0], result.value[1])
+        }
+        return next
+      })
+    })
+    return () => { cancelled = true }
+  }, [overviewSearchQuery, overviewScopeProjects, overviewFileNames])
   const overviewAvailableTags = React.useMemo(() => {
     const set = new Set<string>()
     for (const p of overviewScopeProjects) {
@@ -249,16 +273,16 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
   const overviewProjects = React.useMemo(
     () =>
       sortProjects(
-        filterProjects(
-          overviewScopeProjects,
-          overviewSearchQuery,
-          overviewTagFilter,
-          overviewOnlyChanged,
-        ),
+        filterProjects(overviewScopeProjects, '', overviewTagFilter, overviewOnlyChanged).filter(project => {
+          const query = overviewSearchQuery.trim().toLocaleLowerCase()
+          return !query || filterProjects([project], overviewSearchQuery, null, false).length > 0 ||
+            (overviewFileNames.get(project.id) ?? []).some(name => name.toLocaleLowerCase().includes(query))
+        }),
         overviewSortMode,
       ),
     [
       overviewScopeProjects,
+      overviewFileNames,
       overviewSearchQuery,
       overviewTagFilter,
       overviewOnlyChanged,

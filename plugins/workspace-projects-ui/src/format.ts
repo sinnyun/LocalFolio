@@ -140,8 +140,11 @@ function matchesProjectFile(
   folderName: string,
   query: string,
   categoryFilter: CategoryFilter,
+  tags: readonly string[] = [],
+  tagFilter: string | null = null,
 ): boolean {
   if (categoryFilter !== 'all' && file.category !== categoryFilter) return false
+  if (tagFilter && !tags.includes(tagFilter)) return false
   const trimmed = query.trim()
   if (!trimmed) return true
   const ast = safeParseQuery(trimmed)
@@ -149,12 +152,13 @@ function matchesProjectFile(
     return matchQuery(ast, {
       filename: file.name,
       folder_path: `${folderName}/${file.relPath}`,
-      metadata_text: `${file.ext} ${file.category}`,
+      metadata_text: `${file.ext} ${file.category} ${tags.join(' ')}`,
     })
   }
   const needle = trimmed.toLowerCase()
   return (
-    file.name.toLowerCase().includes(needle) || folderName.toLowerCase().includes(needle)
+    file.name.toLowerCase().includes(needle) || folderName.toLowerCase().includes(needle) ||
+    tags.some(tag => tag.toLowerCase().includes(needle))
   )
 }
 
@@ -176,6 +180,8 @@ export interface BuildProjectFileGroupsOptions {
   readonly categoryFilter: CategoryFilter
   readonly sortKey: FileSortKey
   readonly sortDir: SortDir
+  readonly fileTags?: Readonly<Record<string, readonly string[]>>
+  readonly tagFilter?: string | null
   readonly now?: Date
 }
 
@@ -195,7 +201,7 @@ export function buildProjectFileGroups(
     const result: ProjectFolderGroup[] = []
     for (const group of groups) {
       const files = group.files.filter(file =>
-        matchesProjectFile(file, group.name, query, categoryFilter),
+        matchesProjectFile(file, group.name, query, categoryFilter, options.fileTags?.[file.relPath], options.tagFilter),
       )
       if (files.length === 0) continue
       result.push(withFiles(group, sortProjectFiles(files, sortKey, sortDir)))
@@ -206,7 +212,7 @@ export function buildProjectFileGroups(
   const flat: ProjectFileEntry[] = []
   for (const group of groups) {
     for (const file of group.files) {
-      if (matchesProjectFile(file, group.name, query, categoryFilter)) flat.push(file)
+      if (matchesProjectFile(file, group.name, query, categoryFilter, options.fileTags?.[file.relPath], options.tagFilter)) flat.push(file)
     }
   }
   if (flat.length === 0) return []

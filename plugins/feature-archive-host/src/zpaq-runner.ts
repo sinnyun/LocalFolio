@@ -113,25 +113,70 @@ function runZpaqProcess(options: {
     })
 
     let tailLines: string[] = []
+    let stdoutBuffer = ''
+    let stderrBuffer = ''
+    const skippedLines = new Set<string>()
+    const skippedPaths = new Set<string>()
+    const isPackCommand = options.errorCode === 'archive_pack_failed'
     let settled = false
 
-    const handleText = (chunk: string): void => {
-      const lines = chunk.split(/\r?\n/)
-      for (const rawLine of lines) {
-        const line = rawLine.trim()
-        if (!line) continue
-        tailLines.push(line)
-        if (tailLines.length > 20) tailLines = tailLines.slice(-20)
-        const pctMatch = /(\d{1,3}(?:\.\d+)?)%/.exec(line)
-        const percent = pctMatch ? Math.min(100, Math.max(0, Number(pctMatch[1]))) : null
-        options.onOutput?.(line, percent)
+    const handleLine = (rawLine: string): void => {
+      const line = rawLine.trim()
+      if (!line) return
+      tailLines.push(line)
+      if (tailLines.length > 20) tailLines = tailLines.slice(-20)
+      if (isPackCommand && /\bnot archived\b|:\s*skipped\b/i.test(line)) {
+        skippedLines.add(line)
+        const pathInBrackets = /<<(.+?)>>/.exec(line)?.[1]?.trim()
+        if (pathInBrackets) skippedPaths.add(pathInBrackets)
       }
+      const pctMatch = /(\d{1,3}(?:\.\d+)?)%/.exec(line)
+      const percent = pctMatch ? Math.min(100, Math.max(0, Number(pctMatch[1]))) : null
+      options.onOutput?.(line, percent)
+    }
+
+    const handleText = (chunk: string, stream: 'stdout' | 'stderr'): void => {
+      const buffer = stream === 'stdout' ? stdoutBuffer + chunk : stderrBuffer + chunk
+      const lines = buffer.split(/\r?\n/)
+      const remainder = lines.pop() ?? ''
+      if (stream === 'stdout') stdoutBuffer = remainder
+      else stderrBuffer = remainder
+      for (const line of lines) handleLine(line)
+    }
+
+    const flushOutput = (): void => {
+      handleLine(stdoutBuffer)
+      handleLine(stderrBuffer)
+      stdoutBuffer = ''
+      stderrBuffer = ''
+    }
+
+    const formatSkippedDetails = (): string => {
+      if (skippedLines.size === 0) return ''
+      const lines = [...skippedLines]
+      const paths = [...skippedPaths]
+      const visiblePaths = paths.slice(0, 200)
+      const remainder = paths.length - visiblePaths.length
+      const reportedCount = lines
+        .map(line => /(?:^|\s)(\d+)\s+files?\/folders?\s+NOT archived/i.exec(line)?.[1])
+        .map(value => Number(value))
+        .find(Number.isFinite)
+      const listed = visiblePaths.length
+        ? visiblePaths.map(filePath => `  - ${filePath}`).join('\n')
+        : lines.filter(line => /\bskipped\b/i.test(line)).map(line => `  - ${line}`).join('\n')
+      const count = reportedCount ?? (paths.length || lines.length)
+      return [
+        `\n未正确归档的文件（${count} 个）：`,
+        listed,
+        remainder > 0 ? `  …另有 ${remainder} 个文件未展开` : '',
+        '请按路径手动重命名、移除或修复文件后，重试本次打包/增量追加。归档未通过校验，源文件未清理。',
+      ].filter(Boolean).join('\n')
     }
 
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
-    child.stdout.on('data', handleText)
-    child.stderr.on('data', handleText)
+    child.stdout.on('data', (chunk: string) => handleText(chunk, 'stdout'))
+    child.stderr.on('data', (chunk: string) => handleText(chunk, 'stderr'))
 
     const onAbort = (): void => {
       if (settled) return
@@ -156,16 +201,18 @@ function runZpaqProcess(options: {
     child.on('close', code => {
       options.signal?.removeEventListener('abort', onAbort)
       if (settled) return
+      flushOutput()
       settled = true
-      if (code === 0) {
+      if (code === 0 && skippedLines.size === 0) {
         resolve()
         return
       }
       const tail = tailLines.slice(-4).join(' | ')
+      const skippedDetails = formatSkippedDetails()
       reject(
         new FolioError(
           options.errorCode,
-          `${options.errorPrefix} (exit=${code})${tail ? `: ${tail}` : ''}`,
+          `${options.errorPrefix} (exit=${code})${tail ? `: ${tail}` : ''}${skippedDetails}`,
           500,
         ),
       )
@@ -244,6 +291,7 @@ export function createZpaqfranzRunner(): ArchiveCliRunner {
               '-chunk',
               formatChunkSizeArg(chunkSizeGb),
               ...(methodArg ? [methodArg] : []),
+              '-longpath',
               '-not',
               META_DIR_NAME,
               '-not',
@@ -274,6 +322,7 @@ export function createZpaqfranzRunner(): ArchiveCliRunner {
               archiveFileName,
               ...entries,
               ...(methodArg ? [methodArg] : []),
+              '-longpath',
               '-not',
               META_DIR_NAME,
               '-not',

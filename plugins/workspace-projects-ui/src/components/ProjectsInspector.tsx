@@ -1,5 +1,6 @@
 import * as React from 'react'
 import type { FrameViewProps } from '@folio/base-contract'
+import { rpcCall } from '@folio/base-contract/rpc'
 import {
   CheckCircle2,
   Eraser,
@@ -80,6 +81,33 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
   const [saving, setSaving] = React.useState(false)
   const [traceOpen, setTraceOpen] = React.useState(false)
   const [promptEditing, setPromptEditing] = React.useState(false)
+  const [fileTagsByPath, setFileTagsByPath] = React.useState<Record<string, string[]>>({})
+  const [newFileTag, setNewFileTag] = React.useState('')
+  const fileTags = selectedFile ? fileTagsByPath[selectedFile.relPath] ?? [] : []
+
+  React.useEffect(() => {
+    let cancelled = false
+    setNewFileTag('')
+    setFileTagsByPath({})
+    void rpcCall<{ fileTags: Record<string, Record<string, string[]>> }>(
+      'projects.organization.get', {},
+    ).then(result => {
+      if (!cancelled) setFileTagsByPath(result.fileTags[selectedProject?.id ?? ''] ?? {})
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [selectedProject?.id])
+
+  const saveFileTags = async (nextTags: string[]): Promise<void> => {
+    if (!selectedProject || !selectedFile) return
+    const normalized = [...new Set(nextTags.map(tag => tag.trim()).filter(Boolean))]
+    await rpcCall('projects.fileTags.update', {
+      projectId: selectedProject.id, relPath: selectedFile.relPath, tags: normalized,
+    })
+    setFileTagsByPath(previous => ({ ...previous, [selectedFile.relPath]: normalized }))
+    window.dispatchEvent(new CustomEvent('folio-project-file-tags-updated', {
+      detail: { projectId: selectedProject.id, relPath: selectedFile.relPath, tags: normalized },
+    }))
+  }
 
   const manifestId = projectManifest?.projectId ?? null
   const manifestType = projectManifest?.projectType ?? ''
@@ -481,6 +509,26 @@ function ProjectDetailInspector(_props: FrameViewProps): React.ReactElement {
           <Separator />
           <section data-lf-projects-selected-file="" className="flex flex-col gap-2">
             <span className="font-medium">选中文件</span>
+            <div className="flex flex-col gap-1.5 rounded-md border border-border p-2.5 text-xs">
+              <div className="font-medium">文件标签</div>
+              <div className="flex flex-wrap gap-1">
+                {fileTags.map(tag => (
+                  <button key={tag} type="button" title={`移除标签 ${tag}`} onClick={() => void saveFileTags(fileTags.filter(item => item !== tag))}>
+                    <Badge variant="secondary">{tag} ×</Badge>
+                  </button>
+                ))}
+                {fileTags.length === 0 ? <span className="text-muted-foreground">尚无标签</span> : null}
+              </div>
+              <form className="flex gap-1" onSubmit={event => {
+                event.preventDefault()
+                const tag = newFileTag.trim()
+                if (!tag || fileTags.includes(tag)) return
+                void saveFileTags([...fileTags, tag]).then(() => setNewFileTag(''))
+              }}>
+                <Input value={newFileTag} onChange={event => setNewFileTag(event.target.value)} placeholder="输入文件标签" className="h-7 text-xs" />
+                <Button type="submit" size="sm" className="h-7" disabled={!newFileTag.trim()}>添加</Button>
+              </form>
+            </div>
             <div
               data-lf-projects-selected-file-card=""
               draggable={Boolean(selectedFileDragTarget) && fileDrag.enabled}

@@ -5,7 +5,7 @@ Standalone backup & archive feature host plugin powered by `zpaqfranz`.
 ## Decoupled Boundaries
 - Collaborates with `@folio/workspace-projects-host` strictly through `@folio/base-contract` (`ctx.folioProjectsHost`), registering a `ProjectFileResolver` for transparent on-demand single-file extraction (`projects.file.open`, `projects.file.reveal`, and `/lf/projects/media`).
 - Stores the engine binary path resolved by `archive.tool.status` (custom path written back by the dependency panel, or a legacy managed copy under `%LOCALAPPDATA%\LocalFolio\plugins\feature-archive-host\data\tools\zpaqfranz\`) and temporary extracted files under `cache\extracted\` with automatic LRU eviction.
-- All new archives use `zpaqfranz backup -chunk <N>GB` (default 8GB, requires `zpaqfranz >= 65.11`) with cross-volume deduplication and `.tmp` crash safety, while keeping legacy single-file `.zpaq` archives readable and append-compatible.
+- All new archives use `zpaqfranz backup -chunk <N>GB -longpath` (default 8GB, requires `zpaqfranz >= 65.11`) with cross-volume deduplication and `.tmp` crash safety. `-longpath` is also used for legacy single-file archive additions so Windows paths over 260 characters are not silently skipped. Nonzero exits remain failures, preventing verification and source disposal after any skipped entry.
 - Supports configurable Zstd compression levels (`default` / `-m9` / `-m7`), sequential HDD extraction (`xx`), damaged archive recovery (`x -recover`), and read-only virtual drive mounting (`mount` / `mount -all`) with automatic unmount on plugin dispose.
 
 ## RPC Actions
@@ -16,3 +16,5 @@ Standalone backup & archive feature host plugin powered by `zpaqfranz`.
 - `archive.project.pack` / `archive.project.append` / `archive.project.verify` / `archive.project.restore` (supports `restore_and_remove_archive`, `extract_all_keep_archive`, `recover_keep_archive`)
 - `archive.project.mount` / `archive.project.unmount`
 - `archive.file.extractInPlace` / `archive.file.extractTo` / `archive.project.exportArchive`
+
+打包或增量追加遇到 zpaqfranz 跳过条目时，任务错误会列出未归档路径与相关输出；错误任务不会继续完整性确认后的源文件处置。Windows 打包命令传入 `-longpath`，剩余失败可据路径手动修复后重试。

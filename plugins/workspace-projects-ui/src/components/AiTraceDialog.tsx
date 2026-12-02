@@ -532,6 +532,9 @@ export function AiTraceDialog({
                   <div className="flex items-center justify-between border-b border-border bg-muted/30 px-2.5 py-1.5">
                     <span className="text-[11px] font-medium">
                       模型原始返回文本（Raw Response）
+                      <span className="ml-1.5 font-normal text-muted-foreground">
+                        {trace.rawResponse.length.toLocaleString()} 字符
+                      </span>
                     </span>
                     <Button
                       type="button"
@@ -544,7 +547,7 @@ export function AiTraceDialog({
                       {copiedKey === 'raw' ? '已复制' : '复制'}
                     </Button>
                   </div>
-                  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed">
+                  <pre className="min-h-40 max-h-[50vh] flex-1 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed select-text">
                     {trace.rawResponse || '（模型未返回文本内容）'}
                   </pre>
                 </div>

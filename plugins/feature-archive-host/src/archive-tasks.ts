@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
   FolioError,
@@ -21,6 +22,36 @@ import type { MountedArchiveHandle } from './zpaq-runner.js'
 export interface ActiveMountEntry {
   readonly info: ArchiveMountSessionInfo
   readonly handle: MountedArchiveHandle
+}
+
+async function pruneEmptySourceDirectories(
+  projectPath: string,
+  relPaths: readonly string[],
+): Promise<void> {
+  const root = path.resolve(projectPath)
+  const metaDir = path.resolve(root, '.folio-meta')
+  const candidates = new Map<string, number>()
+  for (const relPath of relPaths) {
+    const parts = relPath.split('/').filter(Boolean)
+    parts.pop()
+    for (let depth = parts.length; depth > 0; depth -= 1) {
+      if (parts[0]?.toLowerCase() === '.folio-meta') break
+      const relDir = parts.slice(0, depth).join(path.sep)
+      const absolute = path.resolve(root, relDir)
+      const relative = path.relative(root, absolute)
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue
+      if (absolute.toLowerCase() === metaDir.toLowerCase()) continue
+      candidates.set(absolute, depth)
+    }
+  }
+  const ordered = [...candidates].sort((a, b) => b[1] - a[1])
+  for (const [directory] of ordered) {
+    try {
+      if ((await fsp.readdir(directory)).length === 0) await fsp.rmdir(directory)
+    } catch {
+      // Non-empty, inaccessible, or long-path directories are safely retained.
+    }
+  }
 }
 
 /**
@@ -101,7 +132,10 @@ export const enqueueProjectPack = (
           })
         },
       })
-      const thumbProgress = { succeeded: warmRes.total - warmRes.failed, failed: warmRes.failed }
+      const thumbProgress = {
+        thumbsWarmed: warmRes.total - warmRes.failed,
+        thumbsFailed: warmRes.failed,
+      }
 
       helpers.throwIfAborted()
       const snapshot = await projectsHost.readProjectSnapshot(project.id)
@@ -195,12 +229,9 @@ export const enqueueProjectPack = (
         )
       }
       helpers.throwIfAborted()
-      const disposed = await host.archiveService.disposeSourceEntries(
-        project.path,
-        entries,
-        sourceDisposal,
-      )
       const now = Date.now()
+      // Register the verified archive before any source cleanup. If Windows cannot
+      // recycle a long-path file, the project must remain archived and retryable.
       const archiveMeta: ProjectArchiveMetaInfo = {
         mode: 'archived',
         engine: 'zpaqfranz',
@@ -216,18 +247,94 @@ export const enqueueProjectPack = (
         verifiedAt: now,
         sourceDisposal,
         versions: (snapshot.archive?.versions ?? 0) + 1,
+        extractedFiles: snapshot.files.map(file => ({
+          relPath: file.relPath,
+          fingerprint: file.fingerprint,
+          originalFingerprint: file.fingerprint,
+          extractedAt: now,
+        })),
       }
       await projectsHost.updateProjectArchiveMeta(project.id, archiveMeta, {
         hideMetaDir: settings.hideMetaDir,
       })
 
+      let disposed = 0
+      if (sourceDisposal !== 'keep') {
+        // Recycle/delete leaf files independently. A single deep path must not abort
+        // disposal of every other source entry in its top-level directory.
+        disposed = await host.archiveService.disposeSourceEntries(
+          project.path,
+          snapshot.files.map(file => file.relPath),
+          sourceDisposal,
+        )
+        await pruneEmptySourceDirectories(project.path, snapshot.files.map(file => file.relPath))
+      }
+
+      const retainedFiles: typeof archiveMeta.extractedFiles = []
+      for (const file of snapshot.files) {
+        const absolutePath = path.join(project.path, ...file.relPath.split('/'))
+        try {
+          const stat = await fsp.stat(absolutePath)
+          if (stat.isFile()) {
+            retainedFiles.push({
+              relPath: file.relPath,
+              fingerprint: file.fingerprint,
+              originalFingerprint: file.fingerprint,
+              extractedAt: now,
+            })
+          }
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+            // If long-path stat itself fails, keep the entry tracked conservatively.
+            retainedFiles.push({
+              relPath: file.relPath,
+              fingerprint: file.fingerprint,
+              originalFingerprint: file.fingerprint,
+              extractedAt: now,
+            })
+          }
+        }
+      }
+
+      let metadataWarning = false
+      let finalArchiveMeta = archiveMeta
+      if (sourceDisposal !== 'keep' && retainedFiles.length !== archiveMeta.extractedFiles!.length) {
+        try {
+          const updatedArchiveMeta = {
+            ...archiveMeta,
+            extractedFiles: retainedFiles,
+          }
+          await projectsHost.updateProjectArchiveMeta(project.id, updatedArchiveMeta, {
+            hideMetaDir: settings.hideMetaDir,
+          })
+          finalArchiveMeta = updatedArchiveMeta
+        } catch {
+          // The initial verified archive metadata is already durable and safe; it
+          // conservatively tracks all original source fingerprints if this refresh fails.
+          metadataWarning = true
+        }
+      }
+
+      const retainedPaths = retainedFiles.map(file => file.relPath)
+      const disposalWarning = sourceDisposal !== 'keep' && retainedPaths.length > 0
+      const retainedDetails = retainedPaths.length > 0
+        ? `\n仍留在项目中的 ${retainedPaths.length} 个源文件：\n${retainedPaths.slice(0, 200).map(file => `- ${file}`).join('\n')}${retainedPaths.length > 200 ? `\n…另有 ${retainedPaths.length - 200} 个路径未展开` : ''}`
+        : ''
+
       helpers.reportProgress({
-        current: 100,
-        total: 100,
-        message: `分卷归档完成：${archiveFileName}（共 ${artifacts.volumeFiles.length} 卷，缩略图预热 ${warmRes.warmed} 张）`,
-        detail: thumbProgress,
+        current: 1,
+        total: 1,
+        message: disposalWarning
+          ? `归档已校验并登记：${archiveFileName}；${retainedPaths.length} 个源文件未能清理，已保留并可手动处理后增量追加。缩略图预热 ${warmRes.warmed} 张，失败 ${warmRes.failed} 张。${retainedDetails}${metadataWarning ? '\n提示：清理状态未能写回清单，刷新后可能仍显示全部原文件。' : ''}`
+          : `分卷归档完成：${archiveFileName}（共 ${artifacts.volumeFiles.length} 卷，缩略图预热 ${warmRes.warmed} 张，失败 ${warmRes.failed} 张）`,
+        detail: {
+          succeeded: 1,
+          thumbsWarmed: thumbProgress.thumbsWarmed,
+          thumbsFailed: thumbProgress.thumbsFailed,
+        },
       })
-      return { archive: archiveMeta, disposed }
+      return { archive: finalArchiveMeta, disposed, retainedPaths, metadataWarning }
     },
   })
 

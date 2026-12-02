@@ -11,6 +11,20 @@ import { buildDefaultArchiveFileName } from './archive-service.js'
 import { ArchiveSourceDisposalSchema, type ArchiveMountSessionInfo } from './types.js'
 import type { ArchiveHostContext } from './archive-tasks.js'
 
+async function listRemainingFiles(projectPath: string, relPaths: readonly string[]): Promise<string[]> {
+  const remaining: string[] = []
+  for (const relPath of relPaths) {
+    const target = path.join(projectPath, ...relPath.split('/'))
+    try {
+      if ((await fsp.stat(target)).isFile()) remaining.push(relPath)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') remaining.push(relPath)
+    }
+  }
+  return remaining
+}
+
 /**
  * 项目 / 文件级动作：解包还原、增量追加、单文件提取、导出与虚拟盘挂载。
  * 只依赖 `ArchiveHostContext` 的签名，不 import 组合根；`projectsHost` 经 context 惰性读取。
@@ -375,17 +389,25 @@ export function createArchiveProjectActionDisposers(host: ArchiveHostContext): A
                     )
                   : 0
 
+              const retainedSourcePaths = sourceDisposal === 'keep'
+                ? []
+                : await listRemainingFiles(project.path, [...deltaRelPaths, ...cleanRelPaths])
+
               host.runtime.events.emitInvalidate('archive', project.id)
               helpers.reportProgress({
-                current: 100,
-                total: 100,
-                message: `增量追加完成（v${nextArchiveMeta.versions}，新增/更新 ${deltaRelPaths.length} 个文件，缩略图预热 ${warmRes.warmed} 张）`,
+                current: 1,
+                total: 1,
+                message: retainedSourcePaths.length > 0
+                  ? `增量追加已完成（v${nextArchiveMeta.versions}）；${retainedSourcePaths.length} 个源文件未能清理，已保留，可继续手动处理：\n${retainedSourcePaths.slice(0, 200).map(file => `- ${file}`).join('\n')}${retainedSourcePaths.length > 200 ? `\n…另有 ${retainedSourcePaths.length - 200} 个路径未展开` : ''}`
+                  : `增量追加完成（v${nextArchiveMeta.versions}，新增/更新 ${deltaRelPaths.length} 个文件，缩略图预热 ${warmRes.warmed} 张）`,
+                detail: { succeeded: 1, appendedFiles: deltaRelPaths.length },
               })
               return {
                 archive: nextArchiveMeta,
                 appendedCount: deltaRelPaths.length,
                 disposedDelta,
                 cleanedUnmodified,
+                retainedSourcePaths,
               }
             },
           })

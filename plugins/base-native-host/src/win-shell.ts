@@ -389,36 +389,44 @@ export async function recycleLocalPaths(
   if (process.platform !== 'win32') {
     let recycled = 0
     for (const p of existingPaths) {
-      await fsp.rm(p, { recursive: true, force: true })
-      recycled += 1
+      try {
+        await fsp.rm(p, { recursive: true, force: true })
+        recycled += 1
+      } catch {
+        // Keep going so one problematic path does not block its siblings.
+      }
     }
     return { recycled }
   }
 
-  const pathsB64 = Buffer.from(JSON.stringify(existingPaths), 'utf8').toString('base64')
   const script = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName Microsoft.VisualBasic
-$json = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${pathsB64}'))
+$pathsB64 = [Console]::In.ReadToEnd()
+$json = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($pathsB64))
 $items = $json | ConvertFrom-Json
 if ($items -is [string]) { $items = @($items) }
 $count = 0
 foreach ($p in $items) {
-  if ([System.IO.File]::Exists($p)) {
-    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
-      $p,
-      [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
-      [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
-    )
-    $count++
-  } elseif ([System.IO.Directory]::Exists($p)) {
-    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory(
-      $p,
-      [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
-      [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
-    )
-    $count++
+  try {
+    if ([System.IO.File]::Exists($p)) {
+      [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
+        $p,
+        [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+        [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
+      )
+      $count++
+    } elseif ([System.IO.Directory]::Exists($p)) {
+      [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory(
+        $p,
+        [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+        [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
+      )
+      $count++
+    }
+  } catch {
+    # A path may exceed the shell recycle API's limit. Leave it in place and continue.
   }
 }
 [Console]::Out.WriteLine((@{ recycled = $count } | ConvertTo-Json -Compress))
@@ -429,7 +437,7 @@ foreach ($p in $items) {
       const child = spawn(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+        { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
       )
       let out = ''
       let err = ''
@@ -442,10 +450,12 @@ foreach ($p in $items) {
         err += chunk
       })
       child.on('error', reject)
+      child.stdin.on('error', reject)
       child.on('close', code => {
         if (code !== 0) reject(new Error(err.trim() || `PowerShell exited with code ${code}`))
         else resolve(out.trim())
       })
+      child.stdin.end(Buffer.from(JSON.stringify(existingPaths), 'utf8').toString('base64'))
     })
     const parsed = JSON.parse(stdout) as { recycled?: number }
     return { recycled: typeof parsed.recycled === 'number' ? parsed.recycled : existingPaths.length }

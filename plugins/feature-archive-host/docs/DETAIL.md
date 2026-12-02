@@ -17,4 +17,4 @@ Standalone backup & archive feature host plugin powered by `zpaqfranz`.
 - `archive.project.mount` / `archive.project.unmount`
 - `archive.file.extractInPlace` / `archive.file.extractTo` / `archive.project.exportArchive`
 
-打包或增量追加遇到 zpaqfranz 跳过条目时，任务错误会列出未归档路径与相关输出；错误任务不会继续完整性确认后的源文件处置。Windows 打包命令传入 `-longpath`，剩余失败可据路径手动修复后重试。
+打包或增量追加遇到 zpaqfranz 跳过条目时，任务错误会列出未归档路径与相关输出。归档校验通过后先写入归档状态，再逐文件处理源文件；回收站/删除失败的文件会保留并登记为提取态，任务仍完成且报告剩余路径，后续可手动处理后增量追加。Windows 打包命令传入 `-longpath`。缩略图预热结果单独显示，不混入任务成功/失败子项计数。

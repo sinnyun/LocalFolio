@@ -255,14 +255,23 @@ export function createProjectArchiveService(options: {
     if (absPaths.length === 0) return 0
 
     if (mode === 'recycle' && native.recyclePaths) {
-      const res = await native.recyclePaths(absPaths)
-      return res.recycled
+      try {
+        const res = await native.recyclePaths(absPaths)
+        return res.recycled
+      } catch {
+        // Keep sources if the OS recycle bridge fails; the verified archive remains valid.
+        return 0
+      }
     }
 
     let removed = 0
     for (const abs of absPaths) {
-      await fsp.rm(abs, { recursive: true, force: true })
-      removed += 1
+      try {
+        await fsp.rm(abs, { recursive: true, force: true })
+        removed += 1
+      } catch {
+        // One undeletable source must not prevent disposal of its siblings.
+      }
     }
     return removed
   }
@@ -425,12 +434,21 @@ export function createProjectArchiveService(options: {
 
     let removed = 0
     if (mode === 'recycle' && native.recyclePaths) {
-      const res = await native.recyclePaths(absPaths)
-      removed = res.recycled
+      try {
+        const res = await native.recyclePaths(absPaths)
+        removed = res.recycled
+      } catch {
+        // The archive is already verified and registered; a recycle failure must leave
+        // the source files in place without turning the archive operation into a failure.
+      }
     } else {
       for (const abs of absPaths) {
-        await fsp.unlink(abs).catch(() => {})
-        removed += 1
+        try {
+          await fsp.unlink(abs)
+          removed += 1
+        } catch {
+          // Keep an undeleted source file; callers can inspect the remaining files.
+        }
       }
     }
 

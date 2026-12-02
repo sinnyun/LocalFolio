@@ -22,6 +22,8 @@
     "libs/*/src/**/*.tsx",
     "plugins/*/src/**/*.ts",
     "plugins/*/src/**/*.tsx",
+    "tests/workspaces/**/*.ts",
+    "tests/workspaces/**/*.tsx",
     "vitest.config.ts"
   ],
   "exclude": ["node_modules", "**/lib", "**/dist"]

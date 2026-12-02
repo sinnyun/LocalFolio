@@ -16,6 +16,7 @@
     "test:server": "vitest run --project=server",
     "test:ui": "vitest run --project=ui",
     "test:plugin": "node scripts/scope.mjs test",
+    "test:workspace": "node scripts/scope.mjs workspace",
     "test:changed": "vitest run --changed",
     "typecheck:plugin": "node scripts/scope.mjs typecheck",
     "test:watch": "vitest",

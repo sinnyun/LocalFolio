@@ -294,6 +294,7 @@ export function createDefaultPluginManifest(): PluginManifest {
           '@folio/base-storage-host',
           '@folio/base-native-host',
           '@folio/base-fs-host',
+          '@folio/base-thumbs-host',
         ],
       },
       {
@@ -379,6 +380,7 @@ export function createDefaultPluginManifest(): PluginManifest {
           '@folio/base-storage-host',
           '@folio/base-native-host',
           '@folio/base-fs-host',
+          '@folio/base-tasks-host',
         ],
       },
       {
@@ -438,6 +440,7 @@ export function createDefaultPluginManifest(): PluginManifest {
           '@folio/base-storage-host',
           '@folio/base-native-host',
           '@folio/base-fs-host',
+          '@folio/base-tasks-host',
         ],
       },
       {

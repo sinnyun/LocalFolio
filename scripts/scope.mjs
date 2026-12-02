@@ -8,12 +8,14 @@
  *   pnpm test:plugin base-thumbs-host          # 只跑这个插件的测试
  *   pnpm typecheck:plugin workspace-files-ui   # 只对这个插件做类型检查（含它的传递依赖）
  *   pnpm test:plugin @folio/base-contract      # libs 也可以
+ *   pnpm test:workspace projects              # 只装配项目库及其依赖
  *
  * 全量 `pnpm run verify` 留给「改了契约层 / 跨插件动作契约」和提交前。
  *
  * 用法：
  *   node scripts/scope.mjs test <name> [<name>...]
  *   node scripts/scope.mjs typecheck <name> [<name>...]
+ *   node scripts/scope.mjs workspace [<workspace-id>]
  *   node scripts/scope.mjs list
  */
 import fs from 'node:fs'
@@ -161,6 +163,19 @@ if (!command || command === 'list') {
   for (const target of [...known.values()].sort((a, b) => a.name.localeCompare(b.name))) {
     console.log(`${target.name.padEnd(32)} ${target.packageName}`)
   }
+  process.exit(0)
+}
+
+if (command === 'workspace') {
+  const workspaces = [...discover().keys()]
+    .filter(name => /^workspace-.+-ui$/.test(name))
+    .map(name => name === 'workspace-active-ui' ? 'active-projects' : name.slice(10, -3))
+  if (names.length > 1 || (names.length === 1 && !workspaces.includes(names[0]))) {
+    console.error(`用法：pnpm test:workspace [工作区 ID]\n可用：${workspaces.sort().join(', ')}`)
+    process.exit(1)
+  }
+  const args = names.length === 0 ? [] : ['--testNamePattern', `^${names[0]} `]
+  run(process.execPath, [VITEST_BIN, 'run', 'tests/workspaces', ...args])
   process.exit(0)
 }
 

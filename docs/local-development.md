@@ -224,6 +224,8 @@ pnpm run test                                               # 行为
 pnpm test:plugin base-thumbs-host                    # 只跑这个插件的测试（2–4s）
 pnpm typecheck:plugin base-thumbs-host               # 只做「该插件 + 它的传递依赖」的类型检查（1–2s）
 pnpm test:plugin @folio/workspace-projects-ui        # 包名也认；libs/ 下的库同样适用
+pnpm test:workspace projects                        # 只装配项目库、依赖和场景指定的可选扩展
+pnpm test:workspace                                 # 逐个装配八个工作区
 node scripts/scope.mjs list                          # 列出所有可用的插件名
 pnpm test:changed                                    # 只跑与当前 git 改动相关的测试（日常改动的中间档）
 pnpm test:server / pnpm test:ui                      # 按运行环境分层（node / happy-dom）
@@ -250,6 +252,16 @@ pnpm run verify                                      # 全量：typecheck + buil
 **全量门禁的触发点是发布，不是提交**：`release.bat` 在第 4 步跑 `pnpm run verify`（含打包归档），通过后才 commit + tag + push（除非显式 `--skip-verify`）；GitHub Actions 只监听 `v*` tag，会在 CI 里再跑一遍。所以日常 `git commit` / `git push` 不含标签时，不需要全量。
 
 > 已知的单插件 tsc 误报：`workspace-files-ui` / `workspace-materials-ui` 这类间接引入 cordis 的界面插件，会报一条 `libs/base-contract/src/index.ts(21): Interface 'Context' incorrectly extends ... 'effect'`。全量 tsc 为绿，`scope.mjs` 会把它降级成警告而不是失败；真错误照常报红。
+
+#### 按工作区隔离装配
+
+工作区 ID 为 `files`、`active-projects`、`canvas`、`materials`、`projects`、`monitor`、`search`、`tracedraw`。改工作区的服务依赖、工作区间共享能力或功能扩展启停时，运行对应的 `pnpm test:workspace <ID>`。不带 ID 会逐个运行，它也随 `pnpm test` 执行。
+
+每个用例在全新的 Cordis 实例和临时数据目录里，根据默认清单的 `dependsOn` 及 DSH Client 的 `inject`、`external` 安装选中的插件入口。无关插件和可选扩展在核心用例中不装载。可选扩展用例会挂载和卸载归档、Eagle 补图或画板 Eagle 链接，验证对应动作和界面扩展随之消失，工作区核心能力继续可用。
+
+文件浏览器与进行中项目检查是否使用同一组中区、检查器和底栏组件，以及目录动作是否归共享文件 Host。物料与 TraceDraw 检查共享全局物料数据、同 ID 项目的作用域隔离和共享服务卸载后的行为。任务监控从共享任务服务读取记录，无需启用提交任务的业务工作区。文件浏览器和项目库各有一条 happy-dom 渲染测试，经实际 LocalFolio RPC 路由读取数据。
+
+新增产品工作区时，在 `tests/workspaces/workspace-assembly.test.ts` 加入其装配场景。桌面宿主、真实 MCP 和外部程序交互仍按 §5.2 验收。工作区测试不会修改 DSH 已安装插件或现用配置。
 
 ### 5.2 真机验收清单（起一次实例就能跑完）
 

@@ -107,6 +107,13 @@ export interface ProjectsDataDeps {
   readonly setOnTaskCompleted: (handler: ((task: TaskSnapshot) => void) | null) => void
 }
 
+interface ProjectUiLocation {
+  readonly version: 1
+  readonly activeLibraryId: string
+  readonly selectedProjectId: string | null
+  readonly overviewShowAll: boolean
+}
+
 export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }: ProjectsDataDeps) {
   const {
     data: rawIndexData,
@@ -128,6 +135,9 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
 
   const [activeLibraryId, setActiveLibraryId] = React.useState<string>('')
   const [selectedProjectId, setSelectedProjectId] = React.useState<string | null>(null)
+  const [uiLocationReady, setUiLocationReady] = React.useState(false)
+  const [uiLocationApplied, setUiLocationApplied] = React.useState(false)
+  const [savedUiLocation, setSavedUiLocation] = React.useState<ProjectUiLocation | null>(null)
   const selectedProjectIdRef = React.useRef<string | null>(null)
   selectedProjectIdRef.current = selectedProjectId
 
@@ -152,6 +162,45 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
   const [overviewOnlyChanged, setOverviewOnlyChanged] = React.useState(false)
   const [overviewCardZoom, setOverviewCardZoom] = React.useState<CardZoom>('md')
   const [overviewSortMode, setOverviewSortMode] = React.useState<SortMode>('name')
+
+  React.useEffect(() => {
+    let cancelled = false
+    void rpcCall<ProjectUiLocation>('projects.uiLocation.get', {})
+      .then(location => {
+        if (!cancelled) setSavedUiLocation(location)
+      })
+      .catch(() => {
+        if (!cancelled) setSavedUiLocation(null)
+      })
+      .finally(() => {
+        if (!cancelled) setUiLocationReady(true)
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  React.useEffect(() => {
+    if (uiLocationApplied || !uiLocationReady || !rawIndexData) return
+    const savedProject = savedUiLocation?.selectedProjectId
+      ? rawIndexData.projects.find(project => project.id === savedUiLocation.selectedProjectId)
+      : undefined
+    const activeLibrary = savedProject
+      ? rawIndexData.libraries.find(library => library.id === savedProject.libraryId)
+      : rawIndexData.libraries.find(library => library.id === savedUiLocation?.activeLibraryId)
+    setActiveLibraryId(activeLibrary?.id ?? rawIndexData.libraries[0]?.id ?? '')
+    setSelectedProjectId(savedProject?.id ?? null)
+    setOverviewShowAll(savedProject ? false : (savedUiLocation?.overviewShowAll ?? true))
+    setUiLocationApplied(true)
+  }, [rawIndexData, savedUiLocation, uiLocationApplied, uiLocationReady])
+
+  React.useEffect(() => {
+    if (!uiLocationApplied) return
+    void rpcCall('projects.uiLocation.update', {
+      version: 1,
+      activeLibraryId,
+      selectedProjectId,
+      overviewShowAll,
+    }).catch(() => {})
+  }, [activeLibraryId, overviewShowAll, selectedProjectId, uiLocationApplied])
 
   // Per-file thumbnail revision store: updating 1 file's thumb only re-renders that 1 card.
   const thumbRevsRef = React.useRef<Map<string, string>>(new Map())
@@ -206,6 +255,7 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
   }, [viewMode, cardSize, groupBy, sortKey, sortDir])
 
   React.useEffect(() => {
+    if (!uiLocationApplied) return
     const libs = indexData.libraries
     if (libs.length === 0) {
       if (activeLibraryId !== '') setActiveLibraryId('')
@@ -214,7 +264,7 @@ export function useProjectsData({ notify, setSelectedFile, setOnTaskCompleted }:
     if (!activeLibraryId || !libs.some(l => l.id === activeLibraryId)) {
       setActiveLibraryId(libs[0]!.id)
     }
-  }, [indexData.libraries, activeLibraryId])
+  }, [indexData.libraries, activeLibraryId, uiLocationApplied])
 
   const libraryProjects = React.useMemo(() => {
     if (!activeLibraryId) return indexData.projects

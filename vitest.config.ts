@@ -54,7 +54,7 @@ export default defineConfig({
       {
         test: {
           name: 'server',
-          include: ['libs/*/src/**/*.test.ts', 'plugins/*/src/**/*.test.ts'],
+          include: ['libs/*/src/**/*.test.ts', 'plugins/*/src/**/*.test.ts', 'tests/workspaces/*.test.ts'],
           environment: 'node',
           setupFiles,
           maxWorkers: 10,
@@ -69,7 +69,7 @@ export default defineConfig({
       {
         test: {
           name: 'ui',
-          include: ['libs/*/src/**/*.test.tsx', 'plugins/*/src/**/*.test.tsx'],
+          include: ['libs/*/src/**/*.test.tsx', 'plugins/*/src/**/*.test.tsx', 'tests/workspaces/*.test.tsx'],
           environment: 'happy-dom',
           setupFiles,
           maxWorkers: 10,

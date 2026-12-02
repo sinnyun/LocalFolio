@@ -14,7 +14,19 @@ const OrganizationStoreSchema = z.object({
   fileTags: z.record(z.string(), z.record(z.string(), z.array(z.string()))),
   savedSearches: z.array(SavedSearchSchema),
 })
+const ProjectUiLocationSchema = z.object({
+  version: z.literal(1),
+  activeLibraryId: z.string(),
+  selectedProjectId: z.string().nullable(),
+  overviewShowAll: z.boolean(),
+})
 const DEFAULT_STORE = { version: 1 as const, fileTags: {}, savedSearches: [] }
+const DEFAULT_UI_LOCATION = {
+  version: 1 as const,
+  activeLibraryId: '',
+  selectedProjectId: null,
+  overviewShowAll: true,
+}
 
 export function registerProjectOrganizationActions(
   runtime: FolioRuntimeService,
@@ -23,7 +35,19 @@ export function registerProjectOrganizationActions(
   const store = storage.forPlugin('workspace-projects-host').jsonStore(
     'organization.json', OrganizationStoreSchema, () => DEFAULT_STORE,
   )
+  const uiLocationStore = storage.forPlugin('workspace-projects-host').jsonStore(
+    'ui-location.json', ProjectUiLocationSchema, () => DEFAULT_UI_LOCATION,
+  )
   return [
+    runtime.registerAction(defineAction({
+      id: 'projects.uiLocation.get', title: '读取项目库界面位置', tier: 'read',
+      input: z.object({}).default({}), run: () => uiLocationStore.read(),
+    })),
+    runtime.registerAction(defineAction({
+      id: 'projects.uiLocation.update', title: '保存项目库界面位置', tier: 'modify',
+      input: ProjectUiLocationSchema,
+      run: async input => uiLocationStore.write(input),
+    })),
     runtime.registerAction(defineAction({
       id: 'projects.organization.get', title: '读取文件标签与智能集合', tier: 'read',
       input: z.object({}).default({}), run: () => store.read(),

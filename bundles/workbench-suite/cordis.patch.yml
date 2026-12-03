@@ -48,6 +48,10 @@
       name: '@folio/workspace-files-ui'
     - id: workspace-active-ui
       name: '@folio/workspace-active-ui'
+    - id: workspace-project-canvas-host
+      name: '@folio/workspace-project-canvas-host'
+    - id: workspace-project-canvas-ui
+      name: '@folio/workspace-project-canvas-ui'
     - id: workspace-canvas-host
       name: '@folio/workspace-canvas-host'
     - id: workspace-canvas-ui

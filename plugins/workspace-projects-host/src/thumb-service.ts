@@ -12,8 +12,11 @@ import {
 import {
   buildCoverFileName,
   buildReadableThumbRelPath,
+  classifyProjectFile,
+  computeThumbKey,
   isAlphaThumbExt,
   isPathInside,
+  makeFingerprint,
   normalizeProjectPath,
 } from './classify.js'
 import type { ProjectMetaStore } from './meta-store.js'
@@ -480,6 +483,79 @@ export function createProjectThumbRouteHandler(options: {
     if (result.mime === 'image/svg+xml') {
       headers['content-security-policy'] = 'sandbox'
     }
+    return new Response(new Uint8Array(result.buffer), { status: 200, headers })
+  }
+}
+
+/** 画布仅针对本次打开的进行中项目生成缩略图，不要求先登记到项目库。 */
+export function createCanvasThumbRouteHandler(options: {
+  readonly resolveProjectPath: (projectId: string) => string | null
+  readonly resolveAdditionalFile?: (projectId: string, relPath: string, thumbKey: string) => boolean
+  readonly resolveProjectManifest: (
+    projectPath: string,
+    projectId: string,
+  ) => Promise<ProjectManifest | null>
+  readonly thumbService: ProjectThumbService
+}): FolioRouteHandler {
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url)
+    const projectId = url.searchParams.get('projectId')?.trim()
+    const relPath = url.searchParams.get('relPath')?.trim()
+    const thumbKey = url.searchParams.get('tk')?.trim()
+    const projectPath = projectId ? options.resolveProjectPath(projectId) : null
+    if (!projectId || !relPath || !thumbKey || !projectPath) {
+      throw new FolioError('invalid_params', '缺少有效的画布项目缩略图参数', 400)
+    }
+
+    const absPath = normalizeProjectPath(path.join(projectPath, relPath))
+    if (!isPathInside(projectPath, absPath)) {
+      throw new FolioError('forbidden_path', '拒绝越权路径访问', 403)
+    }
+    const manifest = await options.resolveProjectManifest(projectPath, projectId)
+    const entry = manifest?.groups.flatMap(group => group.files)
+      .find(file => file.relPath === relPath && file.thumbKey === thumbKey)
+    let supported = entry?.thumbSupported ??
+      options.resolveAdditionalFile?.(projectId, relPath, thumbKey) ?? false
+    if (!entry && !supported) {
+      try {
+        const stat = await fsp.stat(absPath)
+        const fileMeta = classifyProjectFile(path.basename(relPath))
+        supported = stat.isFile() && fileMeta.thumbSupported &&
+          computeThumbKey(relPath, makeFingerprint(stat.size, stat.mtimeMs)) === thumbKey
+      } catch {
+        supported = false
+      }
+    }
+    if (!supported) {
+      throw new FolioError('project_file_not_found', '画布文件条目不存在或缩略图不受支持', 404)
+    }
+
+    const etag = `"pc-${projectId}-360-${thumbKey}"`
+    if (request.headers.get('if-none-match') === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: { etag, 'cache-control': 'public, max-age=31536000, immutable' },
+      })
+    }
+
+    const result = await options.thumbService.ensureThumb(
+      projectPath,
+      projectId,
+      relPath,
+      thumbKey,
+      { signal: request.signal, projectName: manifest?.name },
+    )
+    if (!result || result.buffer.length === 0) {
+      return new Response(null, { status: 204, headers: { 'cache-control': 'private, max-age=60' } })
+    }
+    const headers: Record<string, string> = {
+      'content-type': result.mime,
+      'content-length': String(result.buffer.length),
+      etag,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    }
+    if (result.mime === 'image/svg+xml') headers['content-security-policy'] = 'sandbox'
     return new Response(new Uint8Array(result.buffer), { status: 200, headers })
   }
 }

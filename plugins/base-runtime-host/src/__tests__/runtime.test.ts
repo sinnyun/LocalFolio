@@ -127,6 +127,27 @@ describe('@folio/base-runtime-host', () => {
     await reader.cancel()
   })
 
+  it('preserves the status and code of Folio errors thrown by another Host bundle', async () => {
+    const externalError = Object.assign(new Error('画布已有更新，请刷新后重试'), {
+      name: 'FolioError', code: 'project_canvas_version_conflict', status: 409, details: { actualRevision: 2 },
+    })
+    runtime.registerAction(defineAction({
+      id: 'test.canvas-conflict',
+      title: '模拟项目画布冲突',
+      tier: 'modify',
+      input: z.object({}),
+      run: () => { throw externalError },
+    }))
+
+    const response = await runtime.rpc.fetch(new Request('http://127.0.0.1:3081/lf/rpc/test.canvas-conflict', {
+      method: 'POST', headers: { host: '127.0.0.1:3081', 'x-test-auth': 'ok' }, body: '{}',
+    }))
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      ok: false, error: { code: 'project_canvas_version_conflict', details: { actualRevision: 2 } },
+    })
+  })
+
   it('maps custom FolioError and probes DSH admission', async () => {
     const off = runtime.registerAction(
       defineAction({

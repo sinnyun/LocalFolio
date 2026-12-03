@@ -30,7 +30,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** 可选但必须原样保留的顶层字段：不写进骨架（避免给旧清单凭空补一层），但修复时不许丢。 */
-const PRESERVED_OPTIONAL_KEYS = ['layers'] as const
+const PRESERVED_OPTIONAL_KEYS = ['layers', 'projectCanvas'] as const
 
 function manifestSkeleton(raw: Record<string, unknown>): Record<string, unknown> {
   const now = Date.now()

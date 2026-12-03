@@ -567,6 +567,7 @@ export function createArchiveProjectActionDisposers(host: ArchiveHostContext): A
           }
 
           const archiveFileName = snapshot.archive.archiveFileName
+          const metaDirectory = await projectsHost.projectCanvasMetaDirectory(project.id)
           const exported = await observeTask(host.tasks, {
             scope: 'projects', key: `archive-export:${project.id}`, title: `导出归档包：${project.name}`,
             item: archiveFileName, meta: { projectId: project.id, projectName: project.name },
@@ -574,6 +575,7 @@ export function createArchiveProjectActionDisposers(host: ArchiveHostContext): A
             projectPath: project.path,
             archiveFileName,
             destDir,
+            metaDirectory,
           }))
 
           if (input.reveal) {
@@ -583,6 +585,7 @@ export function createArchiveProjectActionDisposers(host: ArchiveHostContext): A
             cancelled: false,
             exportedPath: exported.exportedPath,
             exportedFiles: exported.exportedFiles,
+            ...(exported.exportedMetaDirectory ? { exportedMetaDirectory: exported.exportedMetaDirectory } : {}),
           }
         },
       }),

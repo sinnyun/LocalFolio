@@ -36,6 +36,18 @@ export function normalizeError(error: unknown): {
   if (error instanceof FolioError) {
     return { status: error.status, payload: error.toPayload() }
   }
+  // Independent Host bundles each load their own FolioError constructor.
+  if (error instanceof Error && error.name === 'FolioError' && 'code' in error && 'status' in error &&
+    typeof error.code === 'string' && typeof error.status === 'number' &&
+    Number.isInteger(error.status) && error.status >= 400 && error.status <= 599) {
+    return {
+      status: error.status,
+      payload: {
+        code: error.code, message: error.message,
+        ...('details' in error && error.details !== undefined ? { details: error.details } : {}),
+      },
+    }
+  }
   if (error instanceof z.ZodError) {
     return {
       status: 400,

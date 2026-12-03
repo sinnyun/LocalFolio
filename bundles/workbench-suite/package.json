@@ -51,6 +51,8 @@
     "@folio/workspace-files-ui": "link:../../plugins/workspace-files-ui",
     "@folio/workspace-active-host": "link:../../plugins/workspace-active-host",
     "@folio/workspace-active-ui": "link:../../plugins/workspace-active-ui",
+    "@folio/workspace-project-canvas-host": "link:../../plugins/workspace-project-canvas-host",
+    "@folio/workspace-project-canvas-ui": "link:../../plugins/workspace-project-canvas-ui",
     "@folio/workspace-materials-host": "link:../../plugins/workspace-materials-host",
     "@folio/workspace-materials-ui": "link:../../plugins/workspace-materials-ui",
     "@folio/workspace-projects-host": "link:../../plugins/workspace-projects-host",

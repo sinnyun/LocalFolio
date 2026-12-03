@@ -6,6 +6,7 @@ import type {
   FolioNativeService,
   PluginStorageNamespace,
 } from '@folio/base-contract'
+import { FolioError } from '@folio/base-contract'
 import { META_DIR_NAME, computeProjectId, isPathInside } from './classify.js'
 import type { ProjectManifest } from '@folio/base-contract'
 import { parseProjectManifest } from './manifest-compat.js'
@@ -45,6 +46,14 @@ export interface ProjectMetaStore {
     manifest: ProjectManifest,
     options?: { readonly hideMetaDir?: boolean },
   ): Promise<{ readonly metaWritable: boolean; readonly manifestPath: string }>
+  readProjectCanvas(projectPath: string, projectId: string): Promise<unknown | null>
+  writeProjectCanvas(
+    projectPath: string,
+    projectId: string,
+    document: unknown,
+    manifest: ProjectManifest,
+  ): Promise<{ readonly metaWritable: boolean; readonly manifest: ProjectManifest }>
+  getProjectCanvasMetaDirectory(projectPath: string, projectId: string): Promise<string | null>
   findCoverFile(
     projectPath: string,
     projectId: string,
@@ -87,6 +96,22 @@ export function createProjectMetaStore(
   const getInPlaceMetaDir = (projectPath: string): string => path.join(projectPath, META_DIR_NAME)
   const getFallbackMetaDir = (projectId: string): string =>
     storage.cachePath('fallback-meta', projectId)
+  const manifestLocks = new Map<string, Promise<void>>()
+
+  const withManifestLock = async <T>(projectId: string, operation: () => Promise<T>): Promise<T> => {
+    const previous = manifestLocks.get(projectId) ?? Promise.resolve()
+    let release = (): void => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const queued = previous.then(() => gate)
+    manifestLocks.set(projectId, queued)
+    await previous
+    try {
+      return await operation()
+    } finally {
+      release()
+      if (manifestLocks.get(projectId) === queued) manifestLocks.delete(projectId)
+    }
+  }
 
   const ensureInPlaceMetaDir = async (
     projectPath: string,
@@ -117,6 +142,33 @@ export function createProjectMetaStore(
     } catch {
       return null
     }
+  }
+
+  const readCanvasData = async (filePath: string): Promise<unknown | null> => {
+    let raw: string
+    try {
+      raw = await fsp.readFile(filePath, 'utf8')
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ENOENT') return null
+      throw error
+    }
+    try {
+      return JSON.parse(raw) as unknown
+    } catch {
+      throw new FolioError('project_canvas_corrupt', '项目画布数据损坏，已保留原文件以供恢复', 500)
+    }
+  }
+
+  const findCanvasMetaDir = async (
+    projectPath: string,
+    projectId: string,
+  ): Promise<string | null> => {
+    const inPlaceDir = getInPlaceMetaDir(projectPath)
+    const inPlace = await readJsonIfValid(path.join(inPlaceDir, 'manifest.json'))
+    if (inPlace?.projectCanvas) return inPlaceDir
+    const fallbackDir = getFallbackMetaDir(projectId)
+    const fallback = await readJsonIfValid(path.join(fallbackDir, 'manifest.json'))
+    return fallback?.projectCanvas ? fallbackDir : null
   }
 
   const removeOldCoverIfNeeded = async (
@@ -158,20 +210,69 @@ export function createProjectMetaStore(
       manifest: ProjectManifest,
       options = {},
     ): Promise<{ readonly metaWritable: boolean; readonly manifestPath: string }> {
-      const json = `${JSON.stringify(manifest, null, 2)}\n`
-      try {
-        const metaDir = await ensureInPlaceMetaDir(projectPath, options.hideMetaDir ?? true)
-        const manifestPath = path.join(metaDir, 'manifest.json')
-        await writeFileAtomic(manifestPath, json)
-        return { metaWritable: true, manifestPath }
-      } catch (err) {
-        if (!isReadOnlyError(err)) {
-          // Even unexpected permission failures fall back cleanly if possible
+      return withManifestLock(manifest.projectId, async () => {
+        const current = await this.readManifest(projectPath, manifest.projectId)
+        const nextManifest = manifest.projectCanvas || !current?.projectCanvas
+          ? manifest
+          : { ...manifest, projectCanvas: current.projectCanvas }
+        const json = `${JSON.stringify(nextManifest, null, 2)}\n`
+        try {
+          const metaDir = await ensureInPlaceMetaDir(projectPath, options.hideMetaDir ?? true)
+          const manifestPath = path.join(metaDir, 'manifest.json')
+          await writeFileAtomic(manifestPath, json)
+          return { metaWritable: true, manifestPath }
+        } catch {
+          const fallbackPath = path.join(getFallbackMetaDir(nextManifest.projectId), 'manifest.json')
+          await writeFileAtomic(fallbackPath, json)
+          return { metaWritable: false, manifestPath: fallbackPath }
         }
-        const fallbackPath = path.join(getFallbackMetaDir(manifest.projectId), 'manifest.json')
-        await writeFileAtomic(fallbackPath, json)
-        return { metaWritable: false, manifestPath: fallbackPath }
+      })
+    },
+
+    async readProjectCanvas(projectPath, projectId): Promise<unknown | null> {
+      const metaDir = await findCanvasMetaDir(projectPath, projectId)
+      if (!metaDir) return null
+      const document = await readCanvasData(path.join(metaDir, 'project-canvas.json'))
+      if (document === null) {
+        throw new FolioError('project_canvas_missing', '项目清单引用的画布数据文件不存在', 500)
       }
+      return document
+    },
+
+    async writeProjectCanvas(projectPath, projectId, document, manifest) {
+      return withManifestLock(projectId, async () => {
+        const serialized = JSON.stringify(document, null, 2)
+        if (serialized === undefined) {
+          throw new FolioError('project_canvas_invalid', '项目画布数据无法序列化', 400)
+        }
+        const current = await this.readManifest(projectPath, projectId)
+        const updatedManifest: ProjectManifest = {
+          ...(current ?? manifest),
+          updatedAt: Date.now(),
+          projectCanvas: { path: 'project-canvas.json', version: 1 },
+        }
+        const data = `${serialized}\n`
+        const manifestJson = `${JSON.stringify(updatedManifest, null, 2)}\n`
+        const writeBoth = async (metaDir: string): Promise<string> => {
+          await writeFileAtomic(path.join(metaDir, 'project-canvas.json'), data)
+          const manifestPath = path.join(metaDir, 'manifest.json')
+          await writeFileAtomic(manifestPath, manifestJson)
+          return manifestPath
+        }
+        try {
+          const metaDir = await ensureInPlaceMetaDir(projectPath)
+          const manifestPath = await writeBoth(metaDir)
+          return { metaWritable: true, manifest: updatedManifest, manifestPath }
+        } catch {
+          const metaDir = getFallbackMetaDir(projectId)
+          const manifestPath = await writeBoth(metaDir)
+          return { metaWritable: false, manifest: updatedManifest, manifestPath }
+        }
+      })
+    },
+
+    async getProjectCanvasMetaDirectory(projectPath, projectId): Promise<string | null> {
+      return findCanvasMetaDir(projectPath, projectId)
     },
 
     async findCoverFile(

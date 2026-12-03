@@ -4,6 +4,7 @@ import {
   type FolioFsService,
   type FolioLlmService,
   type FolioNativeService,
+  type ProjectArchivedLiveFileItem,
   type FolioProjectsHostService,
   type FolioRuntimeService,
   type FolioStorageService,
@@ -63,6 +64,8 @@ export interface ProjectsHostDeps extends ScanDeps, ScanHelpers {
   readonly fs?: FolioFsService
   /** 跨动作与 resolver 注册共享的单实例 Map（服务实现的 `registerFileResolver` 也写它）。 */
   readonly fileResolvers: Map<string, ProjectFileResolver>
+  readonly canvasRoots: Map<string, string>
+  readonly canvasLiveFiles: Map<string, ReadonlyMap<string, ProjectArchivedLiveFileItem>>
 }
 
 export function createWorkspaceProjectsHost(
@@ -89,6 +92,8 @@ export function createWorkspaceProjectsHost(
   const aiPromptStore = createAiPromptStore(pluginStorage)
   const thumbService = createProjectThumbService({ metaStore, thumbs, fs: fsService })
   const fileResolvers = new Map<string, ProjectFileResolver>()
+  const canvasRoots = new Map<string, string>()
+  const canvasLiveFiles = new Map<string, ReadonlyMap<string, ProjectArchivedLiveFileItem>>()
 
   const getSortedResolvers = (): ProjectFileResolver[] =>
     Array.from(fileResolvers.values()).sort((a, b) => {
@@ -110,6 +115,8 @@ export function createWorkspaceProjectsHost(
     aiPromptStore,
     thumbService,
     fileResolvers,
+    canvasRoots,
+    canvasLiveFiles,
     workerPath,
     readLlm,
     readDefaultModel,
@@ -193,6 +200,8 @@ export function createWorkspaceProjectsHost(
     dispose() {
       for (const dispose of disposers.reverse()) dispose()
       fileResolvers.clear()
+      canvasRoots.clear()
+      canvasLiveFiles.clear()
       thumbService.dispose()
     },
   }

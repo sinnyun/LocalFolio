@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Project Canvas Host",
+    "description": "Persists project stages, branches, and file history using the shared project library manifest and thumbnails.",
+    "detail": "docs/DETAIL.md"
+  }
+}

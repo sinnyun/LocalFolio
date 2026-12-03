@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "项目画布后端",
+    "description": "保存项目阶段、版本分支和文件流转记录，并复用项目库的清单和缩略图。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -613,6 +613,7 @@ export async function scanProjectDirectory(
     aiLastTrace: existingManifest?.aiLastTrace ?? null,
     ...(existingManifest?.layers ? { layers: existingManifest.layers } : {}),
     archive: existingManifest?.archive ?? null,
+    ...(existingManifest?.projectCanvas ? { projectCanvas: existingManifest.projectCanvas } : {}),
     stats,
     fingerprintDigest,
     groups,

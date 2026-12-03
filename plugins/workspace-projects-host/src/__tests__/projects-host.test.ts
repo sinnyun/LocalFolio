@@ -82,6 +82,137 @@ async function waitForTasksDone(
 }
 
 describe('@folio/workspace-projects-host', () => {
+  it('reads and saves standalone canvas metadata without adding a library index entry', async () => {
+    const dataDir = await makeTempDir()
+    const projectPath = await makeTempDir()
+    await fsp.writeFile(path.join(projectPath, 'reference.png'), 'image bytes')
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({ storage, admit: () => true, trustedOrigins: [] })
+    const tasks = registerBaseTasksHost({ runtime })
+    const native = createMockNative({ renderCount: 0, opened: [], revealed: [] })
+    const thumbs = createFolioThumbsService({ native, tasks: tasks.service })
+    const host = createWorkspaceProjectsHost({
+      runtime, storage, tasks: tasks.service, native, thumbs, workerPath: null,
+    })
+
+    const first = await host.service.readProjectCanvas(projectPath)
+    expect(first.document).toBeNull()
+    expect(first.files).toHaveLength(1)
+    expect(first.files[0]?.thumbnailUrl).toContain('/lf/projects/canvas-thumb?')
+    expect((await host.service.listProjects())).toHaveLength(0)
+    const initialTasks = tasks.service.listTasks('projects')
+    expect(initialTasks.some(task => task.title.includes('初始化项目画布'))).toBe(true)
+    const canvasTaskCount = initialTasks.filter(task => task.title.includes('项目画布')).length
+    const thumbResponse = await runtime.rpc.fetch(new Request(
+      `http://local${first.files[0]!.thumbnailUrl}`,
+    ))
+    expect(thumbResponse.status).toBe(200)
+
+    const document = { version: 1, stages: [{ id: 'design', name: '设计阶段 1' }] }
+    await host.service.writeProjectCanvas(projectPath, document)
+    expect(tasks.service.listTasks('projects').filter(task => task.title.includes('项目画布')))
+      .toHaveLength(canvasTaskCount)
+    const reopened = await host.service.readProjectCanvas(projectPath)
+    expect(reopened.projectId).toBe(first.projectId)
+    expect(reopened.document).toEqual(document)
+    expect(await host.service.projectCanvasMetaDirectory(first.projectId)).toBeNull()
+    const manifest = JSON.parse(await fsp.readFile(
+      path.join(projectPath, '.folio-meta', 'manifest.json'), 'utf8',
+    )) as { projectCanvas?: { path: string; version: number } }
+    expect(manifest.projectCanvas).toEqual({ path: 'project-canvas.json', version: 1 })
+    await fsp.writeFile(path.join(projectPath, 'new-file.txt'), 'new content')
+    const refreshed = await host.service.readProjectCanvas(projectPath, { refresh: true })
+    expect(refreshed.files.map(file => file.relPath)).toContain('new-file.txt')
+    expect(refreshed.document).toEqual(document)
+    await fsp.writeFile(path.join(projectPath, '.folio-meta', 'project-canvas.json'), '{broken')
+    await expect(host.service.readProjectCanvas(projectPath)).rejects.toMatchObject({
+      code: 'project_canvas_corrupt',
+    })
+
+    host.dispose()
+    thumbs.dispose()
+    tasks.dispose()
+    runtime.dispose()
+  })
+
+  it('stores canvas data beside a fallback manifest when .folio-meta cannot be created', async () => {
+    const dataDir = await makeTempDir()
+    const libraryPath = await makeTempDir()
+    const projectPath = path.join(libraryPath, 'Design')
+    await fsp.mkdir(projectPath)
+    await fsp.writeFile(path.join(projectPath, '.folio-meta'), 'blocks directory creation')
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({ storage, admit: () => true, trustedOrigins: [] })
+    const tasks = registerBaseTasksHost({ runtime })
+    const native = createMockNative({ renderCount: 0, opened: [], revealed: [] })
+    const thumbs = createFolioThumbsService({ native, tasks: tasks.service })
+    const host = createWorkspaceProjectsHost({
+      runtime, storage, tasks: tasks.service, native, thumbs, workerPath: null,
+    })
+    const added = await runtime.executeAction<{ library: { id: string } }>(
+      'projects.libraries.add', { rootPath: libraryPath },
+    )
+    await waitForTasksDone(runtime, 'projects')
+
+    const initial = await host.service.readProjectCanvas(projectPath)
+    const document = { version: 1, branches: [{ id: 'main' }] }
+    await host.service.writeProjectCanvas(projectPath, document)
+    const reopened = await host.service.readProjectCanvas(projectPath)
+    const fallbackDir = storage.forPlugin('workspace-projects-host').cachePath(
+      'fallback-meta', initial.projectId,
+    )
+    expect(reopened.document).toEqual(document)
+    expect(JSON.parse(await fsp.readFile(path.join(fallbackDir, 'manifest.json'), 'utf8')))
+      .toMatchObject({ projectCanvas: { path: 'project-canvas.json', version: 1 } })
+    expect(JSON.parse(await fsp.readFile(path.join(fallbackDir, 'project-canvas.json'), 'utf8')))
+      .toEqual(document)
+    await host.service.registerCanvasProject(projectPath, added.library.id)
+    expect(await host.service.projectCanvasMetaDirectory(initial.projectId)).toBe(fallbackDir)
+
+    host.dispose()
+    thumbs.dispose()
+    tasks.dispose()
+    runtime.dispose()
+  })
+
+  it('registers a direct child of a configured library using its existing project identity', async () => {
+    const dataDir = await makeTempDir()
+    const libraryPath = await makeTempDir()
+    const storage = createFolioStorageService({ dataDir })
+    const runtime = createFolioRuntimeService({ storage, admit: () => true, trustedOrigins: [] })
+    const tasks = registerBaseTasksHost({ runtime })
+    const native = createMockNative({ renderCount: 0, opened: [], revealed: [] })
+    const thumbs = createFolioThumbsService({ native, tasks: tasks.service })
+    const host = createWorkspaceProjectsHost({
+      runtime, storage, tasks: tasks.service, native, thumbs, workerPath: null,
+    })
+    const added = await runtime.executeAction<{ library: { id: string } }>(
+      'projects.libraries.add', { rootPath: libraryPath },
+    )
+    await waitForTasksDone(runtime, 'projects')
+
+    const projectPath = path.join(libraryPath, 'Design')
+    await fsp.mkdir(projectPath)
+    await fsp.writeFile(path.join(projectPath, 'brief.md'), 'outline')
+    await host.service.writeProjectCanvas(projectPath, { version: 1, branches: [] })
+    const projectId = await host.service.registerCanvasProject(projectPath, added.library.id)
+    const registered = await host.service.resolveProject(projectId)
+    expect(registered?.path).toBe(projectPath)
+    expect(await host.service.registerCanvasProject(projectPath, added.library.id)).toBe(projectId)
+    expect(await host.service.projectCanvasMetaDirectory(projectId)).toBe(path.join(projectPath, '.folio-meta'))
+    const document = { version: 1, branches: [{ id: 'main' }] }
+    await Promise.all([
+      host.service.writeProjectCanvas(projectPath, document),
+      host.service.syncProject(projectId),
+    ])
+    expect((await host.service.readProjectCanvas(projectPath)).document).toEqual(document)
+
+    host.dispose()
+    thumbs.dispose()
+    tasks.dispose()
+    runtime.dispose()
+  })
+
   it('counts project thumbnails after originals are removed and excludes unavailable files from Eagle', async () => {
     const dataDir = await makeTempDir()
     const libRoot = await makeTempDir()

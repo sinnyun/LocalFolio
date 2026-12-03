@@ -78,6 +78,16 @@ describe('parseProjectManifest', () => {
     expect(parsed?.manifest.layers?.manual.tags).toEqual(['人手标签'])
   })
 
+  it('严格读取和宽容修复都保留项目画布引用', () => {
+    const projectCanvas = { path: 'project-canvas.json' as const, version: 1 as const }
+    expect(parseProjectManifest({ ...fullManifest, projectCanvas })?.manifest.projectCanvas)
+      .toEqual(projectCanvas)
+
+    const { stats, ...incomplete } = { ...fullManifest, projectCanvas }
+    void stats
+    expect(repairProjectManifest(incomplete)?.manifest.projectCanvas).toEqual(projectCanvas)
+  })
+
   it('缺少 projectId 时返回 null（认不出是哪个项目）', () => {
     const { projectId, ...noId } = fullManifest
     void projectId

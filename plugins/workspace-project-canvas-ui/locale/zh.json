@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "项目画布",
+    "description": "从进行中项目打开阶段树，推进文件、追踪版本分支，并沿用项目库元数据归档。",
+    "detail": "plugins/workspace-project-canvas-ui/docs/DETAIL.md"
+  }
+}

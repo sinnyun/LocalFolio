@@ -119,6 +119,20 @@ export interface ProjectHostManifestSnapshot {
   readonly files: readonly ProjectHostFileInfo[]
 }
 
+export interface ProjectCanvasSnapshot {
+  readonly projectId: string
+  readonly document: unknown | null
+  readonly files: readonly {
+    readonly relPath: string
+    readonly size?: number
+    readonly mtimeMs?: number
+    readonly fingerprint?: string
+    readonly thumbKey?: string
+    readonly thumbnailUrl?: string
+  }[]
+  readonly archived: boolean
+}
+
 /** `findProjectForPath` 的返回值：命中的项目 + 目标相对项目根的 posix 路径（根为 `''`）。 */
 export interface ProjectPathMatch {
   readonly project: ProjectHostRecord
@@ -189,6 +203,17 @@ export interface TemporaryProjectThumbSource {
  */
 export interface FolioProjectsHostService {
   resolveProject(projectId: string): Promise<ProjectHostRecord | null>
+  /** 初始化或读取进行中项目的项目库清单，不会将项目加入项目库索引。 */
+  readProjectCanvas(
+    rootPath: string,
+    options?: { readonly refresh?: boolean },
+  ): Promise<ProjectCanvasSnapshot>
+  /** 保存项目画布元数据到与清单相同的 .folio-meta 目录，并更新清单引用。 */
+  writeProjectCanvas(rootPath: string, document: unknown): Promise<void>
+  /** 将画布项目登记到其所在的已配置项目库，返回稳定项目 ID。 */
+  registerCanvasProject(rootPath: string, libraryId: string): Promise<string>
+  /** 返回画布清单引用所在的实际元数据目录；未登记画布时返回 null。 */
+  projectCanvasMetaDirectory(projectId: string): Promise<string | null>
   /**
    * 判断某个绝对路径是否落在已登记的项目里（项目根或其后代），返回项目与相对路径。
    * 目标本身不必存在：归档项目的逻辑文件在磁盘上没有实体。

@@ -61,6 +61,7 @@ $ExpectedClientPlugins = @(
   '@folio/bridge-frame-test-ui',
   '@folio/workspace-files-ui',
   '@folio/workspace-active-ui',
+  '@folio/workspace-project-canvas-ui',
   '@folio/workspace-canvas-ui',
   '@folio/feature-canvas-eagle-ui',
   '@folio/workspace-materials-ui',

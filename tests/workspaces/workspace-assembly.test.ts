@@ -8,6 +8,7 @@ import { startWorkspace } from './harness.js'
 const coreActions = {
   files: 'files.list',
   'active-projects': 'active.projects.list',
+  'project-canvas': 'projectCanvas.get',
   canvas: 'canvas.boards.list',
   materials: 'materials.catalog.get',
   projects: 'projects.libraries.list',
@@ -30,7 +31,10 @@ for (const [workspace, action] of Object.entries(coreActions)) {
     expect(workspaces.map(item => item.id)).toEqual([workspace])
     expect(enabled().filter(id => /^(feature-|test-)|^bridge-frame-test-ui$/.test(id))).toEqual([])
     const owner = `workspace-${workspace === 'active-projects' ? 'active' : workspace}-`
-    expect(enabled().filter(id => id.startsWith('workspace-') && !id.startsWith(owner))).toEqual([])
+    const sharedHosts = workspace === 'project-canvas'
+      ? ['workspace-active-host', 'workspace-projects-host']
+      : []
+    expect(enabled().filter(id => id.startsWith('workspace-') && !id.startsWith(owner))).toEqual(sharedHosts)
     if (workspace === 'search') {
       expect(workspaces[0]?.MainView).toBeTypeOf('function')
       expect(ctx.get('folioFrame')).toBeUndefined()
@@ -39,7 +43,12 @@ for (const [workspace, action] of Object.entries(coreActions)) {
       expect(ctx.folioFrame.listApps().map(app => app.workspaceId)).toEqual([workspace])
     }
 
-    const input = workspace === 'files'
+    if (workspace === 'project-canvas') {
+      await ctx.folioRuntime.executeAction('active.projects.add', { path: dir })
+    }
+    const input = workspace === 'project-canvas'
+      ? { rootPath: dir }
+      : workspace === 'files'
       ? { path: dir }
       : workspace === 'search'
         ? { limit: 20 }
@@ -48,6 +57,7 @@ for (const [workspace, action] of Object.entries(coreActions)) {
     for (const [other, otherAction] of Object.entries(coreActions)) {
       // These two actions belong to capabilities shared with the named workspace.
       if (other === workspace || other === 'files' || other === 'monitor') continue
+      if (workspace === 'project-canvas' && (other === 'active-projects' || other === 'projects')) continue
       expect(ctx.folioRuntime.getAction(otherAction), other).toBeUndefined()
     }
   })

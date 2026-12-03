@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Project Canvas",
+    "description": "Track project files across stages, branch revisions and prepare active projects for archiving.",
+    "detail": "plugins/workspace-project-canvas-ui/docs/DETAIL.md"
+  }
+}

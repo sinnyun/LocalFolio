@@ -1,13 +1,14 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import type {
   LibraryIndex,
   ProjectCheckResult,
   ProjectDetailResult,
   TaskSnapshot,
 } from '@folio/base-contract'
-import { executeActionWithConfirmation } from '@folio/base-contract'
+import { defineAction, executeActionWithConfirmation } from '@folio/base-contract'
 import { createFolioFsService } from '../../../base-fs-host/src/host.js'
 import { isZpaqfranzVersionAtLeast } from '../archive-tool.js'
 import type { ArchiveToolStatus } from '../types.js'
@@ -22,6 +23,63 @@ import {
 afterEach(cleanupHarnessState)
 
 describe('@folio/feature-archive-host', () => {
+  it('packs a canvas through the existing queue, keeps the sources, and exports its metadata for recovery', async () => {
+    const { runtime, tasks, projects, libRoot, nativeCalls } = await createArchiveHarness({
+      runner: createFakeZpaqRunner(),
+    })
+    const projectPath = path.join(libRoot, 'Canvas Archive')
+    await fsp.mkdir(projectPath)
+    await fsp.writeFile(path.join(projectPath, 'final.txt'), 'retained final file')
+    const toolDir = await makeTempDir()
+    const fakeExe = path.join(toolDir, 'zpaqfranz.exe')
+    await fsp.writeFile(fakeExe, Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(50 * 1024)]))
+    await runtime.executeAction('archive.settings.update', { customBinaryPath: fakeExe })
+    runtime.registerAction(defineAction({
+      id: 'active.projects.list',
+      title: 'List active test projects',
+      tier: 'read',
+      input: z.object({}),
+      run: () => ({ projects: [{ path: projectPath, missing: false }] }),
+    }))
+    const { projectId } = await projects.service.readProjectCanvas(projectPath)
+    const canvas = { version: 1, branches: [{ id: 'main', name: '原版' }] }
+    await projects.service.writeProjectCanvas(projectPath, canvas)
+    await runtime.executeAction('projects.libraries.add', { rootPath: libRoot })
+    await waitForTasksDone(runtime, 'projects')
+    const job = await runtime.executeAction<{ projectId: string; mode: string; task: TaskSnapshot }>(
+      'archive.projectCanvas.queue', { rootPath: projectPath },
+    )
+    expect(job).toMatchObject({ projectId, mode: 'pack' })
+    await waitForTasksDone(runtime, 'projects')
+    expect(tasks.service.getTask(job.task.id)).toMatchObject({ status: 'completed' })
+    expect(await fsp.readFile(path.join(projectPath, 'final.txt'), 'utf8')).toBe('retained final file')
+    expect(nativeCalls.recycled).toEqual([])
+
+    const portable = await runtime.executeAction<{
+      exportedPath: string
+      exportedMetaDirectory: string
+    }>('archive.project.exportArchive', {
+      projectId,
+      destDir: await makeTempDir(),
+      reveal: false,
+    })
+    const portableRoot = path.dirname(portable.exportedPath)
+    expect(path.dirname(portable.exportedMetaDirectory)).toBe(portableRoot)
+    const recovered = await projects.service.readProjectCanvas(portableRoot)
+    expect(recovered).toMatchObject({ projectId, document: canvas, archived: true })
+    expect(recovered.files).toEqual(expect.arrayContaining([expect.objectContaining({ relPath: 'final.txt' })]))
+
+    const match = await projects.service.findProjectForPath(path.join(portableRoot, 'final.txt'))
+    expect(match).toMatchObject({ project: { id: projectId }, relPath: 'final.txt' })
+    const listing = await projects.service.listProjectDirectory(projectId, '')
+    expect(listing?.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ relPath: 'final.txt', archiveOnly: true }),
+    ]))
+    const resolved = await projects.service.resolveProjectFile(projectId, 'final.txt', 'media')
+    expect(resolved).toBeTruthy()
+    expect(await fsp.readFile(resolved!.localPath, 'utf8')).toBe('retained final file')
+  })
+
   it('queues unique unarchived projects in the requested order and continues after verification fails', async () => {
     const runner = createFakeZpaqRunner()
     const events: string[] = []

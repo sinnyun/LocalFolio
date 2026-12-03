@@ -179,6 +179,10 @@ export const ProjectManifestSchema = z.object({
   /** 人工层与 AI 层。缺失表示旧版清单：此时扁平字段整体视为人工内容。 */
   layers: ProjectLayersSchema.optional(),
   archive: ProjectArchiveMetaSchema.nullable().default(null),
+  projectCanvas: z.object({
+    path: z.literal('project-canvas.json'),
+    version: z.literal(1),
+  }).optional(),
   stats: ProjectStatsSchema,
   fingerprintDigest: z.string(),
   groups: z.array(ProjectFolderGroupSchema),

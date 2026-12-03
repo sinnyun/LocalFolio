@@ -9,6 +9,7 @@
     "./llm": "./src/llm.ts",
     "./projects": "./src/projects.ts",
     "./project-schema": "./src/project-schema.ts",
+    "./project-canvas": "./src/project-canvas.ts",
     "./canvas": "./src/canvas.ts",
     "./materials": "./src/materials.ts",
     "./eagle": "./src/eagle.ts",

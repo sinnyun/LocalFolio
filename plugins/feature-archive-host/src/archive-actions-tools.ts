@@ -6,6 +6,7 @@ import {
   defineAction,
   type ProjectArchiveMetaInfo,
   type ProjectHostRecord,
+  type LibraryIndex,
 } from '@folio/base-contract'
 import {
   ArchiveCompressionMethodSchema,
@@ -104,6 +105,50 @@ export function createArchiveToolActionDisposers(host: ArchiveHostContext): Arra
       }),
     ),
 
+    host.runtime.registerAction(
+      defineAction({
+        id: 'archive.projectCanvas.queue',
+        title: '将进行中项目加入项目库并归档',
+        tier: 'modify',
+        input: z.object({ rootPath: z.string().min(1), libraryId: z.string().min(1).optional() }),
+        run: async input => {
+          const active = await host.runtime.executeAction<{
+            projects: readonly { path: string; missing: boolean }[]
+          }>('active.projects.list', {})
+          const pathKey = (value: string) => {
+            const absolute = path.resolve(value)
+            return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+          }
+          if (!path.isAbsolute(input.rootPath)) {
+            throw new FolioError('invalid_path', '请选择进行中项目的文件夹', 400)
+          }
+          const activeProject = active.projects.find(
+            project => !project.missing && pathKey(project.path) === pathKey(input.rootPath),
+          )
+          if (!activeProject) throw new FolioError('project_not_found', '进行中项目不存在', 404)
+
+          const index = await host.runtime.executeAction<LibraryIndex>('projects.libraries.list', {})
+          const indexedProject = index.projects.find(project => pathKey(project.path) === pathKey(activeProject.path))
+          const parentKey = pathKey(path.dirname(activeProject.path))
+          const libraryId = indexedProject?.libraryId ?? input.libraryId ??
+            index.libraries.find(library => pathKey(library.rootPath) === parentKey)?.id
+          if (!libraryId) {
+            throw new FolioError('canvas_library_required', '请先在项目库中添加当前项目的上级文件夹', 400)
+          }
+
+          const projectsHost = host.requireProjectsHost()
+          const projectId = indexedProject?.id ?? await projectsHost.registerCanvasProject(activeProject.path, libraryId)
+          const snapshot = await projectsHost.readProjectSnapshot(projectId)
+          const mode = snapshot?.archive?.mode === 'archived' ? 'append' : 'pack'
+          const result = await host.runtime.executeAction<{ task: unknown }>(`archive.project.${mode}`, {
+            projectId,
+            sourceDisposal: 'keep',
+            ...(mode === 'append' ? { cleanUnmodifiedExtracted: false } : {}),
+          })
+          return { projectId, mode, task: result.task }
+        },
+      }),
+    ),
     host.runtime.registerAction(
       defineAction({
         id: 'archive.projects.packBatch',

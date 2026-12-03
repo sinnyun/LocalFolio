@@ -154,9 +154,11 @@ export interface ProjectArchiveService {
     readonly projectPath: string
     readonly archiveFileName: string
     readonly destDir: string
+    readonly metaDirectory?: string | null
   }): Promise<{
     readonly exportedPath: string
     readonly exportedFiles: readonly string[]
+    readonly exportedMetaDirectory?: string
   }>
 }
 
@@ -374,6 +376,27 @@ export function createProjectArchiveService(options: {
     }
 
     await fsp.mkdir(normalizedDestDir, { recursive: true })
+    if (opts.metaDirectory) {
+      // A library discovers a portable project as one directory containing its
+      // archive artifacts and metadata. Separate directories avoid collisions between exports.
+      const stem = path.basename(opts.projectPath) || 'LocalFolio'
+      const bundle = await fsp.mkdtemp(path.join(normalizedDestDir, `${stem}-`))
+      const exportedMetaDirectory = path.join(bundle, '.folio-meta')
+      try {
+        await fsp.cp(opts.metaDirectory, exportedMetaDirectory, {
+          recursive: true,
+          filter: async source => {
+            const entry = await fsp.lstat(source)
+            return entry.isDirectory() || entry.isFile()
+          },
+        })
+        const result = await exportArchiveToDestination({ ...opts, destDir: bundle, metaDirectory: null })
+        return { ...result, exportedMetaDirectory }
+      } catch (error) {
+        await fsp.rm(bundle, { recursive: true, force: true }).catch(() => {})
+        throw error
+      }
+    }
     const exportedFiles: string[] = []
 
     for (const file of artifacts.allFiles) {
